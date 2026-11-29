@@ -60,6 +60,7 @@ public final class VideoCache {
 
     public static DefaultHttpDataSource.Factory httpFactory() {
         Map<String, String> headers = new HashMap<>();
+        headers.put("Origin", "https://www.douyin.com");
         headers.put("Referer", "https://www.douyin.com/");
         headers.put("Accept", "*/*");
         String cookies = App.get().api().cookies().header();

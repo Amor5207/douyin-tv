@@ -602,6 +602,7 @@ public class VideoPage extends FrameLayout {
                 @Override public void onVideoDecoderInitialized(EventTime eventTime, String decoderName,
                                                                 long initializedTimestampMs,
                                                                 long initializationDurationMs) {
+                    Diag.i("player", "decoder=" + decoderName);
                     if (isSoftwareDecoder(decoderName)) {
                         standbyDecoderAllowed = false;
                         Diag.w("player", "software-decoder " + decoderName + " -> standby disabled");
@@ -653,6 +654,11 @@ public class VideoPage extends FrameLayout {
 
                 @Override public void onVideoSizeChanged(VideoSize videoSize) {
                     if (player == exo && !released && videoSize != null) {
+                        androidx.media3.common.Format vf = exo.getVideoFormat();
+                        String mime = vf != null && vf.sampleMimeType != null ? vf.sampleMimeType : "?";
+                        String color = vf != null && vf.colorInfo != null ? vf.colorInfo.toLogString() : "sdr";
+                        Diag.i("player", "video-size=" + videoSize.width + "x" + videoSize.height
+                                + " mime=" + mime + " color=" + color);
                         applyVideoSize(videoSize);
                     }
                 }

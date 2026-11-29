@@ -1,14 +1,50 @@
 package ink.pengfei.douyin.model;
 
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.os.Build;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class Aweme {
+    private static volatile Boolean cachedHwHevc;
+
+    /** Detect hardware HEVC decoder once so legacy H.264-only boxes never regress. */
+    public static boolean hasHardwareHevcDecoder() {
+        Boolean cached = cachedHwHevc;
+        if (cached != null) return cached;
+        boolean supported = false;
+        try {
+            MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
+            for (MediaCodecInfo info : infos) {
+                if (info == null || info.isEncoder()) continue;
+                String name = info.getName();
+                if (name == null) continue;
+                String lower = name.toLowerCase(Locale.US);
+                if (lower.startsWith("omx.google.") || lower.startsWith("c2.android.")
+                        || lower.contains(".sw.") || lower.contains("software")) {
+                    continue;
+                }
+                for (String type : info.getSupportedTypes()) {
+                    if ("video/hevc".equalsIgnoreCase(type)) {
+                        supported = true;
+                        break;
+                    }
+                }
+                if (supported) break;
+            }
+        } catch (Throwable ignored) {}
+        cachedHwHevc = supported;
+        return supported;
+    }
+
     public String id = "";
     public String desc = "";
     public long createTime;
@@ -31,47 +67,115 @@ public class Aweme {
     private final List<Rendition> compatible = new ArrayList<>();
 
     private static final class Rendition {
+        final int width;
+        final int height;
         final int pixels;
         final int bitrate;
+        final boolean hevc;
+        final boolean hdr10;
+        final String gearName;
         final Set<String> urls = new LinkedHashSet<>();
 
-        Rendition(JSONObject address, int bitrate) {
-            pixels = Math.min(address.optInt("width"), address.optInt("height"));
+        Rendition(JSONObject address, int bitrate, boolean hevc, boolean hdr10, String gearName) {
+            width = address.optInt("width");
+            height = address.optInt("height");
+            pixels = Math.min(width, height);
             this.bitrate = bitrate;
+            this.hevc = hevc;
+            this.hdr10 = hdr10;
+            this.gearName = gearName == null ? "" : gearName;
             addUrls(urls, address);
+        }
+
+        /** Portrait >2160px tall (e.g. 2160x3840) triggers TextureView YUV stride corruption on Android TV SoCs. */
+        boolean exceedsTextureHeight() {
+            return height > 2160;
+        }
+
+        boolean riskyOnCurrentApi() {
+            if (exceedsTextureHeight()) return true;
+            return hdr10 && Build.VERSION.SDK_INT < 29;
+        }
+
+        long effectiveBitrate() {
+            // HEVC/ByteVC1 delivers ~1.4x perceptual quality per bit vs H.264
+            long base = Math.max(bitrate, 1);
+            return hevc ? (base * 14L) / 10L : base;
         }
     }
 
     public List<String> playCandidates(String ratio) {
         Set<String> out = new LinkedHashSet<>();
-        boolean autoQuality = ratio == null || "auto".equals(ratio);
-        String resolvedRatio = autoQuality ? "1080p" : ratio;
-        final int target = "1080p".equals(resolvedRatio) ? 1080
+        boolean hwHevc = hasHardwareHevcDecoder();
+        boolean maxQuality = ratio == null || "auto".equals(ratio) || "4k".equals(ratio);
+        String resolvedRatio = maxQuality ? "1080p" : ratio;
+        final int target = maxQuality ? 2160
+                : "1080p".equals(resolvedRatio) ? 1080
                 : "540p".equals(resolvedRatio) ? 540 : 720;
-        List<Rendition> sorted = new ArrayList<>(compatible);
+        List<Rendition> sorted = new ArrayList<>();
+        for (Rendition r : compatible) {
+            if (!r.hevc || hwHevc) sorted.add(r);
+        }
+        if (sorted.isEmpty()) sorted.addAll(compatible);
         java.util.Collections.sort(sorted, (a, b) -> {
+            // Always prefer safe TextureView renditions (height <= 2160, 8-bit on Android <= 9)
+            if (a.riskyOnCurrentApi() != b.riskyOnCurrentApi()) {
+                return Boolean.compare(a.riskyOnCurrentApi(), b.riskyOnCurrentApi());
+            }
+            if (maxQuality) {
+                if (a.pixels != b.pixels) return Integer.compare(b.pixels, a.pixels);
+                int cmp = Long.compare(b.effectiveBitrate(), a.effectiveBitrate());
+                if (cmp != 0) return cmp;
+                return Boolean.compare(b.hevc, a.hevc);
+            }
             int da = Math.abs(a.pixels - target);
             int db = Math.abs(b.pixels - target);
             if (da != db) return Integer.compare(da, db);
-            // 相同清晰度优先选更高码率，避免模糊
-            return Integer.compare(b.bitrate, a.bitrate);
+            int cmp = Long.compare(b.effectiveBitrate(), a.effectiveBitrate());
+            if (cmp != 0) return cmp;
+            return Boolean.compare(b.hevc, a.hevc);
         });
+        // Tier 1: direct non-web-prime CDN URLs from top-ranked renditions
         for (Rendition r : sorted) {
             for (String url : r.urls) {
-                if (url != null && !url.contains("/aweme/v1/play/") && out.size() < 4) out.add(url);
+                if (url != null && !url.contains("/aweme/v1/play/") && !url.contains("-web-prime.")
+                        && out.size() < 4) {
+                    out.add(url);
+                }
             }
         }
+        // Tier 2: per-rendition signed /aweme/v1/play/?...file_id=... URLs (keeps exact HEVC/4K stream)
         for (Rendition r : sorted) {
             for (String url : r.urls) {
-                if (url != null && out.size() < 5) out.add(url);
+                if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
+                    out.add(url);
+                }
             }
         }
+        // Ensure at least one H.264 fallback URL exists for decoder resilience
+        for (Rendition r : sorted) {
+            if (r.hevc) continue;
+            for (String url : r.urls) {
+                if (url != null && !url.contains("-web-prime.") && out.size() < 6) {
+                    out.add(url);
+                    break;
+                }
+            }
+        }
+        // Tier 3: remaining non-web-prime fallback URLs
         for (String url : playUrls) {
-            if (url != null && out.size() < 6) out.add(url);
+            if (url != null && !url.contains("-web-prime.") && out.size() < 6) out.add(url);
         }
+        // Tier 4: generic play fallback
         String play = videoUri.isEmpty() ? "" : "https://www.douyin.com/aweme/v1/play/?video_id="
                 + videoUri + "&ratio=" + resolvedRatio + "&line=0";
         if (!play.isEmpty() && out.size() < 6) out.add(play);
+        // Tier 5: -web-prime. CDN URLs only as last resort
+        for (Rendition r : sorted) {
+            for (String url : r.urls) {
+                if (url != null && url.contains("-web-prime.") && out.size() < 6) out.add(url);
+            }
+        }
         return new ArrayList<>(out);
     }
 
@@ -137,12 +241,22 @@ public class Aweme {
                 if (a.videoWidth <= 0) a.videoWidth = play.optInt("width");
                 if (a.videoHeight <= 0) a.videoHeight = play.optInt("height");
             }
+            JSONObject hevcAddr = video.optJSONObject("play_addr_265");
+            if (hevcAddr == null) hevcAddr = video.optJSONObject("play_addr_bytevc1");
+            if (hevcAddr != null) {
+                a.addCompatible(hevcAddr, 0, true, false, "play_addr_265");
+                addUrls(urls, hevcAddr);
+            }
+            JSONObject playDefault = video.optJSONObject("play_addr");
+            if (playDefault != null) {
+                a.addCompatible(playDefault, 0, false, false, "play_addr");
+                addUrls(urls, playDefault);
+            }
             JSONObject avc = video.optJSONObject("play_addr_h264");
             if (avc != null) {
-                a.addCompatible(avc, 0);
+                a.addCompatible(avc, 0, false, false, "play_addr_h264");
                 addUrls(urls, avc);
             }
-            addUrls(urls, video.optJSONObject("play_addr"));
             JSONArray rates = video.optJSONArray("bit_rate");
             if (rates != null) {
                 for (int i = 0; i < rates.length(); i++) {
@@ -150,10 +264,17 @@ public class Aweme {
                     if (rate == null) continue;
                     String fmt = rate.optString("format", "");
                     if ("dash".equalsIgnoreCase(fmt)) continue;
-                    if (rate.optInt("is_h265") != 0 || rate.optInt("is_bytevc1") != 0) continue;
+                    boolean isHevc = rate.optInt("is_h265") != 0 || rate.optInt("is_bytevc1") != 0;
+                    String gear = rate.optString("gear_name", "");
+                    String hdrBit = rate.optString("HDR_bit", "");
+                    String hdrType = rate.optString("HDR_type", "");
+                    boolean isHdr10 = "10".equals(hdrBit)
+                            || (!hdrType.isEmpty() && !"0".equals(hdrType))
+                            || gear.toLowerCase(Locale.US).contains("hdr")
+                            || gear.toLowerCase(Locale.US).contains("10bit");
                     JSONObject address = rate.optJSONObject("play_addr");
                     if (address != null) {
-                        a.addCompatible(address, rate.optInt("bit_rate"));
+                        a.addCompatible(address, rate.optInt("bit_rate"), isHevc, isHdr10, gear);
                         addUrls(urls, address);
                     }
                 }
@@ -165,8 +286,8 @@ public class Aweme {
         return a;
     }
 
-    private void addCompatible(JSONObject address, int bitrate) {
-        Rendition rendition = new Rendition(address, bitrate);
+    private void addCompatible(JSONObject address, int bitrate, boolean hevc, boolean hdr10, String gearName) {
+        Rendition rendition = new Rendition(address, bitrate, hevc, hdr10, gearName);
         if (rendition.pixels > 0 && !rendition.urls.isEmpty()) compatible.add(rendition);
     }
 
