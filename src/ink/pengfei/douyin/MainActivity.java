@@ -25,6 +25,7 @@ import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
 import ink.pengfei.douyin.ui.page.LivePage;
 import ink.pengfei.douyin.ui.page.MePage;
+import ink.pengfei.douyin.ui.page.SearchPage;
 import ink.pengfei.douyin.ui.page.ShellHost;
 import ink.pengfei.douyin.ui.page.ShellPage;
 import ink.pengfei.douyin.ui.widget.TvDialog;
@@ -39,8 +40,8 @@ import java.util.List;
 public class MainActivity extends Activity implements FeedView.Host {
     private static final int REQ_LOGIN = 100;
     private static final int TOP_BAR_H = 56;
-    private static final String[] TAB_NAMES = {"直播", "推荐", "我的"};
-    private static final int TAB_LIVE = 0, TAB_FEED = 1, TAB_ME = 2;
+    private static final String[] TAB_NAMES = {"直播", "推荐", "搜索", "我的"};
+    private static final int TAB_LIVE = 0, TAB_FEED = 1, TAB_SEARCH = 2, TAB_ME = 3;
 
     private FrameLayout root;
     private FrameLayout pageHost;
@@ -486,6 +487,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         ShellHost host = shellHost();
         switch (index) {
             case TAB_LIVE: pages[index] = new LivePage(this, host); break;
+            case TAB_SEARCH: pages[index] = new SearchPage(this, host); break;
             case TAB_ME: pages[index] = new MePage(this, host); break;
             default: return null;
         }

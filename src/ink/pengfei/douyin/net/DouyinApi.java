@@ -245,6 +245,130 @@ public final class DouyinApi {
         }
     }
 
+    public static final class SearchPageResult {
+        public final List<Aweme> items = new ArrayList<>();
+        public int nextOffset;
+        public boolean hasMore;
+        public String searchId = "";
+        public String backtrace = "";
+        public boolean verificationRequired;
+        public int httpStatus;
+        public String debugNote = "";
+    }
+
+    public SearchPageResult searchVideos(String keyword, int offset, String searchId) throws IOException {
+        return searchVideos(keyword, offset, searchId, "");
+    }
+
+    public SearchPageResult searchVideos(String keyword, int offset, String searchId, String backtrace) throws IOException {
+        SearchPageResult res = new SearchPageResult();
+        res.nextOffset = offset;
+        if (keyword == null) return res;
+        String kw = keyword.trim();
+        if (kw.isEmpty()) return res;
+        bootstrap();
+
+        // Primary: general/search/single with aweme_video_web + plain getJson (matching Douyin Web)
+        if (querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
+                kw, offset, searchId, backtrace, HOST + "/search", false, res)) {
+            return res;
+        }
+        // Fallback: search/item endpoint if not blocked by verify_check
+        if (offset == 0 && res.items.isEmpty() && !res.verificationRequired) {
+            querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
+                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", false, res);
+        }
+        return res;
+    }
+
+    private boolean querySearchEndpoint(String path, String channel, String source,
+                                        String keyword, int offset, String searchId, String backtrace,
+                                        String referer, boolean argus, SearchPageResult out) throws IOException {
+        Map<String, String> p = base();
+        p.put("search_channel", channel);
+        p.put("enable_history", "1");
+        p.put("keyword", keyword);
+        p.put("search_source", source);
+        p.put("query_correct_type", "1");
+        p.put("is_filter_search", "0");
+        p.put("from_group_id", "");
+        p.put("offset", String.valueOf(Math.max(0, offset)));
+        p.put("count", "20");
+        p.put("need_filter_settings", "0");
+        p.put("list_type", "single");
+        p.put("disable_rs", "0");
+        if (searchId != null && !searchId.isEmpty()) p.put("search_id", searchId);
+        if (backtrace != null && !backtrace.isEmpty()) p.put("backtrace", backtrace);
+        String ms = cookies.get("msToken");
+        if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+
+        Http.Resp r = getJson(HOST, path, p, referer, argus);
+        out.httpStatus = r == null ? -1 : r.status;
+        JSONObject o = json(r);
+        if (o == null) {
+            out.debugNote = "null-json status=" + out.httpStatus;
+            ink.pengfei.douyin.util.Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
+            return false;
+        }
+        JSONObject nilInfo = o.optJSONObject("search_nil_info");
+        String nilType = nilInfo == null ? "" : nilInfo.optString("search_nil_type", "");
+        if ("verify_check".equals(nilType)) {
+            out.verificationRequired = true;
+        }
+        JSONObject biz = o.optJSONObject("business_config");
+        JSONObject nextPage = biz != null ? biz.optJSONObject("next_page") : null;
+        if (nextPage != null) {
+            String sid = nextPage.optString("search_id", "");
+            if (!sid.isEmpty()) out.searchId = sid;
+            String bt = nextPage.optString("backtrace", "");
+            if (!bt.isEmpty()) out.backtrace = bt;
+        }
+        if (out.searchId.isEmpty()) {
+            JSONObject logPb = o.optJSONObject("log_pb");
+            if (logPb != null && !logPb.optString("impr_id", "").isEmpty()) {
+                out.searchId = logPb.optString("impr_id", "");
+            } else {
+                JSONObject extra = o.optJSONObject("extra");
+                if (extra != null && !extra.optString("logid", "").isEmpty()) {
+                    out.searchId = extra.optString("logid", "");
+                }
+            }
+        }
+        int cursor = nextPage != null && nextPage.optInt("cursor", 0) > 0 ? nextPage.optInt("cursor")
+                : (nextPage != null && nextPage.optInt("offset", 0) > 0 ? nextPage.optInt("offset")
+                : o.optInt("cursor", offset + 20));
+        out.nextOffset = cursor > offset ? cursor : offset + 20;
+        int hasMoreVal = biz != null && biz.has("has_more") ? biz.optInt("has_more", 0) : o.optInt("has_more", 0);
+        out.hasMore = hasMoreVal != 0 || o.optBoolean("has_more", false);
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Aweme existing : out.items) seen.add(existing.id);
+        int rawCount = 0;
+        for (String arrKey : new String[]{"data", "search_item_list", "aweme_list"}) {
+            JSONArray data = o.optJSONArray(arrKey);
+            if (data == null) continue;
+            rawCount += data.length();
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject row = data.optJSONObject(i);
+                if (row == null) continue;
+                JSONObject info = row.optJSONObject("aweme_info");
+                if (info == null && row.has("aweme_id")) info = row;
+                if (info == null) continue;
+                Aweme a = Aweme.from(info);
+                if (a != null && !a.id.isEmpty() && !a.isAd && !a.images && a.playable() && seen.add(a.id)) {
+                    out.items.add(a);
+                }
+            }
+        }
+        int statusCode = o.optInt("status_code", 0);
+        String msg = o.optString("status_msg", "");
+        out.debugNote = "sc=" + statusCode + " nil=" + nilType + " raw=" + rawCount
+                + " playable=" + out.items.size() + (msg.isEmpty() ? "" : " msg=" + msg);
+        ink.pengfei.douyin.util.Diag.i("search", path + " kw=" + keyword
+                + " offset=" + offset + " " + out.debugNote + " more=" + out.hasMore);
+        return !out.items.isEmpty();
+    }
+
     public List<Aweme> feed(int count) throws IOException {
         bootstrap();
         List<Aweme> out = new ArrayList<>();

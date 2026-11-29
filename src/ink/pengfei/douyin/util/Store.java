@@ -379,4 +379,33 @@ public final class Store {
     public void setUnreadMessages(int value) {
         prefs.edit().putInt("msg_unread", Math.max(0, value)).apply();
     }
+
+    public List<String> searchHistory() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("search_history", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public synchronized void addSearchHistory(String keyword) {
+        if (keyword == null) return;
+        String kw = keyword.trim();
+        if (kw.isEmpty()) return;
+        List<String> prev = searchHistory();
+        JSONArray out = new JSONArray();
+        out.put(kw);
+        for (String item : prev) {
+            if (!kw.equals(item) && out.length() < 12) out.put(item);
+        }
+        prefs.edit().putString("search_history", out.toString()).apply();
+    }
+
+    public void clearSearchHistory() {
+        prefs.edit().remove("search_history").apply();
+    }
 }
