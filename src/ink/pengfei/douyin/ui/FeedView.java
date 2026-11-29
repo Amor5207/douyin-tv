@@ -71,6 +71,8 @@ public class FeedView extends FrameLayout {
     private boolean resumeAfterPanel;
 
     private static final long LONG_PRESS_SEEK_MS = 400L;
+    /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
+    private static final long PRELOAD_DELAY_MS = 1500L;
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -202,13 +204,17 @@ public class FeedView extends FrameLayout {
         pendingPreload = () -> {
             pendingPreload = null;
             if (!isAttachedToWindow() || !playbackEnabled || transitioning || index != at) return;
+            VideoPage cur = pages[curSlot];
+            if (cur == null || !cur.hasRenderedFrame()) return;
             preloadAround(at);
         };
-        handler.postDelayed(pendingPreload, 220);
+        handler.postDelayed(pendingPreload, PRELOAD_DELAY_MS);
     }
 
     private void preloadAround(int at) {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
+        VideoPage cur = pages[curSlot];
+        if (cur == null || !cur.hasRenderedFrame()) return;
         for (int k : new int[]{at - 1, at + 1, at + 2}) {
             if (k >= 0 && k < items.size()) {
                 Aweme a = items.get(k);

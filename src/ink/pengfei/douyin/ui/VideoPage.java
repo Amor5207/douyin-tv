@@ -2,6 +2,9 @@ package ink.pengfei.douyin.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,12 +26,15 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.util.Async;
+import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.VideoCache;
 
 import java.util.ArrayList;
@@ -61,13 +67,27 @@ public class VideoPage extends FrameLayout {
 
     private static final long CHROME_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
+    /** 起播无进展检查间隔；有数据增长则继续等，最长 STARTUP_MAX_WAIT_MS。 */
+    private static final long STARTUP_WATCHDOG_MS = 15000L;
+    private static final long STARTUP_MAX_WAIT_MS = 45000L;
+    /** 已起播后重新缓冲：缓冲位置持续不增长才换源。 */
+    private static final long REBUFFER_WATCHDOG_MS = 15000L;
+    /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。 */
+    private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
+    private static final long BUFFER_PROGRESS_BYTES = 128L * 1024L;
 
     /** 双解码器预热自适应开关：若老电视仅支持单路硬解导致后台预热失败，自动降级为仅磁盘缓存预载。 */
     private static boolean standbyDecoderAllowed = true;
     private static int standbyDecoderErrors = 0;
 
+    /** 双播放器预热会抢硬解，默认只在设置项显式开启时才使用。 */
     public static boolean canUseStandbyDecoder() {
-        return standbyDecoderAllowed;
+        if (!standbyDecoderAllowed) return false;
+        try {
+            return App.get() != null && App.get().store().standbyPreload();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public Aweme item;
@@ -112,6 +132,8 @@ public class VideoPage extends FrameLayout {
     private long restorePosition;
     private boolean released;
     private long attemptStarted;
+    private long lastBufferedPosition;
+    private long rebufferStartPosition;
     private long lastTickSec = -1;
     private boolean tickerRunning;
     private boolean chromeVisible = false;
@@ -161,13 +183,90 @@ public class VideoPage extends FrameLayout {
     }
 
     private final Runnable startupTimeout = () -> {
-        if (player != null && !prepared && !released && !standbyMode) tryNextUrl();
+        if (player == null || released || standbyMode || !wantPlay || failed) return;
+        if (prepared) return; // READY 后交给首帧 watchdog
+        long now = SystemClock.elapsedRealtime();
+        long buffered = safeBufferedPosition(player);
+        boolean progressing = buffered >= lastBufferedPosition + BUFFER_PROGRESS_BYTES;
+        if (progressing && now - attemptStarted < STARTUP_MAX_WAIT_MS) {
+            lastBufferedPosition = buffered;
+            scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+            return;
+        }
+        Diag.w("player", "startup-watchdog buffered=" + buffered
+                + " idx=" + urlIndex + " elapsed=" + (now - attemptStarted));
+        tryNextUrl();
     };
     private final Runnable bufferTimeout = () -> {
-        if (player == null || !prepared || !wantPlay || released || standbyMode) return;
+        if (player == null || !wantPlay || released || standbyMode || failed) return;
+        if (player.getPlaybackState() != Player.STATE_BUFFERING) return;
+        long buffered = safeBufferedPosition(player);
+        if (buffered >= rebufferStartPosition + BUFFER_PROGRESS_BYTES) {
+            rebufferStartPosition = buffered;
+            scheduleRebufferWatchdog();
+            return;
+        }
+        Diag.w("player", "rebuffer-watchdog buffered=" + buffered + " idx=" + urlIndex);
         restorePosition = position();
         tryNextUrl();
     };
+    private final Runnable firstFrameTimeout = () -> {
+        if (player == null || released || standbyMode || !wantPlay || renderedFirstFrame || failed) return;
+        int state = player.getPlaybackState();
+        if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return;
+        Diag.w("player", "first-frame-watchdog state=" + state
+                + " prepared=" + prepared + " idx=" + urlIndex);
+        if (prepared) restorePosition = Math.max(restorePosition, position());
+        tryNextUrl();
+    };
+
+    private void scheduleStartupWatchdog(long delayMs) {
+        handler.removeCallbacks(startupTimeout);
+        handler.postDelayed(startupTimeout, delayMs);
+    }
+
+    private void scheduleRebufferWatchdog() {
+        handler.removeCallbacks(bufferTimeout);
+        handler.postDelayed(bufferTimeout, REBUFFER_WATCHDOG_MS);
+    }
+
+    private void scheduleFirstFrameWatchdog() {
+        handler.removeCallbacks(firstFrameTimeout);
+        if (released || standbyMode || !wantPlay || renderedFirstFrame || failed) return;
+        handler.postDelayed(firstFrameTimeout, FIRST_FRAME_WATCHDOG_MS);
+    }
+
+    private static long safeBufferedPosition(ExoPlayer p) {
+        try {
+            long v = p.getBufferedPosition();
+            return v == C.TIME_UNSET || v < 0 ? 0 : v;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static boolean isSoftwareDecoder(String decoderName) {
+        if (decoderName == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
+                for (MediaCodecInfo info : list.getCodecInfos()) {
+                    if (decoderName.equals(info.getName())) return !info.isHardwareAccelerated();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        String n = decoderName.toLowerCase(Locale.US);
+        return n.startsWith("c2.android.") || n.contains(".sw.") || n.contains("software");
+    }
+
+    private static boolean isDecoderError(PlaybackException error) {
+        if (error == null) return false;
+        int code = error.errorCode;
+        return code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODING_FAILED;
+    }
 
     public static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f};
     public static final String[] SPEED_LABELS = {"1.0x", "1.25x", "1.5x", "2.0x"};
@@ -445,7 +544,7 @@ public class VideoPage extends FrameLayout {
 
     /** 后台预热下一条视频的首帧与缓冲，切入时直接起播实现无感切换。 */
     public synchronized void prepareStandby() {
-        if (released || !standbyDecoderAllowed || item == null || player != null || failed) return;
+        if (released || !canUseStandbyDecoder() || item == null || player != null || failed) return;
         if (urls.isEmpty()) urls = item.playCandidates(App.get().store().quality());
         if (urls.isEmpty()) return;
         standbyMode = true;
@@ -469,6 +568,11 @@ public class VideoPage extends FrameLayout {
         VideoCache.cancelPreloadFor(url);
         releasePlayer();
         attemptStarted = SystemClock.elapsedRealtime();
+        lastBufferedPosition = 0;
+        rebufferStartPosition = 0;
+        Diag.i("player", "open idx=" + urlIndex + "/" + urls.size()
+                + " host=" + Diag.host(url) + " standby=" + standbyMode
+                + " quality=" + App.get().store().quality());
 
         try {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
@@ -484,7 +588,7 @@ public class VideoPage extends FrameLayout {
 
             final ExoPlayer exo = new ExoPlayer.Builder(getContext(), renderers)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(VideoCache.dataSourceFactory(getContext()))
-                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(0)))
+                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(2)))
                     .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, !standbyMode)
                     .build();
@@ -494,17 +598,32 @@ public class VideoPage extends FrameLayout {
             exo.setVolume(standbyMode ? 0f : 1f);
             exo.setRepeatMode(App.get().store().autoNext() ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ONE);
             exo.setPlaybackSpeed(SPEEDS[speedIndex()]);
+            exo.addAnalyticsListener(new AnalyticsListener() {
+                @Override public void onVideoDecoderInitialized(EventTime eventTime, String decoderName,
+                                                                long initializedTimestampMs,
+                                                                long initializationDurationMs) {
+                    if (isSoftwareDecoder(decoderName)) {
+                        standbyDecoderAllowed = false;
+                        Diag.w("player", "software-decoder " + decoderName + " -> standby disabled");
+                    }
+                }
+            });
             exo.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int playbackState) {
                     if (player != exo || released) return;
                     if (playbackState == Player.STATE_BUFFERING && wantPlay && !standbyMode) {
                         scheduleLoadingSpinner();
-                        handler.removeCallbacks(bufferTimeout);
-                        handler.postDelayed(bufferTimeout, 15000);
+                        rebufferStartPosition = safeBufferedPosition(exo);
+                        scheduleRebufferWatchdog();
+                        Diag.i("player", "state=buffering buffered=" + rebufferStartPosition
+                                + " idx=" + urlIndex);
                     } else if (playbackState == Player.STATE_READY) {
                         prepared = true;
                         handler.removeCallbacks(startupTimeout);
                         handler.removeCallbacks(bufferTimeout);
+                        Diag.i("player", "state=ready elapsed=" + (SystemClock.elapsedRealtime() - attemptStarted)
+                                + " idx=" + urlIndex + " frame=" + renderedFirstFrame);
+                        if (!standbyMode && wantPlay && !renderedFirstFrame) scheduleFirstFrameWatchdog();
                         if (renderedFirstFrame && !standbyMode) hideLoadingSpinner();
                         applyVideoSize(exo.getVideoSize());
                         if (!standbyMode && restorePosition > 0) {
@@ -515,6 +634,7 @@ public class VideoPage extends FrameLayout {
                         if (!standbyMode && exo.isPlaying()) startTicker();
                     } else if (playbackState == Player.STATE_ENDED) {
                         stopTicker();
+                        Diag.i("player", "state=ended idx=" + urlIndex);
                         if (!standbyMode && wantPlay && App.get().store().autoNext() && ended != null) {
                             ended.run();
                         }
@@ -540,7 +660,10 @@ public class VideoPage extends FrameLayout {
                 @Override public void onRenderedFirstFrame() {
                     if (player != exo || released) return;
                     renderedFirstFrame = true;
+                    handler.removeCallbacks(firstFrameTimeout);
                     hideCoverMask();
+                    if (!standbyMode) Diag.i("player", "first-frame elapsed="
+                            + (SystemClock.elapsedRealtime() - attemptStarted) + " idx=" + urlIndex);
                     if (standbyMode) {
                         standbyDecoderErrors = 0;
                         return;
@@ -555,15 +678,16 @@ public class VideoPage extends FrameLayout {
                 @Override public void onPlayerError(PlaybackException error) {
                     if (player != exo || released) return;
                     if (standbyMode) {
-                        android.util.Log.w("dytv-player", "Standby Exo error=" + error.getErrorCodeName());
+                        Diag.w("player", "standby-error " + error.getErrorCodeName());
                         standbyMode = false;
                         standbyDecoderErrors++;
                         if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
                         handler.post(() -> { if (player == exo) releasePlayer(); });
                         return;
                     }
-                    android.util.Log.w("dytv-player", "Exo error=" + error.getErrorCodeName()
-                            + " urlIdx=" + urlIndex + " msg=" + error.getMessage());
+                    Diag.e("player", "error=" + error.getErrorCodeName()
+                            + " idx=" + urlIndex + " host=" + Diag.host(url));
+                    if (isDecoderError(error)) standbyDecoderAllowed = false;
                     if (prepared) restorePosition = Math.max(0, exo.getCurrentPosition());
                     handler.post(() -> {
                         if (!released && itemGeneration == gen && player == exo) tryNextUrl();
@@ -574,10 +698,10 @@ public class VideoPage extends FrameLayout {
             exo.setMediaItem(MediaItem.fromUri(url));
             exo.setPlayWhenReady(!standbyMode && wantPlay);
             exo.prepare();
-            handler.removeCallbacks(startupTimeout);
-            if (!standbyMode) handler.postDelayed(startupTimeout, 5500);
+            if (!standbyMode) scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
         } catch (Throwable e) {
-            android.util.Log.w("dytv-player", "openUrl failed: " + e);
+            Diag.e("player", "openUrl-failed " + e.getClass().getSimpleName()
+                    + " host=" + Diag.host(url), e);
             if (standbyMode) {
                 standbyMode = false;
                 standbyDecoderErrors++;
@@ -636,6 +760,8 @@ public class VideoPage extends FrameLayout {
     }
 
     private void markPlaybackFailed(final Aweme target) {
+        Diag.e("player", "give-up id=" + (target == null ? "?" : target.id)
+                + " idx=" + urlIndex + "/" + urls.size());
         failed = true;
         standbyMode = false;
         hideLoadingSpinner();
@@ -817,8 +943,8 @@ public class VideoPage extends FrameLayout {
             } else {
                 showCoverMask();
                 scheduleLoadingSpinner();
-                handler.removeCallbacks(startupTimeout);
-                handler.postDelayed(startupTimeout, 5500);
+                scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+                if (prepared) scheduleFirstFrameWatchdog();
             }
         } catch (Exception ignored) {}
     }
@@ -845,6 +971,7 @@ public class VideoPage extends FrameLayout {
                 player.pause();
             } catch (Exception ignored) {}
             handler.removeCallbacks(bufferTimeout);
+            handler.removeCallbacks(firstFrameTimeout);
         }
         handler.removeCallbacks(hideChromeTask);
         if (!silent) {
@@ -1167,6 +1294,7 @@ public class VideoPage extends FrameLayout {
         stopTicker();
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
+        handler.removeCallbacks(firstFrameTimeout);
         renderedFirstFrame = false;
         showCoverMask();
         if (player != null) {

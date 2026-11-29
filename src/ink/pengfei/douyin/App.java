@@ -6,6 +6,7 @@ import android.os.Bundle;
 
 import ink.pengfei.douyin.net.CookieStore;
 import ink.pengfei.douyin.net.DouyinApi;
+import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.ShareHub;
 import ink.pengfei.douyin.util.Store;
 
@@ -19,10 +20,11 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        Diag.init(this);
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {
-                android.util.Log.e("dytv-crash", "Uncaught on " + t.getName(), e);
+                Diag.e("crash", "Uncaught on " + t.getName(), e);
                 java.io.File f = new java.io.File(getCacheDir(), "last_crash.txt");
                 try (java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(f))) {
                     pw.println("Thread: " + t.getName());

@@ -268,6 +268,15 @@ public final class Store {
         prefs.edit().putBoolean("preload", value).apply();
     }
 
+    /** 双播放器首帧预热。会额外占用一路硬解，默认关闭，仅确认设备支持多路硬解时开启。 */
+    public boolean standbyPreload() {
+        return prefs.getBoolean("standby_preload", false);
+    }
+
+    public void setStandbyPreload(boolean value) {
+        prefs.edit().putBoolean("standby_preload", value).apply();
+    }
+
     public boolean danmakuOn() {
         return prefs.getBoolean("dm_on", true);
     }    public void setDanmakuOn(boolean value) {

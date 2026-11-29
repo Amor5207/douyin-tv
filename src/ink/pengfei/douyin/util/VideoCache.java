@@ -68,8 +68,8 @@ public final class VideoCache {
                 .setUserAgent(ink.pengfei.douyin.net.Http.UA)
                 .setDefaultRequestProperties(headers)
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(5000)
-                .setReadTimeoutMs(7000);
+                .setConnectTimeoutMs(10000)
+                .setReadTimeoutMs(15000);
     }
 
     public static DataSource.Factory dataSourceFactory(Context c) {

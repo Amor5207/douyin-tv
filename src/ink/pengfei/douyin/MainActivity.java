@@ -30,6 +30,7 @@ import ink.pengfei.douyin.ui.page.ShellPage;
 import ink.pengfei.douyin.ui.widget.TvDialog;
 import ink.pengfei.douyin.ui.widget.FocusScrollView;
 import ink.pengfei.douyin.util.Async;
+import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.Store;
 import ink.pengfei.douyin.util.Theme;
 
@@ -545,7 +546,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         @Override public void run() {
             if (!feedLoading) return;
             feedLoading = false;
-            android.util.Log.d("dytv-feed", "feed watchdog fired");
+            Diag.w("feed", "watchdog fired size=" + feed.items().size());
             if (feed.items().isEmpty() && selected == TAB_FEED) {
                 loadingText.setText("推荐暂时无法加载");
                 loadingText.setVisibility(View.VISIBLE);
@@ -560,6 +561,8 @@ public class MainActivity extends Activity implements FeedView.Host {
         feedLoading = true;
         final boolean signedIn = feedAccountState;
         final boolean firstPage = feed.items().isEmpty();
+        Diag.i("feed", "load start signedIn=" + signedIn + " first=" + firstPage
+                + " size=" + feed.items().size());
         if (firstPage && selected == TAB_FEED) {
             loadingLayer.setVisibility(View.VISIBLE);
             loadingText.setText("");
@@ -575,10 +578,11 @@ public class MainActivity extends Activity implements FeedView.Host {
                 return App.get().api().feed(10);
             }
         }, new Async.Cb<List<Aweme>>() {
-            @Override public void done(List<Aweme> list, Exception error) {
+            @Override             public void done(List<Aweme> list, Exception error) {
                 feedLoading = false;
                 handler.removeCallbacks(feedWatchdog);
-                if (error != null) android.util.Log.d("dytv-feed", "feed error " + error);
+                Diag.i("feed", "load done count=" + (list == null ? -1 : list.size())
+                        + " error=" + (error == null ? "none" : error.getClass().getSimpleName()));
                 if (isFinishing()) return;
                 if (signedIn != feedAccountState) {
                     loadFeed();

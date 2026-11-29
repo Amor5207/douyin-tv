@@ -27,6 +27,7 @@ import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
 import ink.pengfei.douyin.ui.widget.RoundFrame;
 import ink.pengfei.douyin.util.Async;
+import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.Theme;
 
 import org.json.JSONObject;
@@ -618,7 +619,7 @@ public class LoginActivity extends Activity {
                 if (isFinishing() || seq != qrSeq || !qrLoading) return;
                 qrLoading = false;
                 qrSeq++;
-                android.util.Log.d("dytvlogin", "QR fetch timeout, seq=" + seq);
+                Diag.w("login", "qr-fetch-timeout seq=" + seq);
                 retryQr("获取二维码超时，请检查电视网络");
             }
         }, QR_FETCH_TIMEOUT_MS);
@@ -633,7 +634,7 @@ public class LoginActivity extends Activity {
                 qrLoading = false;
                 if (data == null) {
                     String detail = qrErrorText(error);
-                    android.util.Log.d("dytvlogin", "QR fetch failed: " + detail, error);
+                    Diag.w("login", "qr-fetch-failed " + detail);
                     retryQr(detail);
                     return;
                 }
@@ -646,11 +647,12 @@ public class LoginActivity extends Activity {
                     if (desc.isEmpty()) {
                         desc = code != 0 ? "二维码接口错误码 " + code : "二维码获取失败";
                     }
-                    android.util.Log.d("dytvlogin", "QR payload invalid: token=" + !token.isEmpty()
-                            + ", image=" + (bmp != null) + ", code=" + code + ", desc=" + desc);
+                    Diag.w("login", "qr-payload-invalid token=" + !token.isEmpty()
+                            + " image=" + (bmp != null) + " code=" + code + " desc=" + desc);
                     retryQr(desc);
                     return;
                 }
+                Diag.i("login", "qr-ok after-attempts=" + qrAttempts);
                 qrAttempts = 0;
                 status3Polls = 0;
                 rateLimitedNow = false;
