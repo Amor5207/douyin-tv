@@ -185,6 +185,6 @@ public class DanmakuView extends View {
             fill.setColor(it.mine ? 0xFF7CF29C : 0xFFFFFFFF);
             canvas.drawText(it.text, it.x, y, fill);
         }
-        if (!items.isEmpty() && !paused && isShown()) postInvalidateOnAnimation();
+        if (!items.isEmpty() && !paused && isShown()) postInvalidateDelayed(32);
     }
 }
