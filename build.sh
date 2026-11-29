@@ -31,8 +31,8 @@ esac
 BT="$SDK/build-tools/35.0.0"
 PLATFORM="$SDK/platforms/android-35/android.jar"
 OUT="$ROOT/build"
-VERSION_CODE="${DOUYIN_VERSION_CODE:-1005}"
-VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.5}"
+VERSION_CODE="${DOUYIN_VERSION_CODE:-1006}"
+VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.6}"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
@@ -61,6 +61,7 @@ fi
     --target-sdk-version 28 \
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION_NAME" \
+    --replace-version \
     -R "$OUT/res.zip" \
     --java "$OUT/gen" \
     --auto-add-overlay
