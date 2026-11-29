@@ -253,7 +253,7 @@ public final class Store {
     }
 
     public String quality() {
-        return prefs.getString("quality", "720p");
+        return prefs.getString("quality", "auto");
     }
 
     public void setQuality(String q) {

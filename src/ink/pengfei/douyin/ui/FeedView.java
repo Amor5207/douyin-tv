@@ -534,11 +534,14 @@ public class FeedView extends FrameLayout {
         final VideoPage targetPage = pages[newSlot];
         targetPage.animate().withEndAction(null).cancel();
         boolean prewarmed = slotIndex[newSlot] == target;
+        // Release the previous hardware decoder BEFORE starting the next video whenever
+        // standby dual-decoder mode is off; otherwise single-slot TV decoders (e.g. MTK OMX)
+        // fail with ENOMEM and fall back to laggy/buggy software decoding.
+        if (!VideoPage.canUseStandbyDecoder()) {
+            oldPage.releasePlayer();
+            if (!prewarmed) oldPage.setVisibility(GONE);
+        }
         if (!prewarmed) {
-            if (!VideoPage.canUseStandbyDecoder()) {
-                oldPage.releasePlayer();
-                oldPage.setVisibility(GONE);
-            }
             targetPage.releasePlayer();
             targetPage.setAweme(items.get(target), false);
             slotIndex[newSlot] = target;
@@ -954,8 +957,8 @@ public class FeedView extends FrameLayout {
         final android.app.Activity act = (android.app.Activity) getContext();
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         final boolean auto = App.get().store().autoNext();
-        final String[] qualities = {"auto", "1080p", "720p", "540p"};
-        final String[] qLabels = {"自动", "1080p", "720p", "540p"};
+        final String[] qualities = {"auto", "4k", "1080p", "720p", "540p"};
+        final String[] qLabels = {"自动（最高画质）", "原画 / 4K", "1080p", "720p", "540p"};
         final int curQ = Math.max(0, java.util.Arrays.asList(qualities).indexOf(App.get().store().quality()));
         final int curRot = pages[curSlot] == null ? 0 : pages[curSlot].getRotationDegrees();
         int rotIdx = 0;
