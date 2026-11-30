@@ -288,6 +288,31 @@ public final class DouyinApi {
         return searchVideos(keyword, offset, searchId, "");
     }
 
+    private static final Object SEARCH_LOCK = new Object();
+    /** 搜索是风控最敏感的接口：两次请求至少间隔 2.5 秒，触发 verify_check 后本轮静默 90 秒。 */
+    private static final long SEARCH_MIN_GAP_MS = 2500L;
+    private static final long SEARCH_BLOCK_MS = 90_000L;
+    private static final long SEARCH_CACHE_MS = 120_000L;
+    private static long searchLastAt;
+    private static long searchBlockedUntil;
+
+    private static final class CachedSearch {
+        final SearchPageResult result;
+        final long at;
+
+        CachedSearch(SearchPageResult result) {
+            this.result = result;
+            this.at = System.currentTimeMillis();
+        }
+    }
+
+    private static final LinkedHashMap<String, CachedSearch> SEARCH_CACHE =
+            new LinkedHashMap<String, CachedSearch>(8, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, CachedSearch> eldest) {
+                    return size() > 12;
+                }
+            };
+
     public SearchPageResult searchVideos(String keyword, int offset, String searchId, String backtrace) throws IOException {
         SearchPageResult res = new SearchPageResult();
         res.nextOffset = offset;
@@ -296,17 +321,54 @@ public final class DouyinApi {
         if (kw.isEmpty()) return res;
         bootstrap();
 
-        // Primary: general/search/single with aweme_video_web + plain getJson (matching Douyin Web)
+        final String cacheKey = kw + "|" + offset + "|" + (searchId == null ? "" : searchId);
+        synchronized (SEARCH_LOCK) {
+            long now = System.currentTimeMillis();
+            if (now < searchBlockedUntil) {
+                // 上一轮已经触发过 verify_check，冷却期内不再打接口，避免越试越黑。
+                res.verificationRequired = true;
+                res.debugNote = "cooldown remaining=" + ((searchBlockedUntil - now) / 1000) + "s";
+                return res;
+            }
+            CachedSearch cached = SEARCH_CACHE.get(cacheKey);
+            if (cached != null && now - cached.at < SEARCH_CACHE_MS) return cached.result;
+            long wait = searchLastAt + SEARCH_MIN_GAP_MS - now;
+            if (wait > 0) {
+                try {
+                    Thread.sleep(wait);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            searchLastAt = System.currentTimeMillis();
+        }
+
+        // Primary: general/search/single with aweme_video_web, ticket-guard headers like the web client.
         if (querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
-                kw, offset, searchId, backtrace, HOST + "/search", false, res)) {
+                kw, offset, searchId, backtrace, HOST + "/search", true, res)) {
+            rememberSearchResult(cacheKey, res);
             return res;
         }
         // Fallback: search/item endpoint if not blocked by verify_check
         if (offset == 0 && res.items.isEmpty() && !res.verificationRequired) {
             querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
-                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", false, res);
+                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, res);
         }
+        rememberSearchResult(cacheKey, res);
         return res;
+    }
+
+    private void rememberSearchResult(String cacheKey, SearchPageResult res) {
+        synchronized (SEARCH_LOCK) {
+            long now = System.currentTimeMillis();
+            if (res.verificationRequired) {
+                searchBlockedUntil = now + SEARCH_BLOCK_MS;
+                SEARCH_CACHE.clear();
+                Diag.w("search", "verify_check, cooldown " + (SEARCH_BLOCK_MS / 1000) + "s");
+            } else if (!res.items.isEmpty()) {
+                SEARCH_CACHE.put(cacheKey, new CachedSearch(res));
+            }
+        }
     }
 
     private boolean querySearchEndpoint(String path, String channel, String source,
@@ -1034,13 +1096,8 @@ public final class DouyinApi {
             }
             String result = "history=" + postWatchForm("/aweme/v1/web/history/write/", p, history,
                     HOST + "/video/" + a.id, session);
-            if (progressMs >= 2000L && !watchReportDisabled && loginSessionVersion() == session) {
-                Map<String, String> stats = Http.map("item_id", a.id, "aweme_type", "0",
-                        "play_delta", "1", "source", "0", "tab_type", "0");
-                p.put("msToken", cookies.get("msToken"));
-                result += " stats=" + postWatchForm("/aweme/v1/web/aweme/stats/", p, stats,
-                        HOST + "/?recommend=1", session);
-            }
+            // 只上报观看历史；/aweme/v1/web/aweme/stats/ 属于播放埋点，按条上报很容易被判定异常，
+            // 对功能又没有收益，这里不再发送，降低整机风控概率。
             Diag.i("watch", "id=" + a.id + " " + result);
         } catch (Exception e) {
             Diag.i("watch", "id=" + a.id + " error=" + e.getClass().getSimpleName());

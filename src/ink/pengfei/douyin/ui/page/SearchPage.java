@@ -173,7 +173,8 @@ public class SearchPage extends ShellPage {
             openResultPlayer(idx);
         });
         grid.setOnNearEnd(() -> {
-            if (!loading && hasMore && !activeKeyword.isEmpty()) {
+            // 自动翻页最多到 60 条：搜索接口风控敏感，避免无限下拉把账号打进验证。
+            if (!loading && hasMore && !activeKeyword.isEmpty() && results.size() < 60) {
                 loadMore();
             }
         });
@@ -294,7 +295,7 @@ public class SearchPage extends ShellPage {
             hasMore = res.hasMore;
             if (res.items.isEmpty()) {
                 if (res.verificationRequired) {
-                    statusText.setText("抖音搜索接口当前触发风控验证（verify_check），可稍后重试或用手机分享链接投送");
+                    statusText.setText("搜索暂时被抖音风控限制（verify_check），已暂停 90 秒，稍后再试或改用手机分享链接投送");
                 } else {
                     statusText.setText("未找到「" + kw + "」相关视频（可换词重试）");
                 }
@@ -325,6 +326,9 @@ public class SearchPage extends ShellPage {
             spinner.setVisibility(GONE);
             if (err != null || res == null || res.items.isEmpty()) {
                 hasMore = false;
+                if (res != null && res.verificationRequired) {
+                    statusText.setText("搜索被风控限制，已停止加载，稍后再试");
+                }
                 return;
             }
             if (res.searchId != null && !res.searchId.isEmpty()) activeSearchId = res.searchId;
