@@ -36,6 +36,8 @@ import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.PlayProbe;
+import ink.pengfei.douyin.util.PlayRoute;
 import ink.pengfei.douyin.util.VideoCache;
 
 import java.util.ArrayList;
@@ -132,6 +134,10 @@ public class VideoPage extends FrameLayout {
     private boolean standbyMode;
     private boolean detailRefreshed;
     private long itemGeneration;
+    /** 播放地址预探测的代次：快速滑动时用来丢弃过期结果。 */
+    private int probeGeneration;
+    /** 预探测进行中：此时先不开播，避免 play() 抢跑后又按探测结果重建一次。 */
+    private boolean probePending;
     private long restorePosition;
     private boolean released;
     private long attemptStarted;
@@ -498,6 +504,8 @@ public class VideoPage extends FrameLayout {
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
         itemGeneration++;
+        probeGeneration++;
+        probePending = false;
         detailRefreshed = false;
         if (!sameItem) rotationDegrees = 0;
         videoW = a == null ? 0 : a.videoWidth;
@@ -540,14 +548,46 @@ public class VideoPage extends FrameLayout {
         }
         String q = a == null ? "720p" : App.get().store().quality();
         urls = a != null ? a.playCandidates(q) : new ArrayList<>();
+        if (urls.size() > 1) urls = PlayRoute.sort(urls);
         paintCenterToggle();
         if (!autoPlay) return;
         scheduleLoadingSpinner();
         if (!urls.isEmpty()) {
-            openUrl();
+            probeThenOpen(itemGeneration);
         } else if (a != null) {
             refreshDetailOrFail();
         }
+    }
+
+    private String currentUrl() {
+        return urlIndex >= 0 && urlIndex < urls.size() ? urls.get(urlIndex) : null;
+    }
+
+    /**
+     * 先并行探测候选地址，把真正可达的排到前面再起播。
+     * 首页、我的、历史、收藏都走同一套候选与顺序，不再出现某个入口快、另一个入口慢。
+     */
+    private void probeThenOpen(final long gen) {
+        // 记住过的好线路：直接开播，不再等探测；它变慢/失败时分数会自然变差，下次重新探测。
+        if (!urls.isEmpty() && PlayRoute.isTrusted(urls.get(0))) {
+            probeGeneration++;
+            probePending = false;
+            Diag.i("player", "route hit host=" + Diag.host(urls.get(0))
+                    + " score=" + PlayRoute.scoreOf(urls.get(0)));
+            openUrl();
+            return;
+        }
+        final int pg = ++probeGeneration;
+        probePending = true;
+        final java.util.List<String> snapshot = new java.util.ArrayList<>(urls);
+        PlayProbe.probe(snapshot, App.get().api().cookies().header(), 900L, good -> handler.post(() -> {
+            if (released || pg != probeGeneration || gen != itemGeneration) return;
+            probePending = false;
+            if (good != null && !good.isEmpty()) urls = PlayProbe.reorder(urls, good);
+            Diag.i("player", "probe good=" + (good == null ? 0 : good.size())
+                    + " first=" + (urls.isEmpty() ? "?" : Diag.host(urls.get(0))));
+            openUrl();
+        }));
     }
 
     /** 后台预热下一条视频的首帧与缓冲，切入时直接起播实现无感切换。 */
@@ -555,6 +595,7 @@ public class VideoPage extends FrameLayout {
         if (released || !canUseStandbyDecoder() || item == null || player != null || failed) return;
         if (urls.isEmpty()) urls = item.playCandidates(App.get().store().quality());
         if (urls.isEmpty()) return;
+        if (urls.size() > 1) urls = PlayRoute.sort(urls);
         standbyMode = true;
         wantPlay = false;
         urlIndex = 0;
@@ -688,8 +729,13 @@ public class VideoPage extends FrameLayout {
                     renderedFirstFrame = true;
                     handler.removeCallbacks(firstFrameTimeout);
                     hideCoverMask();
-                    if (!standbyMode) Diag.i("player", "first-frame elapsed="
-                            + (SystemClock.elapsedRealtime() - attemptStarted) + " idx=" + urlIndex);
+                    long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
+                    if (!standbyMode) {
+                        // 成功路径写回记忆；明显偏慢的样本按失败处理，下次重新探测。
+                        if (firstFrameMs <= 2200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
+                        else PlayRoute.recordFailure(currentUrl());
+                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
+                    }
                     if (standbyMode) {
                         standbyDecoderErrors = 0;
                         return;
@@ -713,6 +759,10 @@ public class VideoPage extends FrameLayout {
                     }
                     Diag.e("player", "error=" + error.getErrorCodeName()
                             + " idx=" + urlIndex + " host=" + Diag.host(url));
+                    String code = error.getErrorCodeName();
+                    if (code.startsWith("ERROR_CODE_IO_") || code.startsWith("ERROR_CODE_PARSING_")) {
+                        PlayRoute.recordFailure(url);
+                    }
                     if (isDecoderError(error)) standbyDecoderAllowed = false;
                     if (prepared) restorePosition = Math.max(0, exo.getCurrentPosition());
                     handler.post(() -> {
@@ -728,6 +778,7 @@ public class VideoPage extends FrameLayout {
         } catch (Throwable e) {
             Diag.e("player", "openUrl-failed " + e.getClass().getSimpleName()
                     + " host=" + Diag.host(url), e);
+            PlayRoute.recordFailure(url);
             if (standbyMode) {
                 standbyMode = false;
                 standbyDecoderErrors++;
@@ -773,10 +824,11 @@ public class VideoPage extends FrameLayout {
                 if (!refreshed.isEmpty()) {
                     target.copyStreamsFrom(fresh);
                     urls = refreshed;
+                    if (urls.size() > 1) urls = PlayRoute.sort(urls);
                     urlIndex = 0;
                     failed = false;
                     errorBox.setVisibility(GONE);
-                    if (wantPlay) openUrl();
+                    if (wantPlay) probeThenOpen(itemGeneration);
                     else hideLoadingSpinner();
                     return;
                 }
@@ -962,9 +1014,11 @@ public class VideoPage extends FrameLayout {
         if (player == null) {
             if (urls.isEmpty() && item != null) {
                 urls = item.playCandidates(App.get().store().quality());
+                if (urls.size() > 1) urls = PlayRoute.sort(urls);
             }
             showCoverMask();
             scheduleLoadingSpinner();
+            if (probePending) return;
             if (!urls.isEmpty()) {
                 urlIndex = 0;
                 errorBox.setVisibility(GONE);

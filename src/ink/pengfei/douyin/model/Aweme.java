@@ -135,19 +135,21 @@ public class Aweme {
             if (cmp != 0) return cmp;
             return Boolean.compare(b.hevc, a.hevc);
         });
-        // Tier 1: direct non-web-prime CDN URLs from top-ranked renditions
+        // Tier 1: per-rendition signed /aweme/v1/play/?...file_id=... URLs (keeps exact HEVC/4K stream).
+        // 实测直连 CDN 域名（v*-web/-weba.douyinvod.com）在这类电视上稳定 403，
+        // 而签名的 play 接口每次都成功；先试它，避免每条片源白白多等 4×1.2s 的重试。
         for (Rendition r : sorted) {
             for (String url : r.urls) {
-                if (url != null && !url.contains("/aweme/v1/play/") && !url.contains("-web-prime.")
-                        && out.size() < 4) {
+                if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
                     out.add(url);
                 }
             }
         }
-        // Tier 2: per-rendition signed /aweme/v1/play/?...file_id=... URLs (keeps exact HEVC/4K stream)
+        // Tier 2: direct non-web-prime CDN URLs from top-ranked renditions
         for (Rendition r : sorted) {
             for (String url : r.urls) {
-                if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
+                if (url != null && !url.contains("/aweme/v1/play/") && !url.contains("-web-prime.")
+                        && out.size() < 6) {
                     out.add(url);
                 }
             }

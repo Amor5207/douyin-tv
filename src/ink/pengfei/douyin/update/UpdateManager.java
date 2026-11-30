@@ -346,8 +346,10 @@ public final class UpdateManager {
             cancelled[0] = true;
             MAIN.removeCallbacks(tick[0]);
             if (dlg[0] != null) dlg[0].dismiss();
-            UpdateRelaunchReceiver.arm(host);
-            UpdateInstaller.install(host, f);
+            UpdateRelaunchReceiver.arm(host);   // 安装完成后自动重新打开
+            if (!UpdateInstaller.install(host, f)) {
+                toast(host, "无法调起系统安装器，请重新下载或使用 U 盘安装");
+            }
         };
         dlg[0] = new UpdateDialog(host, "即将安装 " + ver, countdownText(INSTALL_COUNTDOWN), true, true,
                 () -> {

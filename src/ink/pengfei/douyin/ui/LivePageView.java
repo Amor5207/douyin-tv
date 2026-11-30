@@ -55,8 +55,9 @@ public class LivePageView extends FrameLayout {
 
     private static final long INFO_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
-    private static final long FIRST_FRAME_TIMEOUT_MS = 3000L;
-    private static final long ROOM_TIMEOUT_MS = 8500L;
+    // 3 秒对电视上的 HLS/FLV 首帧太紧，弱网或换台时会误判失败并跳过；放宽后仍在房间总超时内。
+    private static final long FIRST_FRAME_TIMEOUT_MS = 6000L;
+    private static final long ROOM_TIMEOUT_MS = 12000L;
     private static final long BUFFER_STALL_TIMEOUT_MS = 8000L;
 
     private final android.widget.ImageView coverView;
@@ -84,10 +85,9 @@ public class LivePageView extends FrameLayout {
     private final Runnable prepareTimeout = new Runnable() {
         @Override public void run() {
             if (released || renderedFirstFrame || !wantPlay || failed) return;
-            android.util.Log.w("dytv-live", "First-frame timeout urlIdx=" + urlIndex);
-            releasePlayer();
-            urlIndex++;
-            prepare();
+            android.util.Log.w("dytv-live", "First-frame timeout urlIdx=" + urlIndex
+                    + " host=" + ink.pengfei.douyin.util.Diag.host(currentUrl()));
+            retryOrAdvance(prepareGeneration, "first-frame-timeout");
         }
     };
     private final Runnable roomTimeout = new Runnable() {
@@ -100,15 +100,9 @@ public class LivePageView extends FrameLayout {
     private final Runnable bufferStallTimeout = new Runnable() {
         @Override public void run() {
             if (released || !wantPlay || failed || !renderedFirstFrame) return;
-            android.util.Log.w("dytv-live", "Live buffer stall timeout, advancing");
-            releasePlayer();
-            urlIndex++;
-            if (urlIndex < urls.length) {
-                startRoomTimeout();
-                prepare();
-            } else {
-                markLiveUnavailable("当前直播已中断或关闭");
-            }
+            android.util.Log.w("dytv-live", "Live buffer stall timeout urlIdx=" + urlIndex
+                    + " host=" + ink.pengfei.douyin.util.Diag.host(currentUrl()));
+            retryOrAdvance(prepareGeneration, "buffer-stall");
         }
     };
 
@@ -164,6 +158,9 @@ public class LivePageView extends FrameLayout {
     private String[] urls = new String[0];
     private int urlIndex;
     private long prepareGeneration;
+    /** 同一路流原地重试次数与对应索引：弱网/握手抖动先重试一次再换源，避免直接跳过直播。 */
+    private int streamRetries;
+    private int retriedIndex = -1;
 
     private final Runnable delayedSpinner = this::showDelayedSpinner;
 
@@ -641,7 +638,10 @@ public class LivePageView extends FrameLayout {
         error.setVisibility(GONE);
         if (wantPlay) scheduleLoadingSpinner();
         final String url = urls[urlIndex];
+        if (urlIndex != retriedIndex) { retriedIndex = urlIndex; streamRetries = 0; }
         final long gen = ++prepareGeneration;
+        android.util.Log.i("dytv-live", "open idx=" + urlIndex + "/" + urls.length
+                + " host=" + ink.pengfei.douyin.util.Diag.host(url));
 
         try {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
@@ -659,8 +659,8 @@ public class LivePageView extends FrameLayout {
                     .setUserAgent(ink.pengfei.douyin.net.Http.UA)
                     .setDefaultRequestProperties(headers)
                     .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(4000)
-                    .setReadTimeoutMs(5000);
+                    .setConnectTimeoutMs(6000)
+                    .setReadTimeoutMs(8000);
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -720,8 +720,9 @@ public class LivePageView extends FrameLayout {
 
                 @Override public void onPlayerError(PlaybackException error) {
                     if (player != exo || !wantPlay || released) return;
-                    android.util.Log.w("dytv-live", "Exo live error=" + error.getErrorCodeName());
-                    advanceStreamAsync(gen);
+                    android.util.Log.w("dytv-live", "error=" + error.getErrorCodeName()
+                            + " idx=" + urlIndex + " host=" + ink.pengfei.douyin.util.Diag.host(currentUrl()));
+                    retryOrAdvance(gen, error.getErrorCodeName());
                 }
             });
 
@@ -731,9 +732,40 @@ public class LivePageView extends FrameLayout {
             handler.removeCallbacks(prepareTimeout);
             if (wantPlay) handler.postDelayed(prepareTimeout, FIRST_FRAME_TIMEOUT_MS);
         } catch (Throwable e) {
-            android.util.Log.w("dytv-live", "Live prepare failed: " + e);
-            advanceStreamAsync(gen);
+            android.util.Log.w("dytv-live", "prepare-failed " + e.getClass().getSimpleName()
+                    + " idx=" + urlIndex + " host=" + ink.pengfei.douyin.util.Diag.host(currentUrl()));
+            retryOrAdvance(gen, "prepare-failed");
         }
+    }
+
+    private String currentUrl() {
+        return urlIndex >= 0 && urlIndex < urls.length ? urls[urlIndex] : "";
+    }
+
+    /** 单条流失败先原地重试一次，仍失败才换下一条；全部失败才判定直播间不可用。 */
+    private void retryOrAdvance(final long gen, final String reason) {
+        handler.post(() -> {
+            if (released || failed || !wantPlay || gen != prepareGeneration) return;
+            if (urlIndex != retriedIndex) { retriedIndex = urlIndex; streamRetries = 0; }
+            if (streamRetries < 1 && urlIndex < urls.length) {
+                streamRetries++;
+                android.util.Log.w("dytv-live", "retry idx=" + urlIndex + " host="
+                        + ink.pengfei.douyin.util.Diag.host(currentUrl()) + " reason=" + reason);
+                handler.postDelayed(() -> {
+                    if (released || failed || !wantPlay || gen != prepareGeneration) return;
+                    prepare();
+                }, 900L);
+                return;
+            }
+            releasePlayer();
+            urlIndex++;
+            if (urlIndex < urls.length) {
+                startRoomTimeout();
+                prepare();
+            } else {
+                markLiveUnavailable("当前直播已中断或关闭");
+            }
+        });
     }
 
     private void advanceStreamAsync(final long gen) {
