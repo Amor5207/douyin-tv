@@ -20,6 +20,7 @@ import android.widget.Toast;
 
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.model.Friend;
+import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.FeedView;
 import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
@@ -35,7 +36,9 @@ import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.Store;
 import ink.pengfei.douyin.util.Theme;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class MainActivity extends Activity implements FeedView.Host {
     private static final int REQ_LOGIN = 100;
@@ -65,7 +68,10 @@ public class MainActivity extends Activity implements FeedView.Host {
     private boolean backDown;
     private boolean otherTabsPreloaded;
     private boolean feedLoading;
-    private boolean feedAccountState;
+    private int feedAccountSession;
+    private int feedRequestVersion;
+    private int feedNoGrowthRetries;
+    private static int feedHistorySyncedSession;
     private ProgressBar loadingSpinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable startupDockAutoHide = new Runnable() {
@@ -103,7 +109,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (toLoginIfNeeded()) return;
         Theme.applyWindow(this);
         buildRoot();
-        feedAccountState = App.get().api().loggedIn();
+        feedAccountSession = App.get().api().loginSessionVersion();
         if (savedInstanceState != null) {
             selectTab(savedInstanceState.getInt("tab", TAB_FEED), true);
         } else {
@@ -128,6 +134,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         root.setBackgroundColor(Ui.BG);
 
         feed = new FeedView(this);
+        feed.setFilterSeenFromStore(true);
         feed.setHost(this);
         feed.setFullscreen(true);
         root.addView(feed, match());
@@ -469,7 +476,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             selected = TAB_FEED;
             buildRoot();
             if (!savedFeed.isEmpty()) {
-                feed.addItems(savedFeed);
+                feed.showItems(savedFeed, 0);
                 feed.stop();
                 loadingLayer.setVisibility(View.GONE);
             }
@@ -544,26 +551,28 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     // ---------------------------------------------------------------- feed loading
 
+    private final Runnable feedTopUp = this::loadFeed;
     private final Runnable feedWatchdog = new Runnable() {
         @Override public void run() {
             if (!feedLoading) return;
             feedLoading = false;
             Diag.w("feed", "watchdog fired size=" + feed.items().size());
-            if (feed.items().isEmpty() && selected == TAB_FEED) {
-                loadingText.setText("推荐暂时无法加载");
-                loadingText.setVisibility(View.VISIBLE);
-                retryBtn.setVisibility(View.VISIBLE);
-                loadingSpinner.setVisibility(View.GONE);
-            }
+            if (feed.items().isEmpty()) showFeedLoadError();
         }
     };
 
     private void loadFeed() {
-        if (feedLoading) return;
+        if (feedLoading || isFinishing() || isDestroyed()) return;
+        handler.removeCallbacks(feedTopUp);
         feedLoading = true;
-        final boolean signedIn = feedAccountState;
+        final int request = ++feedRequestVersion;
+        final int session = feedAccountSession;
         final boolean firstPage = feed.items().isEmpty();
-        Diag.i("feed", "load start signedIn=" + signedIn + " first=" + firstPage
+        Store store = App.get().store();
+        DouyinApi api = App.get().api();
+        Set<String> excludeIds = store.seenFeedIds();
+        excludeIds.addAll(feed.sessionItemIds());
+        Diag.i("feed", "load start signedIn=" + (session != 0) + " first=" + firstPage
                 + " size=" + feed.items().size());
         if (firstPage && selected == TAB_FEED) {
             loadingLayer.setVisibility(View.VISIBLE);
@@ -575,51 +584,74 @@ public class MainActivity extends Activity implements FeedView.Host {
         // 兜底：请求挂起超过 35 秒时解除加载态，避免一直转圈。
         handler.removeCallbacks(feedWatchdog);
         handler.postDelayed(feedWatchdog, 35000);
-        Async.run(new Async.Fn<List<Aweme>>() {
-            @Override public List<Aweme> run() throws Exception {
-                return App.get().api().feed(10);
-            }
-        }, new Async.Cb<List<Aweme>>() {
-            @Override             public void done(List<Aweme> list, Exception error) {
+        Async.run(() -> api.feed(10, excludeIds, firstPage, store::nextFeedRefreshIndex), (list, error) -> {
+            if (request != feedRequestVersion) return;
+            handler.removeCallbacks(feedWatchdog);
+            Diag.i("feed", "load done count=" + (list == null ? -1 : list.size())
+                    + " error=" + (error == null ? "none" : error.getClass().getSimpleName()));
+            if (isFinishing() || isDestroyed()) return;
+            if (session != api.loginSessionVersion()) {
                 feedLoading = false;
-                handler.removeCallbacks(feedWatchdog);
-                Diag.i("feed", "load done count=" + (list == null ? -1 : list.size())
-                        + " error=" + (error == null ? "none" : error.getClass().getSimpleName()));
-                if (isFinishing()) return;
-                if (signedIn != feedAccountState) {
-                    loadFeed();
-                    return;
+                refreshFeedAccount();
+                loadFeed();
+                return;
+            }
+            int previousSize = feed.items().size();
+            feedLoading = true;
+            try {
+                feed.addItems(list);
+            } finally {
+                feedLoading = false;
+            }
+            syncFeedHistory(api, store, session);
+            int size = feed.items().size();
+            boolean grew = size > previousSize;
+            if (grew) feedNoGrowthRetries = 0;
+            if (grew && firstPage) {
+                Ui.fadeOut(loadingLayer, 220);
+                preloadOtherTabs();
+                if (selected == TAB_FEED) {
+                    if (dockOpen) {
+                        feed.showChrome(false);
+                        focusNavTab(TAB_FEED, false);
+                        handler.removeCallbacks(startupDockAutoHide);
+                        handler.postDelayed(startupDockAutoHide, 4500L);
+                    } else {
+                        if (!isUnder(dockHost, getCurrentFocus())) feed.requestFocus();
+                        feed.showChrome(true);
+                    }
                 }
-                if (list != null && !list.isEmpty()) {
-                    feed.addItems(list);
-                    if (firstPage) {
-                        Ui.fadeOut(loadingLayer, 220);
-                        preloadOtherTabs();
-                    }
-                    if (firstPage && selected == TAB_FEED) {
-                        if (dockOpen) {
-                            feed.showChrome(false);
-                            focusNavTab(TAB_FEED, false);
-                            handler.removeCallbacks(startupDockAutoHide);
-                            handler.postDelayed(startupDockAutoHide, 4500L);
-                        } else {
-                            if (!isUnder(dockHost, getCurrentFocus())) feed.requestFocus();
-                            feed.showChrome(true);
-                        }
-                    }
-                    if (feed.items().size() <= 5) {
-                        handler.postDelayed(MainActivity.this::loadFeed, 300);
-                    }
-                } else if (feed.items().isEmpty()) {
-                    loadingText.setText("推荐暂时无法加载");
-                    retryBtn.setVisibility(View.VISIBLE);
-                    loadingSpinner.setVisibility(View.GONE);
-                    if (selected == TAB_FEED && !tabViews[TAB_FEED].hasFocus()) retryBtn.requestFocus();
-                } else if (firstPage) {
-                    loadingLayer.setVisibility(View.GONE);
-                }
+            } else if (size == 0) {
+                showFeedLoadError();
+            } else if (firstPage) {
+                loadingLayer.setVisibility(View.GONE);
+            }
+            if (size <= 5 && list != null && !list.isEmpty() && (grew || feedNoGrowthRetries < 2)) {
+                if (!grew) feedNoGrowthRetries++;
+                handler.postDelayed(feedTopUp, 300);
             }
         });
+    }
+
+    private void showFeedLoadError() {
+        loadingText.setText("推荐暂时无法加载");
+        loadingText.setVisibility(View.VISIBLE);
+        retryBtn.setVisibility(View.VISIBLE);
+        loadingSpinner.setVisibility(View.GONE);
+        if (selected == TAB_FEED && !tabViews[TAB_FEED].hasFocus()) retryBtn.requestFocus();
+    }
+
+    private static void syncFeedHistory(DouyinApi api, Store store, int session) {
+        if (session == 0 || feedHistorySyncedSession == session) return;
+        feedHistorySyncedSession = session;
+        Async.run(() -> {
+            if (api.loginSessionVersion() != session) return null;
+            List<Aweme> history = api.history();
+            Set<String> ids = new LinkedHashSet<>();
+            for (int i = history.size() - 1; i >= 0; i--) ids.add(history.get(i).id);
+            if (api.loginSessionVersion() == session) store.markFeedSeen(ids);
+            return null;
+        }, null);
     }
 
     // ---------------------------------------------------------------- host
@@ -889,9 +921,10 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private void refreshFeedAccount() {
-        boolean signedIn = App.get().api().loggedIn();
-        if (signedIn == feedAccountState) return;
-        feedAccountState = signedIn;
+        int session = App.get().api().loginSessionVersion();
+        if (session == feedAccountSession) return;
+        feedAccountSession = session;
+        feedNoGrowthRetries = 0;
         feed.clearItems();
         loadFeed();
     }
