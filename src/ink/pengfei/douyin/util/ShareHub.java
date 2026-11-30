@@ -23,10 +23,15 @@ import java.util.concurrent.TimeUnit;
 
 /** Tiny LAN relay: phone opens the TV page, pastes a share link, TV receives it. */
 public final class ShareHub {
+    public interface SearchListener {
+        void onSearchKeyword(String keyword);
+    }
+
     private static ShareHub instance;
     private final Store store;
     private volatile int port = 8899;
     private volatile boolean running;
+    private volatile SearchListener searchListener;
     private final ThreadPoolExecutor clients = new ThreadPoolExecutor(2, 2, 0,
             TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));
 
@@ -44,12 +49,20 @@ public final class ShareHub {
         return instance;
     }
 
+    public void setSearchListener(SearchListener listener) {
+        this.searchListener = listener;
+    }
+
     public int port() {
         return port;
     }
 
     public String lanUrl() {
         return "http://" + lanIp() + ":" + port + "/";
+    }
+
+    public String searchUrl() {
+        return "http://" + lanIp() + ":" + port + "/search";
     }
 
     public String shareUrl(String code) {
@@ -134,6 +147,20 @@ public final class ShareHub {
             String type = "text/html; charset=utf-8";
             if (path.equals("/") || path.equals("/index.html")) {
                 resp = pageHome();
+            } else if (path.equals("/search")) {
+                resp = pageSearch("");
+            } else if (path.equals("/do_search")) {
+                String kw = param(query, "q");
+                if (kw.isEmpty()) kw = param(body, "q");
+                kw = kw.trim();
+                if (kw.isEmpty()) {
+                    resp = pageSearch("请输入搜索关键词");
+                } else {
+                    store.addSearchHistory(kw);
+                    SearchListener sl = searchListener;
+                    if (sl != null) sl.onSearchKeyword(kw);
+                    resp = pageSearch("已发送到电视搜索：「" + kw + "」");
+                }
             } else if (path.equals("/send")) {
                 String text = param(query, "text");
                 if (text.isEmpty()) text = param(body, "text");
@@ -233,7 +260,20 @@ public final class ShareHub {
                 + "<form action=\"/send\" method=\"get\">"
                 + "<input name=\"from\" placeholder=\"你的名字（电视上显示）\">"
                 + "<input name=\"text\" placeholder=\"粘贴 v.douyin.com 链接 / 视频链接\">"
-                + "<button type=\"submit\">发送到电视</button></form>");
+                + "<button type=\"submit\">发送到电视</button></form>"
+                + "<p style=\"margin-top:16px\"><a href=\"/search\">→ 切换到「手机输入搜索关键词」</a></p>");
+    }
+
+    private String pageSearch(String notice) {
+        String tip = (notice != null && !notice.isEmpty())
+                ? "<p style=\"color:#25f4ee;font-weight:600\">✓ " + esc(notice) + "</p>"
+                : "<p>输入关键词点击搜索，电视/投影仪将立刻展示搜索结果。</p>";
+        return shell("<h1>抖音<span class=\"red\">TV</span> 手机搜片</h1>"
+                + tip
+                + "<form action=\"/do_search\" method=\"get\">"
+                + "<input name=\"q\" autofocus placeholder=\"输入想搜索的抖音视频或博主…\" required>"
+                + "<button type=\"submit\">发送到电视搜索</button></form>"
+                + "<p style=\"margin-top:16px\"><a href=\"/\">← 切换到「分享链接投送」</a></p>");
     }
 
     private String pageMsg(String title, String detail, boolean ok) {

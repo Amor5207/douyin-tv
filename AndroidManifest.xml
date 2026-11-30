@@ -35,6 +35,7 @@
             android:banner="@drawable/tv_banner"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan|stateHidden"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

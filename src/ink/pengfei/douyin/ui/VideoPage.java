@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -92,6 +93,7 @@ public class VideoPage extends FrameLayout {
 
     public Aweme item;
     private final android.widget.ImageView coverView;
+    private final SurfaceView surfaceView;
     private final TextureView textureView;
     private final ProgressBar spinner;
     private final FrameLayout centerToggle;
@@ -126,6 +128,7 @@ public class VideoPage extends FrameLayout {
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
+    private boolean rebufferPaused;
     private boolean standbyMode;
     private boolean detailRefreshed;
     private long itemGeneration;
@@ -295,7 +298,12 @@ public class VideoPage extends FrameLayout {
         setBackgroundColor(Color.BLACK);
         setClipChildren(false);
 
+        surfaceView = new SurfaceView(c);
+        surfaceView.setVisibility(GONE);
+        addView(surfaceView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
         textureView = new TextureView(c);
+        textureView.setVisibility(GONE);
         addView(textureView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         // 封面层放在 TextureView 之上：
@@ -578,7 +586,8 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(12000, 40000, 200, 1000)
+                    .setBufferDurationsMs(25000, 60000, 1500, 5000)
+                    .setTargetBufferBytes(64 * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -593,8 +602,7 @@ public class VideoPage extends FrameLayout {
                     .setAudioAttributes(audioAttributes, !standbyMode)
                     .build();
             player = exo;
-            textureView.setVisibility(VISIBLE);
-            exo.setVideoTextureView(textureView);
+            attachVideoSurface(exo);
             exo.setVolume(standbyMode ? 0f : 1f);
             exo.setRepeatMode(App.get().store().autoNext() ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ONE);
             exo.setPlaybackSpeed(SPEEDS[speedIndex()]);
@@ -608,12 +616,23 @@ public class VideoPage extends FrameLayout {
                         Diag.w("player", "software-decoder " + decoderName + " -> standby disabled");
                     }
                 }
+
+                @Override public void onDroppedVideoFrames(EventTime eventTime, int droppedFrames, long elapsedMs) {
+                    if (droppedFrames >= 5) {
+                        Diag.w("player", "dropped-frames=" + droppedFrames + " elapsed=" + elapsedMs + "ms");
+                    }
+                }
             });
             exo.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int playbackState) {
                     if (player != exo || released) return;
                     if (playbackState == Player.STATE_BUFFERING && wantPlay && !standbyMode) {
-                        scheduleLoadingSpinner();
+                        if (prepared && renderedFirstFrame) {
+                            VideoCache.cancelPreload();
+                            spinner.setVisibility(VISIBLE);
+                        } else {
+                            scheduleLoadingSpinner();
+                        }
                         rebufferStartPosition = safeBufferedPosition(exo);
                         scheduleRebufferWatchdog();
                         Diag.i("player", "state=buffering buffered=" + rebufferStartPosition
@@ -645,9 +664,10 @@ public class VideoPage extends FrameLayout {
                 @Override public void onIsPlayingChanged(boolean isPlaying) {
                     if (player != exo || released) return;
                     if (isPlaying && !standbyMode) {
+                        rebufferPaused = false;
                         if (renderedFirstFrame) hideLoadingSpinner();
                         startTicker();
-                    } else {
+                    } else if (!rebufferPaused) {
                         stopTicker();
                     }
                 }
@@ -790,12 +810,34 @@ public class VideoPage extends FrameLayout {
         post(() -> fitMedia(vw, vh));
     }
 
+    private boolean shouldUseSurfaceView() {
+        return rotationDegrees == 0 && !standbyMode;
+    }
+
+    private void attachVideoSurface(ExoPlayer exo) {
+        if (exo == null) return;
+        if (shouldUseSurfaceView()) {
+            textureView.setVisibility(GONE);
+            surfaceView.setVisibility(VISIBLE);
+            try { exo.clearVideoTextureView(textureView); } catch (Throwable ignored) {}
+            exo.setVideoSurfaceView(surfaceView);
+            Diag.i("player", "surface=SurfaceView");
+        } else {
+            surfaceView.setVisibility(GONE);
+            textureView.setVisibility(VISIBLE);
+            try { exo.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
+            exo.setVideoTextureView(textureView);
+            Diag.i("player", "surface=TextureView rot=" + rotationDegrees + " standby=" + standbyMode);
+        }
+    }
+
     public int getRotationDegrees() {
         return rotationDegrees;
     }
 
     public void setRotationDegrees(int deg) {
         rotationDegrees = ((deg % 360) + 360) % 360;
+        if (player != null) attachVideoSurface(player);
         fitMedia(videoW, videoH);
     }
 
@@ -820,6 +862,7 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
+        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
         textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
     }
 
@@ -906,6 +949,7 @@ public class VideoPage extends FrameLayout {
     public void play() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
+        rebufferPaused = false;
         wantPlay = true;
         userPaused = false;
         paintCenterToggle();
@@ -931,6 +975,7 @@ public class VideoPage extends FrameLayout {
             return;
         }
         try {
+            if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();
@@ -965,6 +1010,7 @@ public class VideoPage extends FrameLayout {
 
     private void pause(boolean silent) {
         wantPlay = false;
+        rebufferPaused = false;
         userPaused = !silent;
         stopTicker();
         paintCenterToggle();
@@ -1297,6 +1343,7 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void releasePlayer() {
+        rebufferPaused = false;
         stopTicker();
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
@@ -1304,11 +1351,14 @@ public class VideoPage extends FrameLayout {
         renderedFirstFrame = false;
         showCoverMask();
         if (player != null) {
+            try { player.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
             try { player.clearVideoTextureView(textureView); } catch (Throwable ignored) {}
             try { player.stop(); } catch (Throwable ignored) {}
             try { player.release(); } catch (Throwable ignored) {}
             player = null;
         }
+        surfaceView.setVisibility(GONE);
+        textureView.setVisibility(GONE);
         prepared = false;
     }
 
@@ -1322,13 +1372,15 @@ public class VideoPage extends FrameLayout {
     }
 
     private void updateProgress(long pos, long dur) {
-        if (dur > 0 && dur != C.TIME_UNSET) {
-            seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
-        }
-        long sec = Math.max(0L, pos / 1000L);
-        if (sec != lastTickSec) {
-            lastTickSec = sec;
-            time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur));
+        if (chromeVisible) {
+            if (dur > 0 && dur != C.TIME_UNSET) {
+                seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
+            }
+            long sec = Math.max(0L, pos / 1000L);
+            if (sec != lastTickSec) {
+                lastTickSec = sec;
+                time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur));
+            }
         }
         if (listener != null) listener.onProgress(this, pos, dur == C.TIME_UNSET ? 0 : dur);
     }
@@ -1351,12 +1403,49 @@ public class VideoPage extends FrameLayout {
                 tickerRunning = false;
                 return;
             }
-            if (player.isPlaying()) {
-                try {
-                    updateProgress(Math.max(0, player.getCurrentPosition()), player.getDuration());
-                } catch (Exception ignored) {}
-                handler.postDelayed(this, 500);
-            } else {
+            try {
+                long pos = Math.max(0, player.getCurrentPosition());
+                long dur = player.getDuration();
+                long buf = safeBufferedPosition(player);
+                long ahead = buf - pos;
+
+                if (rebufferPaused) {
+                    if (!wantPlay || userPaused || standbyMode
+                            || player.getPlaybackState() == Player.STATE_ENDED) {
+                        rebufferPaused = false;
+                        tickerRunning = false;
+                        return;
+                    }
+                    boolean nearEnd = dur > 0 && (dur - pos) <= 5500L && buf >= dur - 500L;
+                    if (ahead >= 5000L || nearEnd) {
+                        rebufferPaused = false;
+                        hideLoadingSpinner();
+                        player.setPlayWhenReady(true);
+                        Diag.i("player", "low-buffer-resume pos=" + pos + " ahead=" + ahead);
+                        handler.postDelayed(this, 500);
+                    } else {
+                        handler.postDelayed(this, 250);
+                    }
+                    return;
+                }
+
+                if (player.isPlaying()) {
+                    if (prepared && renderedFirstFrame && wantPlay && !userPaused && !standbyMode
+                            && dur > 8000L && (dur - pos) > 6000L && ahead < 500L) {
+                        rebufferPaused = true;
+                        VideoCache.cancelPreload();
+                        player.setPlayWhenReady(false);
+                        spinner.setVisibility(VISIBLE);
+                        Diag.i("player", "low-buffer-pause pos=" + pos + " ahead=" + ahead);
+                        handler.postDelayed(this, 250);
+                        return;
+                    }
+                    updateProgress(pos, dur);
+                    handler.postDelayed(this, ahead < 2000L ? 250 : 500);
+                } else {
+                    tickerRunning = false;
+                }
+            } catch (Exception ignored) {
                 tickerRunning = false;
             }
         }
