@@ -10,7 +10,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class Store {
     public static class ShareEntry {
@@ -370,6 +375,58 @@ public final class Store {
             sb.append(id);
         }
         prefs.edit().putString(seenKey(), sb.toString()).apply();
+    }
+
+    private String feedAccountKey() {
+        String name = lastAccountName();
+        return name == null || name.isEmpty() ? "anon" : name;
+    }
+
+    private LinkedHashSet<String> readSeenFeedIds(String key) {
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        String raw = prefs.getString(key, "");
+        if (raw == null || raw.isEmpty()) return seen;
+        for (String id : raw.split(",")) if (!id.isEmpty()) seen.add(id);
+        return seen;
+    }
+
+    public synchronized Set<String> seenFeedIds() {
+        Set<String> seen = readSeenFeedIds("feed_seen_" + feedAccountKey());
+        for (Aweme a : recent()) seen.add(a.id);
+        return seen;
+    }
+
+    public synchronized void markFeedSeen(String awemeId) {
+        markFeedSeen(Collections.singleton(awemeId));
+    }
+
+    public synchronized void markFeedSeen(Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        String key = "feed_seen_" + feedAccountKey();
+        LinkedHashSet<String> seen = readSeenFeedIds(key);
+        boolean changed = false;
+        for (String id : ids) {
+            if (id != null && !id.isEmpty() && id.indexOf(',') < 0 && seen.add(id)) changed = true;
+        }
+        if (!changed) return;
+        Iterator<String> oldest = seen.iterator();
+        while (seen.size() > 1000) {
+            oldest.next();
+            oldest.remove();
+        }
+        StringBuilder raw = new StringBuilder();
+        for (String id : seen) {
+            if (raw.length() > 0) raw.append(',');
+            raw.append(id);
+        }
+        prefs.edit().putString(key, raw.toString()).apply();
+    }
+
+    public synchronized int nextFeedRefreshIndex() {
+        String key = "feed_refresh_" + feedAccountKey();
+        int next = prefs.getInt(key, 1);
+        prefs.edit().putInt(key, next == 9999 ? 1 : next + 1).apply();
+        return next;
     }
 
     public int unreadMessages() {

@@ -4,6 +4,7 @@ import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.model.Friend;
 import ink.pengfei.douyin.model.LiveRoom;
 import ink.pengfei.douyin.model.UserProfile;
+import ink.pengfei.douyin.util.Diag;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -12,9 +13,13 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,6 +42,12 @@ public final class DouyinApi {
             new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String lastLikeError = "";
     private volatile boolean lastLikeAuthError = false;
+    private final Set<String> reportedWatchIds = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Object watchReportLock = new Object();
+    private volatile boolean watchReportDisabled = false;
+    private final AtomicInteger watchReportFailures = new AtomicInteger();
+    private String watchReportSessionId;
+    private int watchReportSessionVersion;
     private int refreshIndex = 1;
     private int liveFeedOffset = 0;
     private int liveFollowOffset = 0;
@@ -158,9 +169,26 @@ public final class DouyinApi {
     }
 
     public boolean loggedIn() {
-        String sid = cookies.get("sessionid");
-        if (sid == null || sid.isEmpty()) sid = cookies.get("sessionid_ss");
-        return sid != null && !sid.isEmpty() && !sid.equals(cookies.readInvalidSession());
+        return loginSessionVersion() != 0;
+    }
+
+    /** A process-local identifier for the current login, or zero while signed out. */
+    public int loginSessionVersion() {
+        synchronized (watchReportLock) {
+            String sid = cookies.get("sessionid");
+            if (sid == null || sid.isEmpty()) sid = cookies.get("sessionid_ss");
+            if (sid != null && (sid.isEmpty() || sid.equals(cookies.readInvalidSession()))) sid = null;
+            if (!java.util.Objects.equals(watchReportSessionId, sid)) resetWatchReports(sid);
+            return sid == null ? 0 : watchReportSessionVersion;
+        }
+    }
+
+    private void resetWatchReports(String sessionId) {
+        watchReportSessionId = sessionId;
+        watchReportSessionVersion++;
+        reportedWatchIds.clear();
+        watchReportDisabled = false;
+        watchReportFailures.set(0);
     }
 
     private Map<String, String> base() {
@@ -370,41 +398,76 @@ public final class DouyinApi {
     }
 
     public List<Aweme> feed(int count) throws IOException {
+        return feed(count, null, true, this::nextRefreshIndex);
+    }
+
+    public interface FeedRefreshIndex {
+        int next();
+    }
+
+    private synchronized int nextRefreshIndex() {
+        int next = refreshIndex;
+        refreshIndex = next == 9999 ? 1 : next + 1;
+        return next;
+    }
+
+    public List<Aweme> feed(int count, Set<String> excludeIds, boolean firstPage,
+                            FeedRefreshIndex refreshIndices) throws IOException {
         bootstrap();
         List<Aweme> out = new ArrayList<>();
+        List<Aweme> lastPlayableFallback = Collections.emptyList();
+        Set<String> batchSeen = new HashSet<>();
         int reqCount = Math.max(count, 16);
-        for (int attempt = 0; attempt < 2 && out.isEmpty(); attempt++) {
+        for (int attempt = 0; attempt < 4 && out.size() < Math.min(count, 6); attempt++) {
+            int refreshIdx = refreshIndices.next();
+            String pullType = firstPage && attempt == 0 ? "0" : "2";
             Map<String, String> p = base();
             p.put("count", String.valueOf(reqCount));
             p.put("offset", "0");
             p.put("type", "0");
             p.put("max_cursor", "0");
             p.put("min_cursor", "0");
-            p.put("refresh_index", String.valueOf(refreshIndex++));
+            p.put("refresh_index", String.valueOf(refreshIdx));
             p.put("video_type_select", "1");
             p.put("aweme_publish_time", "0");
-            p.put("pull_type", "0");
+            p.put("pull_type", pullType);
             p.put("tag_id", "");
             p.put("music_id", "");
             p.put("msToken", cookies.get("msToken"));
-            Http.Resp r = getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false);
-            JSONObject o = json(r);
-            if (o != null) {
-                JSONArray arr = o.optJSONArray("aweme_list");
-                int raw = arr == null ? 0 : arr.length();
-                for (Aweme a : Aweme.list(arr)) {
-                    if (a.playable() && !a.images) {
-                        boolean dup = false;
-                        for (Aweme old : out) if (old.id.equals(a.id)) { dup = true; break; }
-                        if (!dup) out.add(a);
-                    }
-                }
-                android.util.Log.d("dytv-feed", "tab/feed attempt=" + attempt + " raw=" + raw + " playable=" + out.size());
-                if (raw == 0) break;
-            } else {
-                android.util.Log.d("dytv-feed", "tab/feed attempt=" + attempt + " null json status=" + (r == null ? -1 : r.status));
+            String attemptInfo = "attempt=" + (attempt + 1) + " pullType=" + pullType
+                    + " refreshIdx=" + refreshIdx;
+            JSONObject o;
+            try {
+                o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
+            } catch (IOException e) {
+                Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 fresh=0 error="
+                        + e.getClass().getSimpleName());
+                if (out.isEmpty() && (!firstPage || lastPlayableFallback.isEmpty())) throw e;
                 break;
             }
+            JSONArray arr = o == null ? null : o.optJSONArray("aweme_list");
+            int raw = arr == null ? 0 : arr.length();
+            int filteredDup = 0;
+            int before = out.size();
+            List<Aweme> playable = new ArrayList<>();
+            Set<String> responseIds = new HashSet<>();
+            for (Aweme a : Aweme.list(arr)) {
+                if (!a.playable() || a.images) continue;
+                if (responseIds.add(a.id)) playable.add(a);
+                if (!batchSeen.add(a.id) || (excludeIds != null && excludeIds.contains(a.id))) {
+                    filteredDup++;
+                } else {
+                    out.add(a);
+                }
+            }
+            if (!playable.isEmpty()) lastPlayableFallback = playable;
+            Diag.i("feed", attemptInfo + " raw=" + raw + " filteredDup=" + filteredDup
+                    + " fresh=" + (out.size() - before));
+            if (raw == 0) break;
+        }
+        if (firstPage && out.isEmpty() && !lastPlayableFallback.isEmpty()) {
+            Diag.w("feed", "all items filtered by seen cache, falling back to raw=" + lastPlayableFallback.size());
+            return lastPlayableFallback;
         }
         return out;
     }
@@ -943,18 +1006,73 @@ public final class DouyinApi {
     }
 
     public void writeHistory(Aweme a, long progressMs) {
-        if (!loggedIn() || a == null) return;
+        reportWatch(a, progressMs, null, false);
+    }
+
+    public void reportWatch(Aweme a, long progressMs, String prevAwemeId, boolean prevSeen) {
+        if (a == null || a.id == null || !a.id.matches("[0-9]{6,22}")) return;
         try {
+            final int session;
+            synchronized (watchReportLock) {
+                session = loginSessionVersion();
+                if (session == 0 || watchReportDisabled || !reportedWatchIds.add(a.id)) return;
+            }
             Map<String, String> p = base();
-            p.put("aweme_id", a.id);
-            p.put("item_id", a.id);
-            p.put("play_progress", String.valueOf(progressMs));
-            p.put("duration", String.valueOf(a.durationMs));
+            String fp = ensureVerifyFp();
+            p.put("verifyFp", fp);
+            p.put("fp", fp);
             p.put("msToken", cookies.get("msToken"));
-            String qs = Http.query(p);
-            String url = HOST + "/aweme/v1/web/history/write/?" + qs + "&a_bogus=" + Http.enc(Abogus.sign(qs));
-            Http.postForm(url, headers(HOST + "/video/" + a.id, true), "", cookies);
-        } catch (Exception ignored) {
+
+            String authorId = a.authorUid;
+            if (authorId == null || authorId.isEmpty()) authorId = a.authorSecUid;
+            Map<String, String> history = Http.map("aweme_id", a.id, "item_id", a.id,
+                    "author_id", authorId == null ? "" : authorId,
+                    "play_progress", Math.max(0, progressMs), "duration", Math.max(0, a.durationMs));
+            if (prevAwemeId != null && !prevAwemeId.isEmpty()) {
+                history.put("pre_item_id", prevAwemeId);
+                history.put("pre_item_seen", String.valueOf(prevSeen));
+            }
+            String result = "history=" + postWatchForm("/aweme/v1/web/history/write/", p, history,
+                    HOST + "/video/" + a.id, session);
+            if (progressMs >= 2000L && !watchReportDisabled && loginSessionVersion() == session) {
+                Map<String, String> stats = Http.map("item_id", a.id, "aweme_type", "0",
+                        "play_delta", "1", "source", "0", "tab_type", "0");
+                p.put("msToken", cookies.get("msToken"));
+                result += " stats=" + postWatchForm("/aweme/v1/web/aweme/stats/", p, stats,
+                        HOST + "/?recommend=1", session);
+            }
+            Diag.i("watch", "id=" + a.id + " " + result);
+        } catch (Exception e) {
+            Diag.i("watch", "id=" + a.id + " error=" + e.getClass().getSimpleName());
+        }
+    }
+
+    private String postWatchForm(String path, Map<String, String> query, Map<String, String> form,
+                                 String referer, int session) {
+        if (loginSessionVersion() != session || watchReportDisabled) return "skipped";
+        try {
+            Http.Resp response = postSignedForm(path, query, Http.query(form), referer);
+            JSONObject body = json(response);
+            int code = body == null ? -1 : body.optInt("status_code", -1);
+            boolean blocked = response.header("X-Vc-Bdturing-Parameters") != null;
+            synchronized (watchReportLock) {
+                if (loginSessionVersion() == session && !watchReportDisabled) {
+                    if (blocked) {
+                        watchReportDisabled = true;
+                        Diag.w("watch", "reporting disabled after risk-control response");
+                    } else if (response.status == 403 || code == 8) {
+                        if (watchReportFailures.incrementAndGet() >= 3) {
+                            watchReportDisabled = true;
+                            Diag.w("watch", "reporting disabled after 3 authorization failures");
+                        }
+                    } else if (code == 0) {
+                        watchReportFailures.set(0);
+                    }
+                }
+            }
+            return response.status + "/" + code;
+        } catch (Exception e) {
+            return e.getClass().getSimpleName();
         }
     }
 
@@ -967,6 +1085,9 @@ public final class DouyinApi {
     private volatile boolean msTokenCaptured;
 
     private void startLoginSession() {
+        synchronized (watchReportLock) {
+            resetWatchReports(watchReportSessionId);
+        }
         passportTraceId = hex(4);
         verifyPortrait = java.util.UUID.randomUUID().toString() + ".login";
         sessionDtrait = Dtrait.build();
@@ -1312,6 +1433,7 @@ public final class DouyinApi {
         likeRevision.incrementAndGet();
         ticketGuard.clear();
         cookies.clear();
+        loginSessionVersion();
         initializedAt = 0;
         msTokenCaptured = false;
         if (ink.pengfei.douyin.App.get() != null && ink.pengfei.douyin.App.get().store() != null) {

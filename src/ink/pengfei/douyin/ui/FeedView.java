@@ -18,11 +18,13 @@ import android.widget.TextView;
 
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.widget.FocusScrollView;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.VideoCache;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -47,6 +49,10 @@ public class FeedView extends FrameLayout {
     }
 
     private final List<Aweme> items = new ArrayList<>();
+    private final Set<String> sessionIds = new HashSet<>();
+    private boolean dedupWithStore;
+    private String lastWatchedId;
+    private boolean lastWatchedFinished;
     private final VideoPage[] pages = new VideoPage[2];
     private final int[] slotIndex = {-1, -1};
     private final Set<String> pendingLikes = new HashSet<>();
@@ -164,6 +170,9 @@ public class FeedView extends FrameLayout {
                     handlePlaybackError(a);
                 }
                 @Override public void onVideoPlaying() {
+                    if (pages[curSlot] != page || !playbackEnabled) return;
+                    Aweme cur = current();
+                    if (cur != null) App.get().store().markFeedSeen(cur.id);
                     consecutiveErrors = 0;
                     cancelErrorSkip();
                     schedulePreloadAround(index);
@@ -254,6 +263,14 @@ public class FeedView extends FrameLayout {
 
     public List<Aweme> items() {
         return items;
+    }
+
+    public void setFilterSeenFromStore(boolean enabled) {
+        dedupWithStore = enabled;
+    }
+
+    public Set<String> sessionItemIds() {
+        return new HashSet<>(sessionIds);
     }
 
     public Aweme current() {
@@ -505,6 +522,7 @@ public class FeedView extends FrameLayout {
     }
 
     private void transitionTo(int target, int dir) {
+        final boolean ended = waitingForNext == index;
         waitingForNext = -1;
         transitioning = true;
         cancelPendingPreload();
@@ -513,20 +531,15 @@ public class FeedView extends FrameLayout {
         final int token = ++switchToken;
         final int oldSlot = curSlot;
         final int newSlot = 1 - curSlot;
+        final VideoPage oldPage = pages[oldSlot];
         final Aweme old = current();
         if (old != null) {
-            long pos = pages[oldSlot].position();
-            if (host != null) host.onProgressSave(old, pos);
-            App.get().store().addRecent(old);
-            final Aweme save = old;
-            Async.run(new Async.Fn<Object>() {
-                @Override public Object run() {
-                    App.get().api().writeHistory(save, pos);
-                    return null;
-                }
-            }, null);
+            long pos = oldPage.position();
+            if (pos >= 2000L || oldPage.hasRenderedFrame()) {
+                saveWatched(old, pos);
+                reportWatchAsync(old, pos, ended || reachedEnd(old, oldPage, pos));
+            }
         }
-        final VideoPage oldPage = pages[oldSlot];
         oldPage.animate().withEndAction(null).cancel();
         oldPage.hideChromeImmediately(false);
         oldPage.pauseSilently();
@@ -607,14 +620,22 @@ public class FeedView extends FrameLayout {
 
     public void addItems(List<Aweme> more) {
         if (more == null || more.isEmpty()) return;
+        int previousSize = items.size();
+        Set<String> seen = dedupWithStore ? App.get().store().seenFeedIds() : Collections.emptySet();
+        List<Aweme> fallback = new ArrayList<>();
         for (Aweme a : more) {
-            if (a == null || a.id == null) continue;
-            boolean dup = false;
-            for (int i = Math.max(0, items.size() - 30); i < items.size(); i++) {
-                if (items.get(i).id.equals(a.id)) { dup = true; break; }
+            if (a == null || a.id == null || a.id.isEmpty() || sessionIds.contains(a.id)) continue;
+            if (seen.contains(a.id)) {
+                if (items.isEmpty()) fallback.add(a);
+            } else {
+                items.add(a);
+                sessionIds.add(a.id);
             }
-            if (!dup) items.add(a);
         }
+        if (items.isEmpty()) {
+            for (Aweme a : fallback) if (sessionIds.add(a.id)) items.add(a);
+        }
+        if (items.size() == previousSize) return;
         if (index < 0 && !items.isEmpty()) showAt(0);
         else if (!advanceWhenReady() && index >= 0 && App.get().store().preload()
                 && index + 1 < items.size()) {
@@ -630,7 +651,10 @@ public class FeedView extends FrameLayout {
         cancelErrorSkip();
         if (initial == null || initial.isEmpty()) return;
         for (Aweme a : initial) {
-            if (a != null && a.id != null) items.add(a);
+            if (a != null && a.id != null) {
+                items.add(a);
+                sessionIds.add(a.id);
+            }
         }
         if (!items.isEmpty()) showAt(Math.max(0, Math.min(start, items.size() - 1)));
     }
@@ -646,6 +670,9 @@ public class FeedView extends FrameLayout {
             page.setVisibility(GONE);
         }
         items.clear();
+        sessionIds.clear();
+        lastWatchedId = null;
+        lastWatchedFinished = false;
         slotIndex[0] = slotIndex[1] = -1;
         index = -1;
         curSlot = 0;
@@ -1067,6 +1094,34 @@ public class FeedView extends FrameLayout {
 
     // ------------------------------------------------------------ lifecycle
 
+    private void saveWatched(Aweme a, long pos) {
+        App.get().store().markFeedSeen(a.id);
+        if (host != null) host.onProgressSave(a, pos);
+        else App.get().store().addRecent(a);
+    }
+
+    private boolean reachedEnd(Aweme a, VideoPage page, long pos) {
+        long duration = page.duration();
+        if (duration <= 0) duration = a.durationMs;
+        return duration > 0 && pos >= duration;
+    }
+
+    private void reportWatchAsync(Aweme a, long posMs, boolean finished) {
+        boolean sameVideo = a.id.equals(lastWatchedId);
+        String prevId = sameVideo ? null : lastWatchedId;
+        boolean prevSeen = prevId != null && lastWatchedFinished;
+        lastWatchedId = a.id;
+        lastWatchedFinished = finished || (sameVideo && lastWatchedFinished);
+
+        DouyinApi api = App.get().api();
+        int session = api.loginSessionVersion();
+        if (session == 0) return;
+        Async.run(() -> {
+            if (api.loginSessionVersion() == session) api.reportWatch(a, posMs, prevId, prevSeen);
+            return null;
+        }, null);
+    }
+
     public void stop() {
         boolean wasEnabled = playbackEnabled;
         playbackEnabled = false;
@@ -1075,12 +1130,13 @@ public class FeedView extends FrameLayout {
         cancelSlideTransition();
         VideoCache.cancelPreload();
         Aweme a = current();
-        if (wasEnabled && a != null && pages[curSlot] != null) {
-            long pos = pages[curSlot].position();
-            if (host != null) host.onProgressSave(a, pos);
-            else App.get().store().addRecent(a);
+        VideoPage page = pages[curSlot];
+        if (wasEnabled && a != null && page != null) {
+            long pos = page.position();
+            if (pos >= 2000L || page.hasRenderedFrame()) saveWatched(a, pos);
+            if (pos >= 2000L) reportWatchAsync(a, pos, waitingForNext == index || reachedEnd(a, page, pos));
         }
-        if (pages[curSlot] != null) pages[curSlot].saveAndReleasePlayer();
+        if (page != null) page.saveAndReleasePlayer();
         int standbySlot = 1 - curSlot;
         pages[standbySlot].setStandby(true);
         pages[standbySlot].setVisibility(GONE);
