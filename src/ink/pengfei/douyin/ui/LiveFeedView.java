@@ -21,6 +21,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
         void onTabStep(int dir);
         boolean isFullscreen();
         void onToggleFullscreen();
+        default boolean isSingleRoom() { return false; }
         default void onChromeVisibilityChanged(boolean visible) {}
     }
 
@@ -202,6 +203,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     private void navigate(int target, int dir) {
         if (transitioning || rooms.isEmpty()) return;
+        if (host != null && host.isSingleRoom()) return;
         if (target < 0) {
             flash("已经是第一个直播");
             return;
@@ -479,6 +481,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     private void handleLiveUnavailable(final LiveRoom r) {
         if (r == null) return;
+        if (host != null && host.isSingleRoom()) return;
         int errIdx = rooms.indexOf(r);
         if (errIdx < 0) return;
         if (errIdx != index) {
