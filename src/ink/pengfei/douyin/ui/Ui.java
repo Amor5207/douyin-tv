@@ -89,6 +89,28 @@ public final class Ui {
 
     public static int dp(View v, float val) { return dp(v.getContext(), val); }
 
+    private static final boolean QUEST = "oculus".equalsIgnoreCase(android.os.Build.MANUFACTURER)
+            || "meta".equalsIgnoreCase(android.os.Build.MANUFACTURER)
+            || "oculus".equalsIgnoreCase(android.os.Build.BRAND);
+
+    static boolean isQuest() {
+        return QUEST;
+    }
+
+    static void fitMedia(ViewGroup.LayoutParams params, int videoWidth, int videoHeight,
+                         int windowWidth, int windowHeight, boolean quarterTurn) {
+        if (videoWidth <= 0 || videoHeight <= 0 || windowWidth <= 0 || windowHeight <= 0) {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            return;
+        }
+        float scale = quarterTurn
+                ? Math.min(windowWidth / (float) videoHeight, windowHeight / (float) videoWidth)
+                : Math.min(windowWidth / (float) videoWidth, windowHeight / (float) videoHeight);
+        params.width = Math.max(1, Math.round(videoWidth * scale));
+        params.height = Math.max(1, Math.round(videoHeight * scale));
+    }
+
     private static float sSysDensity = -1f, sSysScaledDensity = -1f;
     private static int sSysDensityDpi = -1;
 

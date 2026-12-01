@@ -1,6 +1,7 @@
 package ink.pengfei.douyin;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -13,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.model.LiveRoom;
 import ink.pengfei.douyin.model.UserProfile;
 import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
@@ -28,6 +30,7 @@ import java.util.List;
 
 /** 作者主页：个人资料头部 + 作品网格。 */
 public class ProfileActivity extends Activity {
+    private static final String LIVE_ROOM = "liveRoom";
     private FrameLayout content;
     private String secUid;
     private String fallbackName;
@@ -38,6 +41,13 @@ public class ProfileActivity extends Activity {
     private boolean hasMorePosts;
     private boolean loadingMore;
     private boolean backDown;
+
+    public static void open(Context context, String secUid, String name, LiveRoom live) {
+        Intent intent = new Intent(context, ProfileActivity.class)
+                .putExtra("secUid", secUid).putExtra("name", name);
+        if (live != null) intent.putExtra(LIVE_ROOM, live);
+        context.startActivity(intent);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -143,8 +153,14 @@ public class ProfileActivity extends Activity {
         top.addView(back);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView label = Ui.text(this, "作者主页", 12, Ui.TEXT_3, false);
-        top.addView(label);
+        LiveRoom live = (LiveRoom) getIntent().getSerializableExtra(LIVE_ROOM);
+        if (live != null) {
+            TextView watchLive = Ui.action(this, "看直播", IconView.LIVE, false);
+            watchLive.setOnClickListener(v -> LiveRoomActivity.open(this, live));
+            top.addView(watchLive);
+        } else {
+            top.addView(Ui.text(this, "作者主页", 12, Ui.TEXT_3, false));
+        }
         col.addView(top, Ui.margin(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));
 
