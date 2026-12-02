@@ -13,6 +13,7 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -510,6 +511,8 @@ public class VideoPage extends FrameLayout {
         if (!sameItem) rotationDegrees = 0;
         videoW = a == null ? 0 : a.videoWidth;
         videoH = a == null ? 0 : a.videoHeight;
+        textureView.setRotation(rotationDegrees);
+        requestLayout();
         wantPlay = autoPlay;
         userPaused = false;
         standbyMode = false;
@@ -524,7 +527,6 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacks(hideChromeTask);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
-        fitMedia(videoW, videoH);
         desc.setText(a == null ? "" : a.desc);
         author.setText(a == null ? "" : "@" + (a.authorName == null ? "抖音作者" : a.authorName));
         meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
@@ -858,12 +860,15 @@ public class VideoPage extends FrameLayout {
         int vw = size.pixelWidthHeightRatio != 1f
                 ? Math.max(1, Math.round(size.width * size.pixelWidthHeightRatio))
                 : size.width;
-        int vh = size.height;
-        post(() -> fitMedia(vw, vh));
+        if (videoW == vw && videoH == size.height) return;
+        videoW = vw;
+        videoH = size.height;
+        requestLayout();
     }
 
     private boolean shouldUseSurfaceView() {
-        return rotationDegrees == 0 && !standbyMode;
+        // Keep video in the Quest panel's view hierarchy while its bounds change.
+        return !Ui.isQuest() && rotationDegrees == 0 && !standbyMode;
     }
 
     private void attachVideoSurface(ExoPlayer exo) {
@@ -889,8 +894,9 @@ public class VideoPage extends FrameLayout {
 
     public void setRotationDegrees(int deg) {
         rotationDegrees = ((deg % 360) + 360) % 360;
+        textureView.setRotation(rotationDegrees);
         if (player != null) attachVideoSurface(player);
-        fitMedia(videoW, videoH);
+        requestLayout();
     }
 
     public int rotateNext() {
@@ -898,34 +904,18 @@ public class VideoPage extends FrameLayout {
         return rotationDegrees;
     }
 
-    private void fitMedia(int vw, int vh) {
-        if (vw > 0 && vh > 0) {
-            videoW = vw;
-            videoH = vh;
-        }
-        textureView.setRotation(rotationDegrees);
-        int width = -1, height = -1;
-        int pw = getWidth(), ph = getHeight();
-        if (videoW > 0 && videoH > 0 && pw > 0 && ph > 0) {
-            boolean swapped = (rotationDegrees % 180) != 0;
-            float scale = swapped
-                    ? Math.min(pw / (float) videoH, ph / (float) videoW)
-                    : Math.min(pw / (float) videoW, ph / (float) videoH);
-            width = Math.max(1, Math.round(videoW * scale));
-            height = Math.max(1, Math.round(videoH * scale));
-        }
-        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
-        textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
-    }
-
     public boolean hasRenderedFrame() {
         return renderedFirstFrame && !released;
     }
 
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        if (player != null) applyVideoSize(player.getVideoSize());
-        else if (item != null) fitMedia(item.videoWidth, item.videoHeight);
+    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        ViewGroup.LayoutParams texture = textureView.getLayoutParams();
+        Ui.fitMedia(texture, videoW, videoH, MeasureSpec.getSize(widthMeasureSpec),
+                MeasureSpec.getSize(heightMeasureSpec), rotationDegrees % 180 != 0);
+        ViewGroup.LayoutParams surface = surfaceView.getLayoutParams();
+        surface.width = texture.width;
+        surface.height = texture.height;
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     @Override protected void onDetachedFromWindow() {

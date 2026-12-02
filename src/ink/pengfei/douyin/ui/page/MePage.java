@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.App;
+import ink.pengfei.douyin.FollowingActivity;
 import ink.pengfei.douyin.LoginActivity;
 import ink.pengfei.douyin.MainActivity;
 import ink.pengfei.douyin.PlayerActivity;
@@ -233,6 +234,11 @@ public class MePage extends ShellPage {
         header.addView(sessionButton, Ui.lp(-2, -2));
         col.addView(header, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 22)));
         paintProfile();
+        if (logged) {
+            TextView following = Ui.action(c, "关注博主", IconView.FRIENDS, false);
+            following.setOnClickListener(v -> FollowingActivity.open(c, false));
+            col.addView(following, Ui.margin(-2, -2, 0, 0, 0, Ui.dp(c, 12)));
+        }
 
         // 2. 分区标签栏（无下划线，保持轻量化风格）
         LinearLayout tabRow = Ui.row(c);

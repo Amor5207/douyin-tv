@@ -535,11 +535,20 @@ public final class DouyinApi {
     }
 
     public List<LiveRoom> liveFeed(int count) throws IOException {
-        return liveList("/webcast/feed/", count, true);
+        Map<String, String> p = liveParams();
+        p.put("count", String.valueOf(count));
+        p.put("offset", String.valueOf(liveFeedOffset));
+        JSONObject o = json(getJson(LIVE_HOST, "/webcast/feed/", p, LIVE_HOST + "/", false));
+        if (o == null) return new ArrayList<>();
+        List<LiveRoom> rooms = LiveRoom.list(o.optJSONArray("data"));
+        liveFeedOffset += rooms.size();
+        return rooms;
     }
 
     public List<LiveRoom> liveFollowing(int count) throws IOException {
-        return liveList("/webcast/web/feed/follow/", count, false);
+        FollowingLivePage page = followingLivePage(liveFollowOffset, count, false);
+        liveFollowOffset = page.nextOffset;
+        return page.rooms;
     }
 
     public void resetLiveOffsets() {
@@ -547,7 +556,7 @@ public final class DouyinApi {
         liveFollowOffset = 0;
     }
 
-    private List<LiveRoom> liveList(String path, int count, boolean recommend) throws IOException {
+    private Map<String, String> liveParams() {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("aid", "6383");
         p.put("app_name", "douyin_web");
@@ -563,18 +572,176 @@ public final class DouyinApi {
         p.put("browser_name", "Chrome");
         p.put("browser_version", "131.0.0.0");
         p.put("webcast_sdk_version", "1.0.14");
-        p.put("count", String.valueOf(count));
-        p.put("offset", String.valueOf(recommend ? liveFeedOffset : liveFollowOffset));
         p.put("msToken", cookies.get("msToken"));
-        Http.Resp r = getJson(LIVE_HOST, path, p, LIVE_HOST + "/", false);
-        JSONObject o = json(r);
-        if (o == null) return new ArrayList<>();
-        List<LiveRoom> list = LiveRoom.list(o.optJSONArray("data"));
-        if (!list.isEmpty()) {
-            if (recommend) liveFeedOffset += list.size();
-            else liveFollowOffset += list.size();
+        return p;
+    }
+
+    public static final class FollowingLivePage {
+        public final List<LiveRoom> rooms;
+        public final int nextOffset;
+        public final boolean hasMore;
+        public final boolean hadUnrecognizedRooms;
+
+        private FollowingLivePage(List<LiveRoom> rooms, int nextOffset, boolean hasMore,
+                                  boolean hadUnrecognizedRooms) {
+            this.rooms = rooms;
+            this.nextOffset = nextOffset;
+            this.hasMore = hasMore;
+            this.hadUnrecognizedRooms = hadUnrecognizedRooms;
         }
-        return list;
+    }
+
+    public static final class FollowingLiveException extends IOException {
+        private FollowingLiveException(String message) {
+            super(message);
+        }
+    }
+
+    /** Independent pagination for the room picker and the recommendation feed. */
+    public FollowingLivePage followingLivePage(int offset) throws IOException {
+        return followingLivePage(offset, 20, true);
+    }
+
+    private FollowingLivePage followingLivePage(int offset, int count, boolean allowLookup) throws IOException {
+        if (!loggedIn()) throw new FollowingLiveException("请先扫码登录");
+        Map<String, String> p = base();
+        p.put("scene", "aweme_pc_follow_top");
+        p.put("version_code", "170400");
+        p.put("version_name", "17.4.0");
+        p.put("update_version_code", "170400");
+        p.put("pc_libra_divert", "Windows");
+        p.put("verifyFp", cookies.get("s_v_web_id"));
+        p.put("fp", cookies.get("s_v_web_id"));
+        p.put("msToken", cookies.get("msToken"));
+        p.put("count", String.valueOf(count));
+        p.put("offset", String.valueOf(offset));
+        Http.Resp response = getJson(HOST, "/webcast/web/feed/follow/", p, HOST + "/?recommend=1", true);
+        JSONObject o = json(response);
+        int code = o == null ? -1 : o.optInt("status_code", -1);
+        if (response.status != 200 || code != 0) {
+            Diag.w("follow-live", "http=" + response.status + " code=" + code);
+            if (code == 20003) throw new FollowingLiveException("抖音要求登录后查看关注直播");
+            String detail = response.status != 200 ? "HTTP " + response.status
+                    : (code == -1 ? "响应格式异常" : "接口状态 " + code);
+            throw new FollowingLiveException("关注直播加载失败（" + detail + "）");
+        }
+        JSONArray data = o.optJSONArray("data");
+        JSONObject page = o.optJSONObject("data");
+        if (page != null) data = page.optJSONArray("data");
+        else page = o;
+        int received = data == null ? 0 : data.length();
+        List<LiveRoom> rooms = LiveRoom.list(data, allowLookup);
+        Diag.i("follow-live", "http=200 code=0 offset=" + offset + " received=" + received
+                + " rooms=" + rooms.size());
+        boolean unrecognized = allowLookup && received > 0 && rooms.isEmpty();
+        if (unrecognized) {
+            for (int i = 0; i < Math.min(received, 2); i++) {
+                JSONObject row = data.optJSONObject(i);
+                if (row == null) continue;
+                JSONObject room = row.optJSONObject("room");
+                JSONObject nested = row.optJSONObject("data");
+                Diag.w("follow-live", "entry=" + structuralKeys(row)
+                        + " room=" + structuralKeys(room) + " nested=" + structuralKeys(nested)
+                        + " roomStatus=" + (room == null ? -1 : room.optInt("status", -1)));
+            }
+        }
+        int next = page.optInt("offset", offset);
+        if (next <= offset) next = offset + received;
+        JSONObject extra = o.optJSONObject("extra");
+        JSONObject pagination = !page.has("has_more") && extra != null && extra.has("has_more") ? extra : page;
+        boolean more = pagination.has("has_more")
+                ? pagination.optBoolean("has_more") || pagination.optInt("has_more") == 1 : received >= count;
+        return new FollowingLivePage(rooms, next, more && received != 0, unrecognized);
+    }
+
+    private static String structuralKeys(JSONObject object) {
+        if (object == null) return "-";
+        List<String> keys = new ArrayList<>();
+        java.util.Iterator<String> it = object.keys();
+        while (it.hasNext() && keys.size() < 20) {
+            String key = it.next();
+            if (key.matches("[a-z_]{1,32}")) keys.add(key);
+        }
+        return keys.toString();
+    }
+
+    public LiveRoom liveRoom(String webRid) throws IOException {
+        if (webRid == null || !webRid.matches("[0-9]{1,22}")) throw new IOException("直播间号格式有误");
+        Map<String, String> p = liveParams();
+        p.put("web_rid", webRid);
+        p.put("is_need_double_stream", "false");
+        JSONObject o = json(getJson(LIVE_HOST, "/webcast/room/web/enter/", p,
+                LIVE_HOST + "/" + webRid, false));
+        if (o == null || o.optInt("status_code", 0) != 0) throw new IOException("直播间加载失败");
+        JSONObject data = o.optJSONObject("data");
+        JSONArray list = data == null ? null : data.optJSONArray("data");
+        JSONObject payload = list == null ? null : list.optJSONObject(0);
+        if (payload == null || payload.optInt("status", 2) != 2) return null;
+        LiveRoom room = LiveRoom.from(payload);
+        if (room.id.isEmpty() || !room.playable()) return null;
+        room.webRid = webRid;
+        JSONObject owner = data.optJSONObject("user");
+        if (owner != null && room.nick.isEmpty()) room.nick = owner.optString("nickname", "");
+        return room;
+    }
+
+    public static final class FollowingPage {
+        public final List<Friend> authors;
+        public final long nextCursor;
+        public final boolean hasMore;
+
+        private FollowingPage(List<Friend> authors, long nextCursor, boolean hasMore) {
+            this.authors = authors;
+            this.nextCursor = nextCursor;
+            this.hasMore = hasMore;
+        }
+    }
+
+    public FollowingPage followingPage(long cursor) throws IOException {
+        if (!loggedIn()) throw new IOException("请先扫码登录");
+        String secUid = selfSecUid();
+        if (secUid == null) throw new IOException("未取得抖音账号信息");
+        long maxTime = cursor == 0L ? System.currentTimeMillis() / 1000L : cursor;
+        Map<String, String> p = base();
+        p.put("user_id", selfUid());
+        p.put("sec_user_id", secUid);
+        p.put("max_time", String.valueOf(maxTime));
+        p.put("min_time", "0");
+        p.put("offset", "0");
+        p.put("count", "20");
+        p.put("source_type", "1");
+        p.put("is_top", "1");
+        p.put("verifyFp", cookies.get("s_v_web_id"));
+        p.put("fp", cookies.get("s_v_web_id"));
+        p.put("msToken", cookies.get("msToken"));
+        JSONObject o = json(getAuthedJson(HOST, "/aweme/v1/web/user/following/list/", p,
+                HOST + "/user/" + Http.enc(secUid)));
+        if (o == null || o.optInt("status_code", 0) != 0) throw new IOException("关注列表加载失败");
+        if (!o.has("followings")) throw new IOException("抖音未返回关注列表");
+        JSONArray data = o.optJSONArray("followings");
+        List<Friend> authors = new ArrayList<>();
+        if (data != null) {
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject u = data.optJSONObject(i);
+                if (u == null) continue;
+                Friend author = new Friend();
+                author.secUid = u.optString("sec_uid", "");
+                if (author.secUid.isEmpty()) continue;
+                author.id = Aweme.optId(u, "uid");
+                author.name = u.optString("nickname", "");
+                author.uniqueId = u.optString("unique_id", "");
+                if (author.uniqueId.isEmpty()) {
+                    String shortId = Aweme.optId(u, "short_id");
+                    if (!"0".equals(shortId)) author.uniqueId = shortId;
+                }
+                author.avatar = Aweme.firstUrl(u.optJSONObject("avatar_thumb"));
+                if (author.avatar.isEmpty()) author.avatar = Aweme.firstUrl(u.optJSONObject("avatar_small"));
+                authors.add(author);
+            }
+        }
+        long next = o.optLong("min_time");
+        boolean more = o.optBoolean("has_more") || o.optInt("has_more") == 1;
+        return new FollowingPage(authors, next, more && next > 0L && next != maxTime);
     }
 
     public UserProfile profile(String secUid) throws IOException {

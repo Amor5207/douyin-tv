@@ -12,7 +12,9 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.App;
+import ink.pengfei.douyin.FollowingActivity;
 import ink.pengfei.douyin.model.LiveRoom;
+import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.LiveFeedView;
 import ink.pengfei.douyin.ui.Ui;
 import ink.pengfei.douyin.util.Async;
@@ -29,6 +31,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     private final FrameLayout loadingLayer;
     private final ProgressBar loadingBar;
     private final TextView loadingText;
+    private final TextView followedRooms;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable delayedLoadingBar = new Runnable() {
         @Override public void run() {
@@ -73,6 +76,13 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         bp.gravity = Gravity.CENTER;
         loadingLayer.addView(box, bp);
         addView(loadingLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        followedRooms = Ui.action(c, "关注直播", IconView.LIVE, false);
+        followedRooms.setOnClickListener(v -> FollowingActivity.open(c, true));
+        LayoutParams followPosition = new LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        followPosition.topMargin = Ui.dp(c, 58);
+        followPosition.rightMargin = Ui.dp(c, 12);
+        addView(followedRooms, followPosition);
 
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -243,6 +253,17 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (followedRooms.hasFocus()) {
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
+                focusFirst();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
+        if (feed.isFocused() && key == KeyEvent.KEYCODE_DPAD_LEFT
+                && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            return followedRooms.requestFocus();
+        }
         boolean control = key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
                 || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
                 || key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER

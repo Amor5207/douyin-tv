@@ -62,6 +62,7 @@ public class LivePageView extends FrameLayout {
 
     private final android.widget.ImageView coverView;
     private final TextureView surface;
+    private int videoWidth, videoHeight;
     private final ProgressBar spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -214,7 +215,7 @@ public class LivePageView extends FrameLayout {
 
         surface = new TextureView(c);
         surface.setAlpha(0f);
-        addView(surface, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        addView(surface, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         danmaku = new DanmakuView(c);
         danmaku.setTopInsetPx(Ui.dp(c, 58));
@@ -622,11 +623,8 @@ public class LivePageView extends FrameLayout {
     private void resetSurface() {
         surface.setAlpha(0f);
         showCoverMask();
-        LayoutParams lp = (LayoutParams) surface.getLayoutParams();
-        lp.width = LayoutParams.MATCH_PARENT;
-        lp.height = LayoutParams.MATCH_PARENT;
-        lp.gravity = Gravity.CENTER;
-        surface.setLayoutParams(lp);
+        videoWidth = videoHeight = 0;
+        requestLayout();
     }
 
     private void prepare() {
@@ -779,24 +777,19 @@ public class LivePageView extends FrameLayout {
 
     private void fitVideo(VideoSize size) {
         if (size == null || size.width <= 0 || size.height <= 0) return;
-        final int vw = size.pixelWidthHeightRatio != 1f
+        int width = size.pixelWidthHeightRatio != 1f
                 ? Math.max(1, Math.round(size.width * size.pixelWidthHeightRatio))
                 : size.width;
-        final int vh = size.height;
-        int pw = getWidth(), ph = getHeight();
-        if (pw <= 0 || ph <= 0) {
-            post(() -> fitVideo(size));
-            return;
-        }
-        float scale = Math.min(pw / (float) vw, ph / (float) vh);
-        int w = Math.round(vw * scale);
-        int h = Math.round(vh * scale);
-        LayoutParams lp = (LayoutParams) surface.getLayoutParams();
-        if (lp.width == w && lp.height == h) return;
-        lp.width = w;
-        lp.height = h;
-        lp.gravity = Gravity.CENTER;
-        surface.setLayoutParams(lp);
+        if (videoWidth == width && videoHeight == size.height) return;
+        videoWidth = width;
+        videoHeight = size.height;
+        requestLayout();
+    }
+
+    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        Ui.fitMedia(surface.getLayoutParams(), videoWidth, videoHeight, MeasureSpec.getSize(widthMeasureSpec),
+                MeasureSpec.getSize(heightMeasureSpec), false);
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     private void showError(String msg) {
