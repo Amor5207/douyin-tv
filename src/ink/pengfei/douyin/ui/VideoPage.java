@@ -18,19 +18,19 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import androidx.media3.common.AudioAttributes;
-import androidx.media3.common.C;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.PlaybackException;
-import androidx.media3.common.Player;
-import androidx.media3.common.VideoSize;
-import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
-import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.analytics.AnalyticsListener;
-import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import com.google.android.exoplayer2.audio.AudioAttributes;
+import com.google.android.exoplayer2.C;
+import com.google.android.exoplayer2.MediaItem;
+import com.google.android.exoplayer2.PlaybackException;
+import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.video.VideoSize;
+import com.google.android.exoplayer2.DefaultLoadControl;
+import com.google.android.exoplayer2.DefaultRenderersFactory;
+import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.analytics.AnalyticsListener;
+import com.google.android.exoplayer2.analytics.AnalyticsListener.EventTime;
+import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
+import com.google.android.exoplayer2.upstream.DefaultLoadErrorHandlingPolicy;
 
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
@@ -715,9 +715,9 @@ public class VideoPage extends FrameLayout {
 
                 @Override public void onVideoSizeChanged(VideoSize videoSize) {
                     if (player == exo && !released && videoSize != null) {
-                        androidx.media3.common.Format vf = exo.getVideoFormat();
+                        com.google.android.exoplayer2.Format vf = exo.getVideoFormat();
                         String mime = vf != null && vf.sampleMimeType != null ? vf.sampleMimeType : "?";
-                        String color = vf != null && vf.colorInfo != null ? vf.colorInfo.toLogString() : "sdr";
+                        String color = vf != null && vf.colorInfo != null ? String.valueOf(vf.colorInfo) : "sdr";
                         Diag.i("player", "video-size=" + videoSize.width + "x" + videoSize.height
                                 + " mime=" + mime + " color=" + color);
                         applyVideoSize(videoSize);
@@ -1510,3 +1510,5 @@ public class VideoPage extends FrameLayout {
         return String.format(Locale.US, "%02d:%02d", s / 60, s % 60);
     }
 }
+
+

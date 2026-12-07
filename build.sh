@@ -33,23 +33,28 @@ PLATFORM="$SDK/platforms/android-35/android.jar"
 OUT="$ROOT/build"
 VERSION_CODE="${DOUYIN_VERSION_CODE:-1008}"
 VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.8}"
+# 兼容层参数：默认与上游一致（Media3 / API 23）；
+# 老设备构建用 EXO_DIR=libs/exo2 EXO_FETCHER=FetchExo2 MIN_API=19。
+EXO_DIR="${EXO_DIR:-$ROOT/libs/media3}"
+EXO_FETCHER="${EXO_FETCHER:-FetchMedia3}"
+MIN_API="${MIN_API:-23}"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
-if [ ! -d "$ROOT/libs/media3/jars" ] || [ -z "$(ls -A "$ROOT/libs/media3/jars" 2>/dev/null)" ]; then
-    echo "Fetching Media3 1.5.1 dependencies..."
+if [ ! -d "$EXO_DIR/jars" ] || [ -z "$(ls -A "$EXO_DIR/jars" 2>/dev/null)" ]; then
+    echo "Fetching $EXO_FETCHER dependencies..."
     mkdir -p "$OUT/tools"
-    "$JDK/javac$EXE" -encoding UTF-8 -d "$OUT/tools" "$(wpath "$ROOT/tools/FetchMedia3.java")"
-    "$JDK/java$EXE" $JOPTS -cp "$(wpath "$OUT/tools")" FetchMedia3 "$(wpath "$ROOT/libs/media3/jars")"
+    "$JDK/javac$EXE" -encoding UTF-8 -d "$OUT/tools" "$(wpath "$ROOT/tools/$EXO_FETCHER.java")"
+    "$JDK/java$EXE" $JOPTS -cp "$(wpath "$OUT/tools")" "$EXO_FETCHER" "$(wpath "$EXO_DIR/jars")"
 fi
 
-if [ ! -f "$ROOT/libs/media3/deps_dex.jar" ]; then
+if [ ! -f "$EXO_DIR/deps_dex.jar" ]; then
     echo "Pre-dexing dependencies..."
     wpath "$ROOT/libs/zxing-core-3.5.3.jar" > "$OUT/deps.txt"
-    find "$ROOT/libs/media3/jars" -name "*.jar" | while read -r f; do wpath "$f"; done >> "$OUT/deps.txt"
+    find "$EXO_DIR/jars" -name "*.jar" | while read -r f; do wpath "$f"; done >> "$OUT/deps.txt"
     "$JDK/java$EXE" $D8OPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-        --lib "$PLATFORM" --min-api 23 --output "$(wpath "$ROOT/libs/media3/deps_dex.jar")" @"$(wpath "$OUT/deps.txt")"
+        --lib "$PLATFORM" --min-api "$MIN_API" --output "$(wpath "$EXO_DIR/deps_dex.jar")" @"$(wpath "$OUT/deps.txt")"
 fi
 
 "$BT/aapt2$EXE" compile --dir "$ROOT/res" -o "$OUT/res.zip"
@@ -57,7 +62,7 @@ fi
     -o "$OUT/unsigned.apk" \
     -I "$PLATFORM" \
     --manifest "$ROOT/AndroidManifest.xml" \
-    --min-sdk-version 23 \
+    --min-sdk-version "$MIN_API" \
     --target-sdk-version 28 \
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION_NAME" \
@@ -67,7 +72,7 @@ fi
     --auto-add-overlay
 
 CP="$(wpath "$PLATFORM")$SEP$(wpath "$ROOT/libs/zxing-core-3.5.3.jar")"
-for jar in "$ROOT/libs/media3/jars/"*.jar; do
+for jar in "$EXO_DIR/jars/"*.jar; do
     CP="$CP$SEP$(wpath "$jar")"
 done
 
@@ -79,14 +84,14 @@ find "$ROOT/src" "$OUT/gen" -name "*.java" | while read -r f; do wpath "$f"; don
 
 find "$OUT/classes" -name "*.class" | while read -r f; do wpath "$f"; done > "$OUT/classes.txt"
 D8_CP="--classpath $(wpath "$ROOT/libs/zxing-core-3.5.3.jar")"
-for jar in "$ROOT/libs/media3/jars/"*.jar; do
+for jar in "$EXO_DIR/jars/"*.jar; do
     D8_CP="$D8_CP --classpath $(wpath "$jar")"
 done
 "$JDK/java$EXE" $D8OPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-    --lib "$PLATFORM" $D8_CP --min-api 23 --output "$(wpath "$OUT/app_dex.jar")" @"$(wpath "$OUT/classes.txt")"
+    --lib "$PLATFORM" $D8_CP --min-api "$MIN_API" --output "$(wpath "$OUT/app_dex.jar")" @"$(wpath "$OUT/classes.txt")"
 "$JDK/java$EXE" $D8OPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-    --min-api 23 --output "$(wpath "$OUT/dex")" \
-    "$(wpath "$OUT/app_dex.jar")" "$(wpath "$ROOT/libs/media3/deps_dex.jar")"
+    --min-api "$MIN_API" --output "$(wpath "$OUT/dex")" \
+    "$(wpath "$OUT/app_dex.jar")" "$(wpath "$EXO_DIR/deps_dex.jar")"
 
 (cd "$OUT/dex" && "$JDK/jar$EXE" uf "$OUT/unsigned.apk" classes*.dex)
 "$BT/zipalign$EXE" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
@@ -109,3 +114,5 @@ cp "$APK_VERSIONED" "$OUT/DouyinTV.apk"
 "$BT/zipalign$EXE" -c -p 4 "$APK_VERSIONED"
 echo "OK: $APK_VERSIONED"
 ls -l "$APK_VERSIONED"
+
+

@@ -96,6 +96,7 @@ final class UpdateInstaller {
     /** 兜底：PackageInstaller 会话安装（设备没有可用的安装器 Activity 时）。 */
     private static boolean sessionInstall(Activity a, File apk) {
         try {
+            if (Build.VERSION.SDK_INT < 21) return false;
             if (apk == null || !apk.isFile() || apk.length() <= 0) return false;
             PackageInstaller pi = a.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params =
@@ -128,3 +129,4 @@ final class UpdateInstaller {
         }
     }
 }
+
