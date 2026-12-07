@@ -10,8 +10,18 @@ import android.content.pm.PackageManager;
 final class UpdateConfig {
     private UpdateConfig() {}
 
-    /** 更新登记服务（走边缘加速）。 */
-    static volatile String BASE = "https://update.pengfei.ink";
+    /**
+     * 更新登记服务（走边缘加速）。
+     * 已置空：作者自建的 update.pengfei.ink 不再访问，应用只与 douyin.com 通信。
+     * 代码链路保留，需要恢复自动更新时把原地址 "https://update.pengfei.ink" 填回来即可。
+     */
+    static volatile String BASE = "";
+
+    /** 更新服务是否启用；地址为空即停用，所有检查/下载入口直接短路。 */
+    static boolean enabled() {
+        String b = BASE;
+        return b != null && !b.isEmpty();
+    }
 
     /** 渠道由安装包清单的 douyin.update.channel 决定（stable / test），默认正式版。 */
     static String channel(Context c) {

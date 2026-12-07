@@ -58,6 +58,8 @@ final class UpdateChecker {
     private static Result checkPackage(Context c, String packageName, int cur, String version) {
         try {
             if (cur < 0) return new Result(false, null);
+            // 更新服务已停用（BASE 为空）时不发起任何网络请求
+            if (!UpdateConfig.enabled()) return new Result(false, null);
             ua = packageName + "/" + version + " (" + cur + ")";
             String url = UpdateConfig.BASE + "/api/v1/check?app=" + URLEncoder.encode(packageName, "UTF-8")
                     + "&versionCode=" + cur

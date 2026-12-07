@@ -63,6 +63,7 @@ public final class UpdateManager {
     /** 设置页「检查更新」右侧状态文字。 */
     public static String statusLabel() {
         try {
+            if (!UpdateConfig.enabled()) return "已停用";
             if (checking) return "正在检查…";
             switch (state) {
                 case AVAILABLE: return "发现 " + info.versionName;
@@ -89,6 +90,8 @@ public final class UpdateManager {
     /** 首页恢复时调用：每次冷启动立即检查；同一次进程内按间隔节流；有后台下好的新版本则提示安装。绝不抛异常。 */
     public static void onHomeResume(Activity host) {
         try {
+            // 更新服务已停用：不访问任何外部地址
+            if (!UpdateConfig.enabled()) return;
             resumePendingInstall(host);
             if (state == State.READY) {
                 promptReadyOnce(host);
@@ -108,6 +111,10 @@ public final class UpdateManager {
     /** 点击设置里的「检查更新」。 */
     public static void onItemClick(Activity host) {
         try {
+            if (!UpdateConfig.enabled()) {
+                toast(host, "自动更新已停用，请手动安装新版");
+                return;
+            }
             switch (state) {
                 case READY: install(host); return;
                 case DOWNLOADING: showProgress(host); return;
