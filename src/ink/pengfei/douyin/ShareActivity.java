@@ -65,7 +65,7 @@ public class ShareActivity extends Activity {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setBackground(Ui.round(this, 0xFFFFFFFF, 22));
         card.setPadding(Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 18));
-        card.setElevation(Ui.dp(this, 14));
+        if (android.os.Build.VERSION.SDK_INT >= 21) card.setElevation(Ui.dp(this, 14));
         ImageView qrView = new ImageView(this);
         qrView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (qr != null) qrView.setImageBitmap(qr);

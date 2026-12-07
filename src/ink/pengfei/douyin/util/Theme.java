@@ -34,8 +34,10 @@ public final class Theme {
         ink.pengfei.douyin.ui.Ui.applyTheme(a);
         Window w = a.getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        w.setStatusBarColor(Color.TRANSPARENT);
-        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 21) {
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+        }
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ink.pengfei.douyin.ui.Ui.BG));
         if (Build.VERSION.SDK_INT >= 19) {
             w.getDecorView().setSystemUiVisibility(

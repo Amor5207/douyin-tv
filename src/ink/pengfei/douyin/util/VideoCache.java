@@ -52,10 +52,25 @@ public final class VideoCache {
             if (!dir.exists()) dir.mkdirs();
             instance = new SimpleCache(
                     dir,
-                    new LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+                    new LeastRecentlyUsedCacheEvictor(cacheBudgetBytes(app)),
                     new StandaloneDatabaseProvider(app));
         }
         return instance;
+    }
+
+    /** 低内存/老设备按堆大小与缓存目录剩余空间收紧上限（4.4 电视上 192MB 太激进）。 */
+    private static long cacheBudgetBytes(Context c) {
+        long budget = MAX_BYTES;
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null && am.getMemoryClass() <= 192) budget = 48L * 1024L * 1024L;
+            android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
+            long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
+            long cap = free / 8L;
+            if (cap < budget) budget = Math.max(16L * 1024L * 1024L, cap);
+        } catch (Throwable ignored) {}
+        return budget;
     }
 
     public static DefaultHttpDataSource.Factory httpFactory() {

@@ -28,13 +28,15 @@ public class RoundFrame extends FrameLayout {
         super(c);
         this.circle = radiusDp < 0;
         this.fixedRadius = circle ? 0f : Ui.dp(c, radiusDp);
-        setClipToOutline(true);
-        setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) {
-                float r = radiusFor(v.getWidth(), v.getHeight());
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
-            }
-        });
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            setClipToOutline(true);
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) {
+                    float r = radiusFor(v.getWidth(), v.getHeight());
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+                }
+            });
+        }
     }
 
     public static RoundFrame circle(Context c) {
