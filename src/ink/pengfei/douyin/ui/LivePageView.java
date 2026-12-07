@@ -312,9 +312,9 @@ public class LivePageView extends FrameLayout {
         boolean showPlay = !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
         centerToggle.setBackground(focused
-                ? Ui.pill(c, 0xFFC6ED92)
+                ? Ui.pill(c, 0xFFFFFFFF)
                 : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
-        centerToggleIcon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
+        centerToggleIcon.setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
     }
 

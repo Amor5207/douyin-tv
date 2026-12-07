@@ -55,12 +55,13 @@ public final class Ui {
         FILL = light ? 0x14000000 : 0x1FFFFFFF;
         SEPARATOR = light ? 0x333C3C43 : 0x22FFFFFF;
         FILL_2 = light ? 0x0A000000 : 0x15FFFFFF;
-        PRIMARY = light ? 0xFF2DB35A : 0xFFC6ED92;
-        PRIMARY_DIM = light ? 0xFF6CCB86 : 0xFF9CBF6D;
-        ACCENT_TEXT = light ? 0xFF1C9A47 : PRIMARY;
-        TINT_PRIMARY = light ? 0x242DB35A : 0x26C6ED92;
-        ON_ACCENT = light ? 0xFFFFFFFF : 0xFF121F09;
-        ACCENT = light ? 0xFF3C7A6B : 0xFFC6ED92;
+        // 强调色由绿改白：深色主题用纯白，浅色主题改近黑以保证白底可见
+        PRIMARY = light ? 0xFF1C1C1E : 0xFFFFFFFF;
+        PRIMARY_DIM = light ? 0xFF3A3A3C : 0xFFBFBFBF;
+        ACCENT_TEXT = light ? 0xFF1C1C1E : 0xFFFFFFFF;
+        TINT_PRIMARY = light ? 0x141C1C1E : 0x1FFFFFFF;
+        ON_ACCENT = light ? 0xFFFFFFFF : 0xFF000000;
+        ACCENT = light ? 0xFF1C1C1E : 0xFFFFFFFF;
         GOLD = light ? 0xFFB07A14 : 0xFFE8B65A;
         TEXT = light ? 0xFF1C1C1E : VIDEO_TEXT;
         TEXT_2 = light ? 0xFF55555A : 0xFFBFC8C4;
@@ -693,14 +694,14 @@ public final class Ui {
                     return;
                 }
 
-                int accent = focusColorOverride != 0 ? focusColorOverride : 0xFFC6ED92;
+                int accent = focusColorOverride != 0 ? focusColorOverride : 0xFFFFFFFF;
                 if (focused) {
                     iconBadge.setBackground(pill(c, accent));
-                    icon.setColor(0xFF121F09);
+                    icon.setColor(0xFF000000);
                     label.setTextColor(accent);
                     label.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                 } else if (active && !likeStyle) {
-                    iconBadge.setBackground(roundStroke(c, 0x401B2913, 22, 0x80C6ED92, 1));
+                    iconBadge.setBackground(roundStroke(c, 0x401B2913, 22, 0x80FFFFFF, 1));
                     icon.setColor(accent);
                     label.setTextColor(accent);
                     label.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
@@ -755,14 +756,14 @@ public final class Ui {
         Context c = button.getContext();
         focus(button);
         if (focused) {
-            button.setBackground(pill(c, 0xFFC6ED92));
-            button.setTextColor(0xFF121F09);
-            tintIcons(button, 0xFF121F09);
+            button.setBackground(pill(c, 0xFFFFFFFF));
+            button.setTextColor(0xFF000000);
+            tintIcons(button, 0xFF000000);
             button.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
         } else {
-            button.setBackground(roundStroke(c, active ? 0x30C6ED92 : 0x7A0F1412, 100,
-                    active ? 0x80C6ED92 : 0x2EFFFFFF, 1));
-            int fg = active ? 0xFFC6ED92 : 0xFFFFFFFF;
+            button.setBackground(roundStroke(c, active ? 0x30FFFFFF : 0x7A0F1412, 100,
+                    active ? 0x80FFFFFF : 0x2EFFFFFF, 1));
+            int fg = active ? 0xFFFFFFFF : 0xFFFFFFFF;
             button.setTextColor(fg);
             tintIcons(button, fg);
             button.setTypeface(Typeface.defaultFromStyle(active ? Typeface.BOLD : Typeface.NORMAL));
@@ -773,11 +774,11 @@ public final class Ui {
         Context c = button.getContext();
         focus(button);
         button.setBackground(focused
-                ? pill(c, 0xFFC6ED92)
+                ? pill(c, 0xFFFFFFFF)
                 : roundStroke(c, 0x7A0F1412, 100, 0x2EFFFFFF, 1));
         Object tag = button.getTag();
         if (tag instanceof IconView) {
-            ((IconView) tag).setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
+            ((IconView) tag).setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
         }
     }
 

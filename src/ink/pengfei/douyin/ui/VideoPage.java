@@ -418,9 +418,9 @@ public class VideoPage extends FrameLayout {
         boolean showPlay = userPaused || !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
         centerToggle.setBackground(focused
-                ? Ui.pill(c, 0xFFC6ED92)
+                ? Ui.pill(c, 0xFFFFFFFF)
                 : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
-        centerToggleIcon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
+        centerToggleIcon.setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
     }
 
@@ -543,9 +543,7 @@ public class VideoPage extends FrameLayout {
         coverView.setTag(null);
         coverView.setImageDrawable(null);
         showCoverMask();
-        if (a != null && a.cover != null && !a.cover.isEmpty()) {
-            ink.pengfei.douyin.util.Images.load(a.cover, coverView, 1280, 0);
-        }
+        // 不再预铺封面图：切集时只留纯黑遮罩，等首帧直接出画面，避免封面闪现
         String q = a == null ? "720p" : App.get().store().quality();
         urls = a != null ? a.playCandidates(q) : new ArrayList<>();
         if (urls.size() > 1) urls = PlayRoute.sort(urls);

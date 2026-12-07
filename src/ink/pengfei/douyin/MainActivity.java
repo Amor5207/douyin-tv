@@ -523,9 +523,9 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private void paintTabs() {
         boolean overVideo = selected == TAB_FEED || selected == TAB_LIVE;
-        int accent = overVideo ? 0xFFC6ED92 : Ui.ACCENT_TEXT;
-        int pillFill = overVideo ? 0xFFC6ED92 : Ui.FOCUS_FILL;
-        int onPill = overVideo ? 0xFF121F09 : Ui.ON_FOCUS;
+        int accent = overVideo ? 0xFFFFFFFF : Ui.ACCENT_TEXT;
+        int pillFill = overVideo ? 0xFFFFFFFF : Ui.FOCUS_FILL;
+        int onPill = overVideo ? 0xFF000000 : Ui.ON_FOCUS;
         for (int i = 0; i < tabViews.length; i++) {
             FrameLayout tab = tabViews[i];
             boolean focused = dockOpen && tab.hasFocus();
