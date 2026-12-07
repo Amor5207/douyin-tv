@@ -106,7 +106,6 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (toLoginIfNeeded()) return;
         Theme.applyWindow(this);
         buildRoot();
         feedAccountSession = App.get().api().loginSessionVersion();
@@ -389,6 +388,10 @@ public class MainActivity extends Activity implements FeedView.Host {
                 selected = index;
                 streamChromeVisible = false;
                 if (index == TAB_FEED) showFeed(); else showPage(index);
+                // 游客可先刷推荐；只有进入「我的」且未登录时才拉起登录页
+                if (index == TAB_ME && !App.get().api().loggedIn()) {
+                    handler.post(this::openLogin);
+                }
             }
             dockOpen = !enterContent;
             if (index == TAB_FEED && !feed.items().isEmpty()) {
@@ -892,7 +895,6 @@ public class MainActivity extends Activity implements FeedView.Host {
         super.onResume();
         backDown = false;
         if (isFinishing()) return;
-        if (toLoginIfNeeded()) return;
         try {
             getWindow().getDecorView().post(() -> {
                 try {
@@ -910,14 +912,6 @@ public class MainActivity extends Activity implements FeedView.Host {
         } else if (pages[selected] != null) {
             pages[selected].onShow();
         }
-    }
-
-    private boolean toLoginIfNeeded() {
-        if (App.get().api().loggedIn()) return false;
-        startActivity(new Intent(this, LoginActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        finish();
-        return true;
     }
 
     private void refreshFeedAccount() {
