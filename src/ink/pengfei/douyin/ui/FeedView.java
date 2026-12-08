@@ -224,7 +224,14 @@ public class FeedView extends FrameLayout {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
         if (cur == null || !cur.hasRenderedFrame()) return;
-        // 切集不再显示封面，封面图也无需预取
+        // 预取相邻视频的原始封面（切集垫底图），避免切过去才临时下载
+        for (int k : new int[]{at + 1, at + 2}) {
+            if (k < 0 || k >= items.size()) continue;
+            Aweme a = items.get(k);
+            if (a == null) continue;
+            String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+            if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
+        }
         if (App.get().store().preload() && at + 1 < items.size()) {
             preload(1 - curSlot, at + 1);
             if (VideoPage.canUseStandbyDecoder()) {

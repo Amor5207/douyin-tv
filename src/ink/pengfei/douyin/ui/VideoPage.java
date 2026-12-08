@@ -167,7 +167,13 @@ public class VideoPage extends FrameLayout {
 
     private void hideCoverMask() {
         coverView.animate().cancel();
-        coverView.setVisibility(GONE);
+        if (coverView.getDrawable() == null) {
+            coverView.setVisibility(GONE);
+            return;
+        }
+        // 有垫底图时淡出，避免封面→首帧硬切造成的闪烁
+        coverView.animate().alpha(0f).setDuration(180)
+                .withEndAction(() -> coverView.setVisibility(GONE)).start();
     }
 
     private void scheduleLoadingSpinner() {
@@ -543,7 +549,12 @@ public class VideoPage extends FrameLayout {
         coverView.setTag(null);
         coverView.setImageDrawable(null);
         showCoverMask();
-        // 不再预铺封面图：切集时只留纯黑遮罩，等首帧直接出画面，避免封面闪现
+        // 用原始封面（origin_cover）垫底：它最接近视频画面，配合淡出可避免封面闪现
+        String poster = a == null ? "" : (a.originCover != null && !a.originCover.isEmpty()
+                ? a.originCover : a.cover);
+        if (poster != null && !poster.isEmpty()) {
+            ink.pengfei.douyin.util.Images.load(poster, coverView, 1280, 0);
+        }
         String q = a == null ? "720p" : App.get().store().quality();
         urls = a != null ? a.playCandidates(q) : new ArrayList<>();
         if (urls.size() > 1) urls = PlayRoute.sort(urls);
@@ -951,16 +962,16 @@ public class VideoPage extends FrameLayout {
         Async.run(() -> App.get().api().comments(a.id, 40), (value, error) -> {
             if (gen != danmakuGeneration) return;
             List<String> list = value;
-            if ((list == null || list.isEmpty()) && a.desc != null && !a.desc.isEmpty()) {
-                list = new ArrayList<>();
-                list.add(a.desc);
-            }
+            String title = a.desc == null ? "" : a.desc.trim();
+            // 评论接口为空时不再拿视频标题充数，否则整段弹幕都在重复标题
             danmakuQueue.clear();
             if (list != null) {
                 for (String s : list) {
                     if (s == null) continue;
                     String t = s.trim();
-                    if (!t.isEmpty() && !danmakuQueue.contains(t)) danmakuQueue.add(t);
+                    // 与视频标题相同的评论一般是作者置顶文案，跳过
+                    if (t.isEmpty() || t.equals(title) || danmakuQueue.contains(t)) continue;
+                    danmakuQueue.add(t);
                 }
             }
             danmakuPos = 0;
@@ -979,7 +990,10 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             if (!danmakuQueue.isEmpty() && isPlaying()) {
-                if (danmakuPos >= danmakuQueue.size()) danmakuPos = 0;
+                if (danmakuPos >= danmakuQueue.size()) {
+                    // 这一轮评论放完就停，不再回卷循环重播
+                    return;
+                }
                 danmaku.add(danmakuQueue.get(danmakuPos++), false);
             }
             handler.postDelayed(this, 1050);

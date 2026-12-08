@@ -56,6 +56,8 @@ public class Aweme {
     public String authorUid = "";
     public String authorAvatar = "";
     public String cover = "";
+    /** 原始封面，通常最接近视频画面（切集垫底用）。 */
+    public String originCover = "";
     public long diggCount;
     public long commentCount;
     public long shareCount;
@@ -202,6 +204,7 @@ public class Aweme {
         }
         if (fresh.durationMs > 0) durationMs = fresh.durationMs;
         if (!fresh.cover.isEmpty()) cover = fresh.cover;
+        if (!fresh.originCover.isEmpty()) originCover = fresh.originCover;
     }
 
     public static Aweme from(JSONObject o) {
@@ -234,6 +237,9 @@ public class Aweme {
             a.cover = firstUrl(video.optJSONObject("cover"));
             if (a.cover.isEmpty()) a.cover = firstUrl(video.optJSONObject("origin_cover"));
             if (a.cover.isEmpty()) a.cover = firstUrl(video.optJSONObject("dynamic_cover"));
+            // 原始封面（origin_cover）最接近视频本身的画面，切集时用它垫底，避免与首帧错位
+            a.originCover = firstUrl(video.optJSONObject("origin_cover"));
+            if (a.originCover.isEmpty()) a.originCover = a.cover;
             Set<String> urls = new LinkedHashSet<>();
             JSONObject play = video.optJSONObject("play_addr_h264");
             if (play == null) play = video.optJSONObject("play_addr");
