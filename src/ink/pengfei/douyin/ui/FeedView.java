@@ -79,6 +79,8 @@ public class FeedView extends FrameLayout {
     private static final long LONG_PRESS_SEEK_MS = 400L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
     private static final long PRELOAD_DELAY_MS = 1500L;
+    /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
+    private static final long PRELOAD_MIN_HEADROOM_MS = 3500L;
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -233,6 +235,12 @@ public class FeedView extends FrameLayout {
             if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
         }
         if (App.get().store().preload() && at + 1 < items.size()) {
+            // 当前这条还没攒够缓冲就先别抢带宽去预载下一条，否则起播那几秒更容易掉帧；
+            // 缓冲够了再排一次，最多晚一会儿，切页时该有的预载还是有。
+            if (cur.bufferedAheadMs() < PRELOAD_MIN_HEADROOM_MS) {
+                schedulePreloadAround(at);
+                return;
+            }
             preload(1 - curSlot, at + 1);
             if (VideoPage.canUseStandbyDecoder()) {
                 Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;

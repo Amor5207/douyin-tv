@@ -20,6 +20,15 @@ public final class Diag {
     private static final SimpleDateFormat TIME =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
 
+    /**
+     * 日志落盘改到独立低优先级线程：原来每条日志都在调用线程里 open/write/close 一次文件，
+     * 而 onRenderedFirstFrame / onVideoSizeChanged / onDroppedVideoFrames 都跑在 ExoPlayer 的
+     * 播放线程上，老电视的 eMMC 一次写入就是 10ms 量级，正好落在起播那几帧上 → 掉帧。
+     */
+    private static final java.util.concurrent.LinkedBlockingQueue<String> QUEUE =
+            new java.util.concurrent.LinkedBlockingQueue<>(2048);
+    private static volatile boolean writerStarted;
+
     private static File file;
 
     private Diag() {}
@@ -90,20 +99,15 @@ public final class Diag {
     }
 
     private static void write(String level, String tag, String msg, Throwable error) {
-        synchronized (LOCK) {
-            if (file != null) {
-                String line = TIME.format(new Date()) + " " + level + "/" + tag + ": " + msg;
-                try {
-                    rotateIfNeeded();
-                    try (FileWriter fw = new FileWriter(file, true);
-                         PrintWriter pw = new PrintWriter(fw)) {
-                        pw.println(line);
-                        if (error != null) error.printStackTrace(pw);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
+        String line = TIME.format(new Date()) + " " + level + "/" + tag + ": " + msg;
+        if (error != null) {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            error.printStackTrace(new PrintWriter(sw));
+            line = line + "\n" + sw.toString();
         }
+        ensureWriter();
+        // 队列满（比如磁盘卡死）就直接丢掉文件那一份，绝不阻塞播放线程。
+        QUEUE.offer(line);
         String logTag = tag.startsWith("dytv-") ? tag : "dytv-" + tag;
         try {
             if (error == null) {
@@ -114,6 +118,44 @@ public final class Diag {
                 android.util.Log.e(logTag, msg, error);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static void ensureWriter() {
+        if (writerStarted) return;
+        synchronized (LOCK) {
+            if (writerStarted) return;
+            writerStarted = true;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    while (true) {
+                        String line;
+                        try {
+                            line = QUEUE.take();
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        appendToFile(line);
+                    }
+                }
+            }, "dytv-diag");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        }
+    }
+
+    private static void appendToFile(String line) {
+        synchronized (LOCK) {
+            if (file == null) return;
+            try {
+                rotateIfNeeded();
+                try (FileWriter fw = new FileWriter(file, true);
+                     PrintWriter pw = new PrintWriter(fw)) {
+                    pw.println(line);
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 

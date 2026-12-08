@@ -76,6 +76,8 @@ public class VideoPage extends FrameLayout {
     private static final long REBUFFER_WATCHDOG_MS = 15000L;
     /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。 */
     private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
+    /** 首帧之后推迟多久再开滚动弹幕，避开起播时解码器/音频轨爬坡那一段。 */
+    private static final long DANMAKU_START_DELAY_MS = 1200L;
     private static final long BUFFER_PROGRESS_BYTES = 128L * 1024L;
 
     /** 双解码器预热自适应开关：若老电视仅支持单路硬解导致后台预热失败，自动降级为仅磁盘缓存预载。 */
@@ -167,7 +169,8 @@ public class VideoPage extends FrameLayout {
         coverView.animate().cancel();
         // 没有封面底图时也走淡出：先留一层黑，等真首帧到了再退，
         // 避免"直接撤掉封面"把上一段视频的残留帧露出来。
-        coverView.animate().alpha(0f).setDuration(180)
+        // 淡出期间是整屏 RGBA 混合，老 GPU 吃不住，110ms 足够遮住切换又少画几帧。
+        coverView.animate().alpha(0f).setDuration(110)
                 .withEndAction(() -> coverView.setVisibility(GONE)).start();
     }
 
@@ -622,8 +625,10 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(25000, 60000, 1500, 5000)
-                    .setTargetBufferBytes(64 * 1024 * 1024)
+                    // 4.4 电视起播时解码器/音频轨还在爬坡，缓冲阈值给厚一点（2.2s）再开画；
+                    // 字节上限从 64MB 降到 32MB，避免 512MB~1GB 内存的机器在起播时被 GC 打断。
+                    .setBufferDurationsMs(25000, 50000, 2200, 4000)
+                    .setTargetBufferBytes(32 * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -737,7 +742,16 @@ public class VideoPage extends FrameLayout {
                     }
                     hideLoadingSpinner();
                     if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                        loadDanmaku(item);
+                        // 起播后 1.2s 再拉弹幕：这段时间音频轨/解码器还在稳，弹幕是全屏逐帧重绘，
+                        // 一上来就开滚会和起播抢 GPU，正好把前几帧挤掉。
+                        final Aweme target = item;
+                        final long gen = itemGeneration;
+                        handler.postDelayed(() -> {
+                            if (released || gen != itemGeneration || target == null) return;
+                            if (wantPlay && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                                loadDanmaku(target);
+                            }
+                        }, DANMAKU_START_DELAY_MS);
                     }
                     if (actions != null) actions.onVideoPlaying();
                 }
@@ -906,6 +920,16 @@ public class VideoPage extends FrameLayout {
 
     public boolean hasRenderedFrame() {
         return renderedFirstFrame && !released;
+    }
+
+    /** 当前视频还有多少毫秒的缓冲余量，用于判断"能不能腾出手去预载下一条"。 */
+    public long bufferedAheadMs() {
+        try {
+            if (player == null || released) return 0L;
+            return Math.max(0L, player.getBufferedPosition() - player.getCurrentPosition());
+        } catch (Throwable t) {
+            return 0L;
+        }
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
