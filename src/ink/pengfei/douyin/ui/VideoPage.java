@@ -10,7 +10,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -95,7 +94,6 @@ public class VideoPage extends FrameLayout {
 
     public Aweme item;
     private final android.widget.ImageView coverView;
-    private final SurfaceView surfaceView;
     private final TextureView textureView;
     private final ProgressBar spinner;
     private final FrameLayout centerToggle;
@@ -167,11 +165,8 @@ public class VideoPage extends FrameLayout {
 
     private void hideCoverMask() {
         coverView.animate().cancel();
-        if (coverView.getDrawable() == null) {
-            coverView.setVisibility(GONE);
-            return;
-        }
-        // 有垫底图时淡出，避免封面→首帧硬切造成的闪烁
+        // 没有封面底图时也走淡出：先留一层黑，等真首帧到了再退，
+        // 避免"直接撤掉封面"把上一段视频的残留帧露出来。
         coverView.animate().alpha(0f).setDuration(180)
                 .withEndAction(() -> coverView.setVisibility(GONE)).start();
     }
@@ -302,12 +297,11 @@ public class VideoPage extends FrameLayout {
         setBackgroundColor(Color.BLACK);
         setClipChildren(false);
 
-        surfaceView = new SurfaceView(c);
-        surfaceView.setVisibility(GONE);
-        addView(surfaceView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
-
+        // TextureView 是视图层级内的图层，不会像 SurfaceView 那样另开独立硬件层；
+        // 标成不透明可以让合成器省掉一次混合，老电视的 GPU 更省力。
         textureView = new TextureView(c);
-        textureView.setVisibility(GONE);
+        try { textureView.setOpaque(true); } catch (Throwable ignored) {}
+        textureView.setVisibility(VISIBLE);
         addView(textureView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         // 封面层放在 TextureView 之上：
@@ -863,25 +857,17 @@ public class VideoPage extends FrameLayout {
         post(() -> fitMedia(vw, vh));
     }
 
-    private boolean shouldUseSurfaceView() {
-        return rotationDegrees == 0 && !standbyMode;
-    }
-
+    /**
+     * 统一用 TextureView 渲染，不再切 SurfaceView。
+     * 4.4 上 SurfaceView 是独立硬件层：从预热（TextureView）切到它时，解码器要重新配置输出面、
+     * 硬件层要重新分配缓冲，这中间没有有效帧就是纯黑，于是出现"封面刚退→黑一下→才开始播"。
+     * TextureView 一直在视图层级里，首帧早就画在上面，切页时不动它就不会闪。
+     */
     private void attachVideoSurface(ExoPlayer exo) {
         if (exo == null) return;
-        if (shouldUseSurfaceView()) {
-            textureView.setVisibility(GONE);
-            surfaceView.setVisibility(VISIBLE);
-            try { exo.clearVideoTextureView(textureView); } catch (Throwable ignored) {}
-            exo.setVideoSurfaceView(surfaceView);
-            Diag.i("player", "surface=SurfaceView");
-        } else {
-            surfaceView.setVisibility(GONE);
-            textureView.setVisibility(VISIBLE);
-            try { exo.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
-            exo.setVideoTextureView(textureView);
-            Diag.i("player", "surface=TextureView rot=" + rotationDegrees + " standby=" + standbyMode);
-        }
+        textureView.setVisibility(VISIBLE);
+        exo.setVideoTextureView(textureView);
+        Diag.i("player", "surface=TextureView rot=" + rotationDegrees + " standby=" + standbyMode);
     }
 
     public int getRotationDegrees() {
@@ -915,7 +901,6 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
-        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
         textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
     }
 
@@ -1033,7 +1018,6 @@ public class VideoPage extends FrameLayout {
             return;
         }
         try {
-            if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();
@@ -1436,14 +1420,13 @@ public class VideoPage extends FrameLayout {
         renderedFirstFrame = false;
         showCoverMask();
         if (player != null) {
-            try { player.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
+            // 只解绑不解视图：TextureView 保持可见、SurfaceTexture 不被销毁，
+            // 新播放器接上来时不用重建输出面，首帧更快出画；残留旧帧由封面遮住。
             try { player.clearVideoTextureView(textureView); } catch (Throwable ignored) {}
             try { player.stop(); } catch (Throwable ignored) {}
             try { player.release(); } catch (Throwable ignored) {}
             player = null;
         }
-        surfaceView.setVisibility(GONE);
-        textureView.setVisibility(GONE);
         prepared = false;
     }
 

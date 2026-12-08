@@ -258,7 +258,15 @@ public final class Store {
     }
 
     public String quality() {
-        return prefs.getString("quality", "auto");
+        // API19 老电视默认给 720P：1080P/4K 解码容易掉帧，"自动"还会挑最高档。
+        String q = prefs.getString("quality", null);
+        if (q == null) return "720p";
+        // 老版本默认是 "auto"，第一次读到就顺手改成 720P；用户之后主动选"自动"不会被再覆盖。
+        if ("auto".equals(q) && !prefs.getBoolean("quality_seeded", false)) {
+            prefs.edit().putString("quality", "720p").putBoolean("quality_seeded", true).apply();
+            return "720p";
+        }
+        return q;
     }
 
     public void setQuality(String q) {
