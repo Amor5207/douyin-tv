@@ -1150,12 +1150,39 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    /** 与控制层一起显隐的视图；「播放条常驻」开启时进度条不在其中。 */
+    private View[] chromeGroup() {
+        boolean keepSeek = false;
+        try {
+            keepSeek = App.get().store().seekPersistent();
+        } catch (Throwable ignored) {}
+        return keepSeek
+                ? new View[]{bottomGrad, bottomText, rightRail, centerToggle}
+                : new View[]{bottomGrad, bottomText, rightRail, centerToggle, seek};
+    }
+
+    /** 切换「播放条常驻」后立即生效。 */
+    public void applyChromeSettings() {
+        boolean keepSeek = false;
+        try {
+            keepSeek = App.get().store().seekPersistent();
+        } catch (Throwable ignored) {}
+        seek.animate().cancel();
+        if (keepSeek) {
+            seek.setAlpha(1f);
+            seek.setVisibility(VISIBLE);
+        } else {
+            seek.setAlpha(chromeVisible ? 1f : 0f);
+            seek.setVisibility(chromeVisible ? VISIBLE : INVISIBLE);
+        }
+    }
+
     private void applyChromeVisibilityNow(boolean visible, boolean notifyHost) {
         chromeVisible = visible;
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : chromeGroup()) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -1175,7 +1202,7 @@ public class VideoPage extends FrameLayout {
         chromeVisible = true;
         setControlsFocusable(true);
         paintCenterToggle();
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : chromeGroup()) {
             v.animate().cancel();
             if (opening) v.setAlpha(0f);
             v.setVisibility(VISIBLE);
@@ -1192,7 +1219,7 @@ public class VideoPage extends FrameLayout {
         boolean hadFocus = hasControlFocus();
         chromeVisible = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (final View v : chromeGroup()) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {

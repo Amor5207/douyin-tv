@@ -74,8 +74,8 @@ public final class Ui {
     }
 
     // ---- 尺寸
-    public static final int CARD_W = 104;
-    public static final int CARD_H = 130;
+    public static final int CARD_W = 208;
+    public static final int CARD_H = 260;
     /** 顶部常驻 Tab 栏高度。 */
     public static final int BAR_H = 78;
 

@@ -21,8 +21,9 @@ public class DanmakuView extends View {
     public static final String[] SPEED_LABELS = {"慢", "标准", "快"};
     public static final int[] SIZES = {17, 21, 26};
     public static final String[] SIZE_LABELS = {"小", "中", "大"};
-    public static final int[] ALPHAS = {25, 50, 75, 100};
-    public static final String[] ALPHA_LABELS = {"25%", "50%", "75%", "100%"};
+    public static final int[] ALPHAS = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+    public static final String[] ALPHA_LABELS = {"10%", "20%", "30%", "40%", "50%",
+            "60%", "70%", "80%", "90%", "100%"};
 
     private static final class Item {
         String text;

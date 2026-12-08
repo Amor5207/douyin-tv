@@ -996,11 +996,13 @@ public class FeedView extends FrameLayout {
         final boolean dmOn = DanmakuView.enabled();
         final String[] dmAlphas = new String[DanmakuView.ALPHAS.length];
         for (int i = 0; i < DanmakuView.ALPHAS.length; i++) dmAlphas[i] = DanmakuView.ALPHAS[i] + "%";
+        final boolean seekPersist = App.get().store().seekPersistent();
         String[] rows = {
                 "自动连播\t" + (auto ? "开启" : "关闭"),
                 "播放倍速\t" + VideoPage.speedLabel(),
                 "清晰度\t" + qLabels[curQ],
                 "画面旋转\t" + VideoPage.rotationLabel(curRot),
+                "播放条常驻\t" + (seekPersist ? "常驻" : "跟随隐藏"),
                 "弹幕显示\t" + (dmOn ? "开启" : "关闭"),
                 "弹幕速度\t" + DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()],
                 "弹幕字号\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
@@ -1045,35 +1047,43 @@ public class FeedView extends FrameLayout {
                                     openPlaybackSettings(3);
                                 }, () -> openPlaybackSettings(3));
                     } else if (idx == 4) {
+                        int cur = seekPersist ? 0 : 1;
+                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放条常驻", null,
+                                new String[]{"常驻", "跟随隐藏"}, cur, cur, null, k -> {
+                                    App.get().store().setSeekPersistent(k == 0);
+                                    refreshPlaybackSettings();
+                                    openPlaybackSettings(4);
+                                }, () -> openPlaybackSettings(4));
+                    } else if (idx == 5) {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕开关", null,
                                 new String[]{"开启", "关闭"}, dmOn ? 0 : 1, dmOn ? 0 : 1, null, k -> {
                                     App.get().store().setDanmakuOn(k == 0);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(4);
-                                }, () -> openPlaybackSettings(4));
-                    } else if (idx == 5) {
+                                    openPlaybackSettings(5);
+                                }, () -> openPlaybackSettings(5));
+                    } else if (idx == 6) {
                         int cur = DanmakuView.speedIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕速度", null,
                                 DanmakuView.SPEED_LABELS, cur, cur, null, k -> {
                                     App.get().store().setDanmakuSpeed(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(5);
-                                }, () -> openPlaybackSettings(5));
-                    } else if (idx == 6) {
+                                    openPlaybackSettings(6);
+                                }, () -> openPlaybackSettings(6));
+                    } else if (idx == 7) {
                         int cur = DanmakuView.sizeIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕字号", null,
                                 DanmakuView.SIZE_LABELS, cur, cur, null, k -> {
                                     App.get().store().setDanmakuSize(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(6);
-                                }, () -> openPlaybackSettings(6));
+                                    openPlaybackSettings(7);
+                                }, () -> openPlaybackSettings(7));
                     } else {
                         int cur = DanmakuView.alphaIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕不透明度", null,
                                 dmAlphas, cur, cur, null, k -> {
                                     App.get().store().setDanmakuAlpha(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(7);
+                                    openPlaybackSettings(8);
                                 }, () -> openPlaybackSettings(7));
                     }
                 }, this::requestFocus);
@@ -1183,6 +1193,7 @@ public class FeedView extends FrameLayout {
         for (VideoPage p : pages) {
             p.applySpeedSetting();
             p.applyRepeatSetting();
+            p.applyChromeSettings();
         }
     }
 

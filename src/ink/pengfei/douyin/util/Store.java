@@ -278,6 +278,15 @@ public final class Store {
         return prefs.getBoolean("standby_preload", false);
     }
 
+    /** 播放条（进度条）是否常驻；默认跟随控制层一起隐藏。 */
+    public boolean seekPersistent() {
+        return prefs.getBoolean("seek_persistent", false);
+    }
+
+    public void setSeekPersistent(boolean value) {
+        prefs.edit().putBoolean("seek_persistent", value).apply();
+    }
+
     public void setStandbyPreload(boolean value) {
         prefs.edit().putBoolean("standby_preload", value).apply();
     }
@@ -305,7 +314,8 @@ public final class Store {
     }
 
     public int danmakuAlpha() {
-        return prefs.getInt("dm_alpha", 2);
+        // 10 档（10%~100%），默认 80% 与旧版 75% 观感接近
+        return prefs.getInt("dm_alpha", 7);
     }
 
     public void setDanmakuAlpha(int value) {
