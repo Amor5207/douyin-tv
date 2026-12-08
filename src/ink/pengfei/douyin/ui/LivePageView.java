@@ -19,7 +19,7 @@ import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.video.VideoSize;
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
+import com.google.android.exoplayer2.ext.okhttp.OkHttpDataSource;
 import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.ExoPlayer;
@@ -655,12 +655,9 @@ public class LivePageView extends FrameLayout {
             String cookies = App.get().api().cookies().header();
             if (!cookies.isEmpty()) headers.put("Cookie", cookies);
 
-            DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(ink.pengfei.douyin.net.Http.mediaClient())
                     .setUserAgent(ink.pengfei.douyin.net.Http.UA)
-                    .setDefaultRequestProperties(headers)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(6000)
-                    .setReadTimeoutMs(8000);
+                    .setDefaultRequestProperties(headers);
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)

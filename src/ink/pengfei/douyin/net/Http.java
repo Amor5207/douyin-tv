@@ -1,16 +1,29 @@
 package ink.pengfei.douyin.net;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.InetAddress;
+import java.net.Inet6Address;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
+import okhttp3.Dns;
+import okhttp3.Headers;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * 统一走 OkHttp：4.4 老设备上 HttpURLConnection 只会挑 IPv6 地址，
+ * 没有 v6 路由时直接 EHOSTUNREACH；这里用自带 Dns 强制只取 IPv4。
+ */
 public final class Http {
     public static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -31,7 +44,46 @@ public final class Http {
         }
     }
 
+    private static final MediaType FORM = MediaType.parse("application/x-www-form-urlencoded; charset=utf-8");
+
+    /** 只保留 IPv4 地址；没有 A 记录时退回原始列表。 */
+    private static final Dns IPV4_ONLY = new Dns() {
+        @Override public List<InetAddress> lookup(String hostname) throws UnknownHostException {
+            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
+            List<InetAddress> v4 = new ArrayList<>(all.size());
+            for (InetAddress a : all) {
+                if (!(a instanceof Inet6Address)) v4.add(a);
+            }
+            return v4.isEmpty() ? all : v4;
+        }
+    };
+
+    private static final OkHttpClient FOLLOW = new OkHttpClient.Builder()
+            .dns(IPV4_ONLY)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build();
+
+    private static final OkHttpClient NO_FOLLOW = FOLLOW.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
+
+    /** 播放/直播用：读超时放宽，弱网电视不至于中途断流。 */
+    private static final OkHttpClient MEDIA = FOLLOW.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build();
+
     private Http() {}
+
+    public static OkHttpClient client() { return FOLLOW; }
+
+    public static OkHttpClient mediaClient() { return MEDIA; }
 
     public static Resp request(String method, String url, Map<String, String> headers, String body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {
@@ -41,91 +93,43 @@ public final class Http {
 
     public static Resp request(String method, String url, Map<String, String> headers, byte[] body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {
-        try {
-            return doRequest(method, url, headers, body, cookies, follow, binary, null);
-        } catch (javax.net.ssl.SSLException e) {
-            // 老系统（4.4）证书链/系统时间异常时兜底重试一次：仍走 TLS 加密，只跳过证书校验。
-            return doRequest(method, url, headers, body, cookies, follow, binary, insecureFactory());
-        }
-    }
-
-    private static javax.net.ssl.SSLSocketFactory insecure;
-
-    private static synchronized javax.net.ssl.SSLSocketFactory insecureFactory() throws IOException {
-        if (insecure != null) return insecure;
-        try {
-            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
-            ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
-                @Override public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
-                @Override public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
-                @Override public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                    return new java.security.cert.X509Certificate[0];
-                }
-            }}, new java.security.SecureRandom());
-            insecure = ctx.getSocketFactory();
-        } catch (Exception e) {
-            throw new IOException("tls fallback failed: " + e);
-        }
-        return insecure;
-    }
-
-    private static Resp doRequest(String method, String url, Map<String, String> headers, byte[] body,
-                                  CookieStore cookies, boolean follow, boolean binary,
-                                  javax.net.ssl.SSLSocketFactory factory) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        if (factory != null && c instanceof javax.net.ssl.HttpsURLConnection) {
-            javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) c;
-            h.setSSLSocketFactory(factory);
-            h.setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
-                @Override public boolean verify(String hostname, javax.net.ssl.SSLSession session) {
-                    return true;
-                }
-            });
-        }
-        c.setRequestMethod(method);
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(20000);
-        c.setInstanceFollowRedirects(follow);
-        c.setRequestProperty("User-Agent", UA);
-        c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-        c.setRequestProperty("Accept-Encoding", "identity");
+        Headers.Builder hb = new Headers.Builder();
+        hb.set("User-Agent", UA);
+        hb.set("Accept-Language", "zh-CN,zh;q=0.9");
+        hb.set("Accept-Encoding", "identity");
         if (cookies != null) {
             String ck = cookies.headerFor(url);
-            if (!ck.isEmpty()) c.setRequestProperty("Cookie", ck);
+            if (!ck.isEmpty()) hb.set("Cookie", ck);
         }
         if (headers != null) {
             for (Map.Entry<String, String> e : headers.entrySet()) {
-                if (e.getKey() != null && e.getValue() != null) c.setRequestProperty(e.getKey(), e.getValue());
+                if (e.getKey() != null && e.getValue() != null) hb.set(e.getKey(), e.getValue());
             }
         }
-        if (body != null) {
-            c.setDoOutput(true);
-            c.setFixedLengthStreamingMode(body.length);
-            OutputStream os = c.getOutputStream();
-            os.write(body);
-            os.close();
-        }
-        Resp r = new Resp();
+        RequestBody reqBody = body == null ? null : RequestBody.create(FORM, body);
+        Request req = new Request.Builder()
+                .url(url)
+                .headers(hb.build())
+                .method(method, reqBody)
+                .build();
+
+        Response resp = (follow ? FOLLOW : NO_FOLLOW).newCall(req).execute();
         try {
-            r.status = c.getResponseCode();
-        } catch (IOException e) {
-            c.disconnect();
-            throw e;
+            Resp r = new Resp();
+            r.status = resp.code();
+            r.url = resp.request().url().toString();
+            Map<String, List<String>> hm = new LinkedHashMap<>();
+            for (String name : resp.headers().names()) hm.put(name, resp.headers().values(name));
+            r.headers = hm;
+            if (cookies != null) cookies.mergeResponseHeaders(r.url, hm);
+            ResponseBody rb = resp.body();
+            byte[] data = rb == null ? new byte[0] : rb.bytes();
+            r.bytes = data;
+            if (!binary) r.text = new String(data, StandardCharsets.UTF_8);
+            return r;
+        } finally {
+            resp.close();
         }
-        r.url = c.getURL().toString();
-        r.headers = c.getHeaderFields();
-        if (cookies != null) cookies.mergeResponseHeaders(r.url, r.headers);
-        InputStream is;
-        try {
-            is = r.status >= 400 ? c.getErrorStream() : c.getInputStream();
-        } catch (IOException e) {
-            is = c.getErrorStream();
-        }
-        byte[] data = readAll(is);
-        r.bytes = data;
-        if (!binary) r.text = new String(data, StandardCharsets.UTF_8);
-        c.disconnect();
-        return r;
     }
 
     public static Resp get(String url, Map<String, String> headers, CookieStore cookies) throws IOException {
@@ -153,18 +157,7 @@ public final class Http {
                                  CookieStore cookies) throws IOException {
         return request("POST", url, headers, body, cookies, true, true);
     }
-
-    private static byte[] readAll(InputStream is) throws IOException {
-        if (is == null) return new byte[0];
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return bos.toByteArray();
-    }
-
-    /** JS encodeURIComponent equivalent for ASCII/UTF-8. */
+/** JS encodeURIComponent equivalent for ASCII/UTF-8. */
     public static String enc(String s) {
         if (s == null) return "";
         try {

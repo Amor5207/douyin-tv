@@ -6,7 +6,7 @@ import android.net.Uri;
 import com.google.android.exoplayer2.database.StandaloneDatabaseProvider;
 import com.google.android.exoplayer2.upstream.DataSource;
 import com.google.android.exoplayer2.upstream.DataSpec;
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
+import com.google.android.exoplayer2.ext.okhttp.OkHttpDataSource;
 import com.google.android.exoplayer2.upstream.cache.CacheDataSource;
 import com.google.android.exoplayer2.upstream.cache.CacheWriter;
 import com.google.android.exoplayer2.upstream.cache.LeastRecentlyUsedCacheEvictor;
@@ -73,19 +73,16 @@ public final class VideoCache {
         return budget;
     }
 
-    public static DefaultHttpDataSource.Factory httpFactory() {
+    public static OkHttpDataSource.Factory httpFactory() {
         Map<String, String> headers = new HashMap<>();
         headers.put("Origin", "https://www.douyin.com");
         headers.put("Referer", "https://www.douyin.com/");
         headers.put("Accept", "*/*");
         String cookies = App.get().api().cookies().header();
         if (!cookies.isEmpty()) headers.put("Cookie", cookies);
-        return new DefaultHttpDataSource.Factory()
+        return new OkHttpDataSource.Factory(ink.pengfei.douyin.net.Http.mediaClient())
                 .setUserAgent(ink.pengfei.douyin.net.Http.UA)
-                .setDefaultRequestProperties(headers)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(10000)
-                .setReadTimeoutMs(15000);
+                .setDefaultRequestProperties(headers);
     }
 
     public static DataSource.Factory dataSourceFactory(Context c) {

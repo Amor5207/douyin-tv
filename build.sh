@@ -32,6 +32,11 @@ BT="$SDK/build-tools/35.0.0"
 PLATFORM="$SDK/platforms/android-35/android.jar"
 # javac/D8 用的平台 jar：老设备构建传 android-19，编译期就能挡住 4.4 不存在的 API
 JAVAC_PLATFORM="${JAVAC_PLATFORM:-$PLATFORM}"
+# 老设备构建：用 JDK8 的 javac + -bootclasspath，这样 java.* 也按 API19 校验
+# （JDK17 会把 java.util.concurrent 的协变返回类型编成设备上没有的签名，运行期 NoSuchMethodError）
+JAVAC_BIN="${JAVAC_BIN:-$JDK/javac$EXE}"
+BOOTARG=""
+if [ -n "${JAVAC_BOOT:-}" ]; then BOOTARG="-bootclasspath $(wpath "$JAVAC_BOOT")"; fi
 OUT="$ROOT/build"
 VERSION_CODE="${DOUYIN_VERSION_CODE:-1008}"
 VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.8}"
@@ -79,9 +84,9 @@ for jar in "$EXO_DIR/jars/"*.jar; do
 done
 
 find "$ROOT/src" "$OUT/gen" -name "*.java" | while read -r f; do wpath "$f"; done > "$OUT/sources.txt"
-"$JDK/javac$EXE" -J-Xmx384m -J-XX:MaxMetaspaceSize=192m -J-XX:CompressedClassSpaceSize=96m \
+"$JAVAC_BIN" -J-Xmx384m -J-XX:MaxMetaspaceSize=192m -J-XX:CompressedClassSpaceSize=96m \
     -encoding UTF-8 -source 8 -target 8 \
-    -cp "$CP" \
+    $BOOTARG -cp "$CP" \
     -d "$OUT/classes" @"$(wpath "$OUT/sources.txt")"
 
 find "$OUT/classes" -name "*.class" | while read -r f; do wpath "$f"; done > "$OUT/classes.txt"
