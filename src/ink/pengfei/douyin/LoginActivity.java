@@ -422,7 +422,7 @@ public class LoginActivity extends Activity {
         mfaResendBtn = Ui.text(this, "重新发送", 15, Ui.PRIMARY, true);
         mfaResendBtn.setGravity(Gravity.CENTER);
         mfaResendBtn.setFocusable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) mfaResendBtn.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(mfaResendBtn);
         mfaResendBtn.setOnFocusChangeListener((v, f) -> paintResend());
         mfaResendBtn.setOnClickListener(v -> {
             if (mfaCooldown > 0 || mfaSending) return;
@@ -439,7 +439,7 @@ public class LoginActivity extends Activity {
         mfaConfirmBtn = Ui.text(this, "确认验证", 18, Ui.PRIMARY, true);
         mfaConfirmBtn.setGravity(Gravity.CENTER);
         mfaConfirmBtn.setFocusable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) mfaConfirmBtn.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(mfaConfirmBtn);
         paintConfirm(false);
         mfaConfirmBtn.setOnFocusChangeListener((v, f) -> paintConfirm(f));
         mfaConfirmBtn.setOnClickListener(v -> {
@@ -453,7 +453,7 @@ public class LoginActivity extends Activity {
         TextView backQrBtn = Ui.text(this, "返回重新扫码", 14, Ui.TEXT_2, false);
         backQrBtn.setGravity(Gravity.CENTER);
         backQrBtn.setFocusable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) backQrBtn.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(backQrBtn);
         backQrBtn.setBackground(Ui.round(this, Ui.FILL, 14));
         backQrBtn.setOnFocusChangeListener((v, f) -> {
             v.setBackground(f ? Ui.roundStroke(this, Ui.SURFACE_2, 14, Ui.PRIMARY, 2)

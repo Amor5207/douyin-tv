@@ -172,7 +172,7 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(2.8f, 12); path.lineTo(5.6f, 12); path.moveTo(18.4f, 12); path.lineTo(21.2f, 12);
                 flush(canvas); fill(null); path.addCircle(12, 12, 1.9f, Path.Direction.CW); break;
             case IconView.WIFI_OFF: {
-                int layer = canvas.saveLayer(0, 0, 24, 24, null);
+                int layer = canvas.saveLayer(new RectF(0f, 0f, 24f, 24f), null, Canvas.ALL_SAVE_FLAG);
                 float cy = 18.2f;
                 for (float r : new float[]{4.2f, 8.3f, 12.4f})
                     path.addArc(new RectF(12 - r, cy - r, 12 + r, cy + r), 226, 88);

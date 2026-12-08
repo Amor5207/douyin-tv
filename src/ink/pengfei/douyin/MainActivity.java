@@ -170,7 +170,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             tab.setId(View.generateViewId());
             tab.setContentDescription(TAB_NAMES[i]);
             tab.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            if (android.os.Build.VERSION.SDK_INT >= 26) tab.setDefaultFocusHighlightEnabled(false);
+            ink.pengfei.douyin.compat.Compat.noFocusHighlight(tab);
             Ui.padding(tab, 18, 0, 18, 0);
 
             TextView label = Ui.text(this, TAB_NAMES[i], 15, Ui.TEXT_2, false);
@@ -348,7 +348,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         loadingSpinner = new ProgressBar(this);
         if (android.os.Build.VERSION.SDK_INT >= 21) {
-            loadingSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+            ink.pengfei.douyin.compat.Compat.tintProgress(loadingSpinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
         }
         center.addView(loadingSpinner, Ui.lp(Ui.dp(this, 32), Ui.dp(this, 32)));
         loadingText = Ui.text(this, "", 13, Ui.TEXT_3, false);

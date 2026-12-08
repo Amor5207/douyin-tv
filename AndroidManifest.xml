@@ -75,9 +75,7 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
-        <receiver
-            android:name=".update.UpdateInstallReceiver"
-            android:exported="false" />
+
         <receiver
             android:name=".update.UpdateRelaunchReceiver"
             android:exported="false">

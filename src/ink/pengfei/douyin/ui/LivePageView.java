@@ -221,7 +221,7 @@ public class LivePageView extends FrameLayout {
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(c);
-        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
+        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
         spinner.setVisibility(GONE);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 42), Ui.dp(c, 42));
         sp.gravity = Gravity.CENTER;
@@ -232,7 +232,7 @@ public class LivePageView extends FrameLayout {
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
         centerToggle.setClickable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) centerToggle.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
         centerToggleIcon = new IconView(c, IconView.PAUSE, 28);
         centerToggle.addView(centerToggleIcon, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER));
@@ -943,4 +943,3 @@ public class LivePageView extends FrameLayout {
         releasePlayer();
     }
 }
-

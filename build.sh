@@ -30,6 +30,8 @@ case "$OS" in
 esac
 BT="$SDK/build-tools/35.0.0"
 PLATFORM="$SDK/platforms/android-35/android.jar"
+# javac/D8 用的平台 jar：老设备构建传 android-19，编译期就能挡住 4.4 不存在的 API
+JAVAC_PLATFORM="${JAVAC_PLATFORM:-$PLATFORM}"
 OUT="$ROOT/build"
 VERSION_CODE="${DOUYIN_VERSION_CODE:-1008}"
 VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.8}"
@@ -71,7 +73,7 @@ fi
     --java "$OUT/gen" \
     --auto-add-overlay
 
-CP="$(wpath "$PLATFORM")$SEP$(wpath "$ROOT/libs/zxing-core-3.5.3.jar")"
+CP="$(wpath "$JAVAC_PLATFORM")$SEP$(wpath "$ROOT/libs/zxing-core-3.5.3.jar")"
 for jar in "$EXO_DIR/jars/"*.jar; do
     CP="$CP$SEP$(wpath "$jar")"
 done
@@ -88,7 +90,7 @@ for jar in "$EXO_DIR/jars/"*.jar; do
     D8_CP="$D8_CP --classpath $(wpath "$jar")"
 done
 "$JDK/java$EXE" $D8OPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-    --lib "$PLATFORM" $D8_CP --min-api "$MIN_API" --output "$(wpath "$OUT/app_dex.jar")" @"$(wpath "$OUT/classes.txt")"
+    --lib "$JAVAC_PLATFORM" $D8_CP --min-api "$MIN_API" --output "$(wpath "$OUT/app_dex.jar")" @"$(wpath "$OUT/classes.txt")"
 "$JDK/java$EXE" $D8OPTS -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
     --min-api "$MIN_API" --output "$(wpath "$OUT/dex")" \
     "$(wpath "$OUT/app_dex.jar")" "$(wpath "$EXO_DIR/deps_dex.jar")"

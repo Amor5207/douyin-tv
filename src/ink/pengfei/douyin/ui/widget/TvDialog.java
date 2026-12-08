@@ -105,7 +105,7 @@ public final class TvDialog {
             LinearLayout row = Ui.row(host);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setFocusable(true);
-            if (android.os.Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+            ink.pengfei.douyin.compat.Compat.noFocusHighlight(row);
             Ui.padding(row, 18, 0, 14, 0);
             String[] parts = options[n].split("\t", 2);
             TextView label = Ui.text(host, parts[0], 17, Ui.TEXT, on);

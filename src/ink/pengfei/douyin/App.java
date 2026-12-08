@@ -50,7 +50,7 @@ public class App extends Application {
         try {
             android.content.SharedPreferences up = getSharedPreferences("update_prefs", MODE_PRIVATE);
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            int ver = android.os.Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            int ver = pi.versionCode;
             if (up.getInt("last_seen_app_version", 0) != ver) {
                 up.edit().putInt("last_seen_app_version", ver).remove("update_last_check").commit();
             }

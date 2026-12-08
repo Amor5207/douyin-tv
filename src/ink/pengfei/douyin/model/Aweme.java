@@ -1,7 +1,7 @@
 package ink.pengfei.douyin.model;
 
 import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
+
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -22,7 +22,10 @@ public class Aweme {
         if (cached != null) return cached;
         boolean supported = false;
         try {
-            MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
+            Class<?> cl = Class.forName("android.media.MediaCodecList");
+            int regular = cl.getField("REGULAR_CODECS").getInt(null);
+            Object list = cl.getConstructor(int.class).newInstance(regular);
+            MediaCodecInfo[] infos = (MediaCodecInfo[]) cl.getMethod("getCodecInfos").invoke(list);
             for (MediaCodecInfo info : infos) {
                 if (info == null || info.isEncoder()) continue;
                 String name = info.getName();

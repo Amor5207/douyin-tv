@@ -381,7 +381,7 @@ public final class Ui {
         v.animate().cancel();
         v.setScaleX(1f);
         v.setScaleY(1f);
-        if (android.os.Build.VERSION.SDK_INT >= 21) v.setTranslationZ(0f);
+        ink.pengfei.douyin.compat.Compat.translationZ(v, 0f);
     }
 
     public static void enter(View v, float dxDp, float dyDp, long ms) {
@@ -395,7 +395,7 @@ public final class Ui {
 
     /** 标准缓出曲线（Material emphasized decelerate），所有位移/淡入动画共用。 */
     public static android.animation.TimeInterpolator ease() {
-        return new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+        return new android.view.animation.DecelerateInterpolator();
     }
 
     /** 平滑淡出后隐藏，结束时恢复不透明度，方便下次直接显示。 */
@@ -630,7 +630,7 @@ public final class Ui {
             setClickable(true);
             setClipChildren(false);
             setClipToPadding(false);
-            if (android.os.Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
+            ink.pengfei.douyin.compat.Compat.noFocusHighlight(this);
             setContentDescription(description);
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
@@ -688,7 +688,7 @@ public final class Ui {
             Context c = getContext();
             boolean focused = hasFocus();
             setBackground(null);
-            if (android.os.Build.VERSION.SDK_INT >= 21) setTranslationZ(0f);
+            ink.pengfei.douyin.compat.Compat.translationZ(this, 0f);
 
             boolean hasText = label.getText() != null && label.getText().length() > 0;
             label.setVisibility(hasText ? VISIBLE : GONE);
@@ -806,7 +806,7 @@ public final class Ui {
         android.widget.FrameLayout box = new android.widget.FrameLayout(c);
         box.setClickable(true);
         box.setFocusable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) box.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(box);
         box.setContentDescription(description);
         IconView iv = new IconView(c, iconType, 20);
         box.addView(iv, new android.widget.FrameLayout.LayoutParams(

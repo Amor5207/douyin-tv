@@ -391,14 +391,14 @@ public final class UpdateManager {
     private static void resumePendingInstall(Activity host) {
         File f = UpdateInstaller.pending;
         if (f == null) return;
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !host.getPackageManager().canRequestPackageInstalls()) return;
+
         UpdateInstaller.pending = null;
         if (f.isFile()) UpdateInstaller.install(host, f);
     }
 
     private static void toast(Activity host, String s) {
         try {
-            FrameLayout content = host.findViewById(android.R.id.content);
+            FrameLayout content = (FrameLayout) host.findViewById(android.R.id.content);
             if (content != null) Ui.notice(content, s);
             else Toast.makeText(host, s, Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {}

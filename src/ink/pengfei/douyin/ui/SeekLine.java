@@ -59,8 +59,10 @@ public class SeekLine extends View {
         if (right <= left) return;
         float x = left + (right - left) * (progress / (float) max);
         float half = trackH / 2f;
-        canvas.drawRoundRect(left, cy - half, right, cy + half, half, half, track);
-        canvas.drawRoundRect(left, cy - half, x, cy + half, half, half, fill);
+        android.graphics.RectF rr = new android.graphics.RectF(left, cy - half, right, cy + half);
+        canvas.drawRoundRect(rr, half, half, track);
+        rr.right = x;
+        canvas.drawRoundRect(rr, half, half, fill);
         if (!edgeToEdge && x > left) canvas.drawCircle(x, cy, dotR, dot);
     }
 }

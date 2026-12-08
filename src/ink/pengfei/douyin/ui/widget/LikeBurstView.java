@@ -11,14 +11,16 @@ import android.graphics.Path;
 import android.graphics.Shader;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 
 import ink.pengfei.douyin.ui.Ui;
 
 /** LottieFiles 风格点赞心形爆裂动效（弹性贝塞尔心形 + 扩散光环 + 放射粒子，纯 Java 无第三方依赖）。 */
 public final class LikeBurstView extends View {
-    private static final PathInterpolator SPRING = new PathInterpolator(0.34f, 1.56f, 0.64f, 1f);
-    private static final PathInterpolator EASE_OUT = new PathInterpolator(0.16f, 1f, 0.3f, 1f);
+    private static final Interpolator SPRING = new OvershootInterpolator(1.4f);
+    private static final Interpolator EASE_OUT = new DecelerateInterpolator(1.8f);
     private static final int[] SPARK_COLORS = {0xFFFF2D55, 0xFFFF85A1, 0xFFFFD166, 0xFF25F4EE};
 
     private final Paint heartPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

@@ -157,7 +157,7 @@ public class SearchPage extends ShellPage {
         LinearLayout statusRow = Ui.row(c);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         spinner = new ProgressBar(c);
-        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
+        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
         spinner.setVisibility(GONE);
         statusRow.addView(spinner, Ui.margin(Ui.dp(c, 22), Ui.dp(c, 22), 0, 0, Ui.dp(c, 10), 0));
         statusText = Ui.text(c, "", 14, Ui.TEXT_2, false);
@@ -248,7 +248,7 @@ public class SearchPage extends ShellPage {
         tv.setSingleLine(true);
         tv.setFocusable(true);
         tv.setClickable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) tv.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(tv);
         Ui.padding(tv, 14, 0, 14, 0);
         tv.setBackground(Ui.pill(c, Ui.SURFACE));
         tv.setOnFocusChangeListener((v, has) -> {

@@ -61,7 +61,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         LinearLayoutBox box = new LinearLayoutBox(c);
         ProgressBar bar = new ProgressBar(c);
         loadingBar = bar;
-        if (android.os.Build.VERSION.SDK_INT >= 21) { bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
+        ink.pengfei.douyin.compat.Compat.tintProgress(bar, ink.pengfei.douyin.ui.Ui.PRIMARY);
         box.addView(bar, Ui.lp(Ui.dp(c, 34), Ui.dp(c, 34)));
         loadingText = Ui.text(c, "", 13, Ui.TEXT_3, false);
         loadingText.setGravity(Gravity.CENTER);

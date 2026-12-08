@@ -43,8 +43,7 @@ public final class Diag {
         }
         i("app", "start version=" + version + " sdk=" + Build.VERSION.SDK_INT
                 + " brand=" + Build.BRAND + " model=" + Build.MODEL);
-        String abi = Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0
-                ? Build.SUPPORTED_ABIS[0] : "?";
+        String abi = Build.CPU_ABI == null ? "?" : Build.CPU_ABI;
         i("app", "abi=" + abi + " heap=" + (Runtime.getRuntime().maxMemory() / 1024L / 1024L) + "MB"
                 + " preload=" + safePreload(c));
     }

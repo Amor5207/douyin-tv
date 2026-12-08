@@ -19,7 +19,7 @@ final class UpdateChecker {
     static int versionCode(Context c) {
         try {
             PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            return pi.versionCode;
         } catch (Throwable e) {
             return 0;
         }

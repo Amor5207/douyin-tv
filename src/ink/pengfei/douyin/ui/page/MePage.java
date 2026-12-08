@@ -276,7 +276,7 @@ public class MePage extends ShellPage {
         tab.setClickable(true);
         tab.setContentDescription(TAB_NAMES[index]);
         tab.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        if (android.os.Build.VERSION.SDK_INT >= 26) tab.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(tab);
         Ui.padding(tab, 18, 0, 18, 0);
 
         TextView label = Ui.text(c, TAB_NAMES[index], 15, Ui.TEXT_2, false);
@@ -762,7 +762,7 @@ public class MePage extends ShellPage {
         if (click != null) {
             row.setFocusable(true);
             row.setClickable(true);
-            if (android.os.Build.VERSION.SDK_INT >= 26) row.setDefaultFocusHighlightEnabled(false);
+            ink.pengfei.douyin.compat.Compat.noFocusHighlight(row);
             row.setOnFocusChangeListener((v, has) -> {
                 row.setBackground(has
                         ? Ui.roundStroke(c, Ui.TINT_PRIMARY, 10, Ui.ACCENT_TEXT, 1)
@@ -981,7 +981,7 @@ public class MePage extends ShellPage {
         tile.setGravity(Gravity.CENTER);
         tile.setFocusable(true);
         tile.setContentDescription(label);
-        if (android.os.Build.VERSION.SDK_INT >= 26) tile.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(tile);
         Ui.padding(tile, 14, 5, 14, 5);
 
         FrameLayout iconBox = new FrameLayout(c);

@@ -3,7 +3,7 @@ package ink.pengfei.douyin.ui;
 import android.content.Context;
 import android.graphics.Color;
 import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
+
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -262,15 +262,7 @@ public class VideoPage extends FrameLayout {
 
     private static boolean isSoftwareDecoder(String decoderName) {
         if (decoderName == null) return false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
-                for (MediaCodecInfo info : list.getCodecInfos()) {
-                    if (decoderName.equals(info.getName())) return !info.isHardwareAccelerated();
-                }
-            } catch (Throwable ignored) {
-            }
-        }
+
         String n = decoderName.toLowerCase(Locale.US);
         return n.startsWith("c2.android.") || n.contains(".sw.") || n.contains("software");
     }
@@ -341,7 +333,7 @@ public class VideoPage extends FrameLayout {
         spinner = new ProgressBar(c);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36));
         sp.gravity = Gravity.CENTER;
-        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
+        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 
@@ -350,7 +342,7 @@ public class VideoPage extends FrameLayout {
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
         centerToggle.setClickable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) centerToggle.setDefaultFocusHighlightEnabled(false);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
         centerToggleIcon = new IconView(c, IconView.PAUSE, 28);
         centerToggle.addView(centerToggleIcon, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER));
@@ -391,7 +383,7 @@ public class VideoPage extends FrameLayout {
         meta.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
         details.addView(meta, Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
-        time.setFontFeatureSettings("tnum");
+        ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
         time.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
         details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
         bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
@@ -1549,5 +1541,4 @@ public class VideoPage extends FrameLayout {
         return String.format(Locale.US, "%02d:%02d", s / 60, s % 60);
     }
 }
-
 
