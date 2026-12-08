@@ -71,6 +71,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private int feedAccountSession;
     private int feedRequestVersion;
     private int feedNoGrowthRetries;
+    private String lastFeedError = "";
     private static int feedHistorySyncedSession;
     private ProgressBar loadingSpinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -119,6 +120,18 @@ public class MainActivity extends Activity implements FeedView.Host {
         ink.pengfei.douyin.update.UpdateManager.cleanup(this);
         preloadOtherTabs();
         loadFeed();
+        showPendingCrash();
+    }
+
+    /** 上次闪退的堆栈：存到 cache 里，下次启动用 toast 抖出来一行，方便拍照上报。 */
+    private void showPendingCrash() {
+        final String pending = App.takePendingCrash();
+        if (pending == null || pending.trim().length() == 0) return;
+        handler.postDelayed(() -> {
+            String text = pending.trim().replace('\n', ' ');
+            if (text.length() > 220) text = text.substring(0, 220) + "…";
+            toast("上次崩溃：" + text);
+        }, 1200L);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -419,6 +432,10 @@ public class MainActivity extends Activity implements FeedView.Host {
                     });
                 }
             }
+        } catch (Throwable t) {
+            Diag.i("tab", "switch failed: " + t);
+            toast("切换失败：" + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ("(" + t.getMessage() + ")")));
         } finally {
             switchingTab = false;
         }
@@ -514,8 +531,12 @@ public class MainActivity extends Activity implements FeedView.Host {
             final int tab = targets[i];
             handler.postDelayed(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                ShellPage p = pageFor(tab);
-                if (p != null) p.preload();
+                try {
+                    ShellPage p = pageFor(tab);
+                    if (p != null) p.preload();
+                } catch (Throwable t) {
+                    toast("预加载失败：" + t);
+                }
             }, delays[i]);
         }
     }
@@ -589,6 +610,10 @@ public class MainActivity extends Activity implements FeedView.Host {
         Async.run(() -> api.feed(10, excludeIds, firstPage, store::nextFeedRefreshIndex), (list, error) -> {
             if (request != feedRequestVersion) return;
             handler.removeCallbacks(feedWatchdog);
+            lastFeedError = error == null
+                    ? ((list == null || list.isEmpty()) ? "接口返回空数据（未报错，可能被风控）" : "")
+                    : error.getClass().getSimpleName()
+                    + (error.getMessage() == null ? "" : (": " + error.getMessage()));
             Diag.i("feed", "load done count=" + (list == null ? -1 : list.size())
                     + " error=" + (error == null ? "none" : error.getClass().getSimpleName()));
             if (isFinishing() || isDestroyed()) return;
@@ -636,7 +661,9 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private void showFeedLoadError() {
-        loadingText.setText("推荐暂时无法加载");
+        String msg = "推荐暂时无法加载";
+        if (lastFeedError != null && lastFeedError.length() > 0) msg = msg + "\n" + lastFeedError;
+        loadingText.setText(msg);
         loadingText.setVisibility(View.VISIBLE);
         retryBtn.setVisibility(View.VISIBLE);
         loadingSpinner.setVisibility(View.GONE);

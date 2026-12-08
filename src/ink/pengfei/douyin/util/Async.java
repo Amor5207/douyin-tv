@@ -46,7 +46,16 @@ public final class Async {
                 final Exception e = err;
                 MAIN.post(new Runnable() {
                     @Override public void run() {
-                        if (cb != null) cb.done(v, e);
+                        if (cb == null) return;
+                        try {
+                            cb.done(v, e);
+                        } catch (Throwable t) {
+                            try {
+                                Diag.i("async", "callback threw: " + t);
+                                android.widget.Toast.makeText(ink.pengfei.douyin.App.get(),
+                                        "回调异常：" + t, android.widget.Toast.LENGTH_LONG).show();
+                            } catch (Throwable ignored) { }
+                        }
                     }
                 });
             }

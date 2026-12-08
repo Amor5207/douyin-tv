@@ -31,6 +31,16 @@ public class App extends Application {
                     pw.println("Thread: " + t.getName());
                     e.printStackTrace(pw);
                 }
+                // 再往外部存储写一份，电视上用文件管理器能直接看到
+                try {
+                    java.io.File pub = new java.io.File(
+                            android.os.Environment.getExternalStorageDirectory(), "DouyinTV-crash.txt");
+                    try (java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(pub, false))) {
+                        pw.println("SDK=" + android.os.Build.VERSION.SDK_INT + " time=" + new java.util.Date());
+                        pw.println("Thread: " + t.getName());
+                        e.printStackTrace(pw);
+                    }
+                } catch (Throwable ignored2) { }
             } catch (Throwable ignored) {}
             if (prevHandler != null) prevHandler.uncaughtException(t, e);
         });
@@ -100,6 +110,27 @@ public class App extends Application {
 
     public static Activity currentActivity() {
         return currentActivity;
+    }
+
+    /** 取走上一次崩溃记录（读一次即删），用于启动时提示用户。 */
+    public static String takePendingCrash() {
+        if (instance == null) return null;
+        try {
+            java.io.File f = new java.io.File(instance.getCacheDir(), "last_crash.txt");
+            if (!f.isFile()) return null;
+            StringBuilder sb = new StringBuilder();
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+            try {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            } finally {
+                r.close();
+            }
+            f.delete();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public DouyinApi api() {

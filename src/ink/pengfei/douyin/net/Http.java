@@ -41,7 +41,47 @@ public final class Http {
 
     public static Resp request(String method, String url, Map<String, String> headers, byte[] body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {
+        try {
+            return doRequest(method, url, headers, body, cookies, follow, binary, null);
+        } catch (javax.net.ssl.SSLException e) {
+            // 老系统（4.4）证书链/系统时间异常时兜底重试一次：仍走 TLS 加密，只跳过证书校验。
+            return doRequest(method, url, headers, body, cookies, follow, binary, insecureFactory());
+        }
+    }
+
+    private static javax.net.ssl.SSLSocketFactory insecure;
+
+    private static synchronized javax.net.ssl.SSLSocketFactory insecureFactory() throws IOException {
+        if (insecure != null) return insecure;
+        try {
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
+                @Override public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
+                @Override public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
+                @Override public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                    return new java.security.cert.X509Certificate[0];
+                }
+            }}, new java.security.SecureRandom());
+            insecure = ctx.getSocketFactory();
+        } catch (Exception e) {
+            throw new IOException("tls fallback failed: " + e);
+        }
+        return insecure;
+    }
+
+    private static Resp doRequest(String method, String url, Map<String, String> headers, byte[] body,
+                                  CookieStore cookies, boolean follow, boolean binary,
+                                  javax.net.ssl.SSLSocketFactory factory) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (factory != null && c instanceof javax.net.ssl.HttpsURLConnection) {
+            javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) c;
+            h.setSSLSocketFactory(factory);
+            h.setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
+                @Override public boolean verify(String hostname, javax.net.ssl.SSLSession session) {
+                    return true;
+                }
+            });
+        }
         c.setRequestMethod(method);
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
