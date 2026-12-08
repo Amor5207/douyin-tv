@@ -2,6 +2,7 @@ package ink.pengfei.douyin.net;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.Socket;
 import java.net.Inet6Address;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.ConnectionSpec;
 import okhttp3.Dns;
 import okhttp3.Headers;
 import okhttp3.MediaType;
@@ -19,6 +21,19 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
+import java.util.Arrays;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * 统一走 OkHttp：4.4 老设备上 HttpURLConnection 只会挑 IPv6 地址，
@@ -58,32 +73,105 @@ public final class Http {
         }
     };
 
-    private static final OkHttpClient FOLLOW = new OkHttpClient.Builder()
-            .dns(IPV4_ONLY)
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build();
+    /** 4.4 的默认 SSL 只启用 TLS1.0；这里给每个 socket 强制只开 TLS1.2（抖音侧只接受 1.2）。 */
+    private static void forceTls12(SSLSocket s) {
+        try { s.setEnabledProtocols(new String[]{"TLSv1.2"}); } catch (Throwable ignored) { }
+    }
 
-    private static final OkHttpClient NO_FOLLOW = FOLLOW.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build();
+    private static final class Tls12SocketFactory extends SSLSocketFactory {
+        private final SSLSocketFactory base;
+        Tls12SocketFactory(SSLSocketFactory base) { this.base = base; }
 
-    /** 播放/直播用：读超时放宽，弱网电视不至于中途断流。 */
-    private static final OkHttpClient MEDIA = FOLLOW.newBuilder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build();
+        @Override public String[] getDefaultCipherSuites() { return base.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return base.getSupportedCipherSuites(); }
+
+        @Override public Socket createSocket() throws IOException {
+            SSLSocket s = (SSLSocket) base.createSocket();
+            forceTls12(s);
+            return s;
+        }
+        @Override public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            SSLSocket ss = (SSLSocket) base.createSocket(s, host, port, autoClose);
+            forceTls12(ss);
+            return ss;
+        }
+        @Override public Socket createSocket(String host, int port) throws IOException {
+            SSLSocket ss = (SSLSocket) base.createSocket(host, port);
+            forceTls12(ss);
+            return ss;
+        }
+        @Override public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            SSLSocket ss = (SSLSocket) base.createSocket(host, port, localHost, localPort);
+            forceTls12(ss);
+            return ss;
+        }
+        @Override public Socket createSocket(InetAddress host, int port) throws IOException {
+            SSLSocket ss = (SSLSocket) base.createSocket(host, port);
+            forceTls12(ss);
+            return ss;
+        }
+        @Override public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
+                throws IOException {
+            SSLSocket ss = (SSLSocket) base.createSocket(address, port, localAddress, localPort);
+            forceTls12(ss);
+            return ss;
+        }
+    }
+
+    private static X509TrustManager trustManager(boolean lenient) throws Exception {
+        if (lenient) {
+            return new X509TrustManager() {
+                @Override public void checkClientTrusted(X509Certificate[] chain, String authType) { }
+                @Override public void checkServerTrusted(X509Certificate[] chain, String authType) { }
+                @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            };
+        }
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init((KeyStore) null);
+        for (TrustManager tm : tmf.getTrustManagers()) {
+            if (tm instanceof X509TrustManager) return (X509TrustManager) tm;
+        }
+        throw new IllegalStateException("no X509TrustManager");
+    }
+
+    private static OkHttpClient build(boolean follow, boolean lenient, int connectSec, int readSec) {
+        OkHttpClient.Builder b = new OkHttpClient.Builder()
+                .dns(IPV4_ONLY)
+                .connectTimeout(connectSec, TimeUnit.SECONDS)
+                .readTimeout(readSec, TimeUnit.SECONDS)
+                .writeTimeout(readSec, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(follow)
+                .followSslRedirects(follow);
+        try {
+            X509TrustManager tm = trustManager(lenient);
+            SSLContext ctx = SSLContext.getInstance("TLSv1.2");
+            ctx.init(null, new TrustManager[]{tm}, new SecureRandom());
+            b.sslSocketFactory(new Tls12SocketFactory(ctx.getSocketFactory()), tm)
+                    .connectionSpecs(Arrays.asList(
+                            new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).tlsVersions("TLSv1.2").build(),
+                            ConnectionSpec.CLEARTEXT));
+        } catch (Throwable t) {
+            // 极端情况下构造失败就退回默认配置，别让整个网络层不可用
+        }
+        return b.build();
+    }
+
+    private static final OkHttpClient FOLLOW = build(true, false, 12, 20);
+    private static final OkHttpClient NO_FOLLOW = build(false, false, 12, 20);
+    private static final OkHttpClient RELAXED = build(true, true, 12, 20);
+    /** 播放/直播用：读超时放宽，证书校验放宽（老电视根证书库太旧） */
+    private static final OkHttpClient MEDIA = build(true, true, 10, 30);
+    /** 探测视频地址是否可达：短超时，避免拖慢信息流。 */
+    private static final OkHttpClient PROBE = build(true, true, 3, 3);
 
     private Http() {}
 
     public static OkHttpClient client() { return FOLLOW; }
 
     public static OkHttpClient mediaClient() { return MEDIA; }
+
+    public static OkHttpClient probeClient() { return PROBE; }
 
     public static Resp request(String method, String url, Map<String, String> headers, String body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {
@@ -113,7 +201,13 @@ public final class Http {
                 .method(method, reqBody)
                 .build();
 
-        Response resp = (follow ? FOLLOW : NO_FOLLOW).newCall(req).execute();
+        Response resp;
+        try {
+            resp = (follow ? FOLLOW : NO_FOLLOW).newCall(req).execute();
+        } catch (SSLException e) {
+            // 证书链（老电视根证书过期/不全）校验失败时，用宽松校验再走一次；协议仍是 TLS1.2
+            resp = RELAXED.newCall(req).execute();
+        }
         try {
             Resp r = new Resp();
             r.status = resp.code();

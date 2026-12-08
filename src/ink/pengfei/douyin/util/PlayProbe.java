@@ -89,32 +89,29 @@ public final class PlayProbe {
     }
 
     private static boolean reachable(String url, String cookie) {
-        HttpURLConnection c = null;
-        InputStream in = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(1600);
-            c.setReadTimeout(1600);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestMethod("GET");
-            c.setRequestProperty("User-Agent", ink.pengfei.douyin.net.Http.UA);
-            c.setRequestProperty("Referer", "https://www.douyin.com/");
-            c.setRequestProperty("Origin", "https://www.douyin.com");
-            c.setRequestProperty("Accept", "*/*");
-            c.setRequestProperty("Range", "bytes=0-1");
-            if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
-            int code = c.getResponseCode();
-            if (code == 200 || code == 206) {
-                in = c.getInputStream();
-                byte[] buf = new byte[2];
-                return in.read(buf) >= 0;
+            okhttp3.Request req = new okhttp3.Request.Builder()
+                    .url(url)
+                    .header("User-Agent", ink.pengfei.douyin.net.Http.UA)
+                    .header("Referer", "https://www.douyin.com/")
+                    .header("Origin", "https://www.douyin.com")
+                    .header("Accept", "*/*")
+                    .header("Range", "bytes=0-1")
+                    .header("Cookie", cookie == null ? "" : cookie)
+                    .build();
+            okhttp3.Response resp = ink.pengfei.douyin.net.Http.probeClient().newCall(req).execute();
+            try {
+                int code = resp.code();
+                if (code == 200 || code == 206) {
+                    okhttp3.ResponseBody body = resp.body();
+                    return body != null && body.bytes().length > 0;
+                }
+                return false;
+            } finally {
+                resp.close();
             }
-            return false;
         } catch (Throwable ignored) {
             return false;
-        } finally {
-            if (in != null) { try { in.close(); } catch (Throwable ignored) {} }
-            if (c != null) c.disconnect();
         }
     }
 }

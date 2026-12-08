@@ -86,18 +86,12 @@ public final class Images {
     private static Bitmap fetchAndDecode(String url, String key, int widthPx, int radiusPx) {
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) return cached;
-        HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(12000);
-            c.setRequestProperty("User-Agent", ink.pengfei.douyin.net.Http.UA);
-            c.setRequestProperty("Referer", "https://www.douyin.com/");
-            if (c.getResponseCode() >= 400) {
-                return null;
-            }
-            byte[] data = read(c);
-            if (data == null || data.length == 0) return null;
+            ink.pengfei.douyin.net.Http.Resp resp = ink.pengfei.douyin.net.Http.request(
+                    "GET", url, ink.pengfei.douyin.net.Http.map("Referer", "https://www.douyin.com/"),
+                    (byte[]) null, null, true, true);
+            if (resp.status >= 400 || resp.bytes == null || resp.bytes.length == 0) return null;
+            byte[] data = resp.bytes;
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
@@ -127,10 +121,6 @@ public final class Images {
         } catch (OutOfMemoryError oom) {
             CACHE.trimToSize(CACHE.size() / 2);
         } catch (Throwable ignored) {
-        } finally {
-            if (c != null) {
-                try { c.disconnect(); } catch (Throwable ignored) {}
-            }
         }
         return null;
     }
