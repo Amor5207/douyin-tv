@@ -287,6 +287,15 @@ public final class Store {
     }
 
     /** 视频卡片尺寸档位：0 最小 / 1 小 / 2 中 / 3 大 / 4 最大。 */
+    /** 界面字号档位：0 小 / 1 标准 / 2 大 / 3 特大 / 4 超大；默认 2（比旧默认大一档）。 */
+    public int textScaleIndex() {
+        int v = prefs.getInt("text_scale", 2);
+        return Math.max(0, Math.min(4, v));
+    }
+
+    public void setTextScaleIndex(int value) {
+        prefs.edit().putInt("text_scale", Math.max(0, Math.min(4, value))).apply();
+    }
     public int cardSize() {
         return prefs.getInt("card_size", 2);
     }

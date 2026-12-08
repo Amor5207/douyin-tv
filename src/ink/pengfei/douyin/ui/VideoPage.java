@@ -97,6 +97,13 @@ public class VideoPage extends FrameLayout {
     public Aweme item;
     private final android.widget.ImageView coverView;
     private final TextureView textureView;
+    /** 短按确认暂停时中间的"已暂停"提示，避免为了显示暂停态去弹整套控制层。 */
+    private View pauseBadge;
+    private final Runnable hidePauseBadge = () -> {
+        if (pauseBadge == null) return;
+        pauseBadge.animate().alpha(0f).setDuration(160)
+                .withEndAction(() -> pauseBadge.setVisibility(GONE)).start();
+    };
     private final ProgressBar spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -359,6 +366,10 @@ public class VideoPage extends FrameLayout {
         ep.gravity = Gravity.CENTER;
         errorBox.setVisibility(GONE);
         addView(errorBox, ep);
+
+        pauseBadge = Ui.pauseIndicator(c);
+        LayoutParams pb = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        addView(pauseBadge, pb);
 
         bottomText = Ui.column(c);
         bottomText.setClipChildren(false);
@@ -1014,6 +1025,7 @@ public class VideoPage extends FrameLayout {
     public void play() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
+        dismissPauseBadge();
         rebufferPaused = false;
         wantPlay = true;
         userPaused = false;
@@ -1198,6 +1210,7 @@ public class VideoPage extends FrameLayout {
 
     public void showChrome(boolean autoHide) {
         boolean opening = !chromeVisible;
+        dismissPauseBadge();
         handler.removeCallbacks(hideChromeTask);
         chromeVisible = true;
         setControlsFocusable(true);
@@ -1252,6 +1265,31 @@ public class VideoPage extends FrameLayout {
     public void revealRightRail() {
         showChrome();
         focusRightRail();
+    }
+
+    /** 短按确认键：直接暂停/继续，不弹控制层；暂停时中间闪一下"已暂停"。 */
+    public void togglePlayPauseQuiet() {
+        if (wantsPlayback() && !standbyMode) {
+            pauseSilently();
+            showPauseBadge();
+        } else {
+            play();
+        }
+    }
+
+    private void showPauseBadge() {
+        if (pauseBadge == null) return;
+        handler.removeCallbacks(hidePauseBadge);
+        pauseBadge.animate().cancel();
+        pauseBadge.setVisibility(VISIBLE);
+        pauseBadge.setAlpha(1f);
+        handler.postDelayed(hidePauseBadge, 1400);
+    }
+
+    private void dismissPauseBadge() {
+        if (pauseBadge == null || pauseBadge.getVisibility() != VISIBLE) return;
+        handler.removeCallbacks(hidePauseBadge);
+        pauseBadge.setVisibility(GONE);
     }
 
     public void focusCenterToggle() {

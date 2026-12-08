@@ -80,6 +80,23 @@ public final class Ui {
     public static final int[] CARD_SIZE_W = {104, 156, 208, 260, 312};
     public static final String[] CARD_SIZE_LABELS = {"最小", "小", "中", "大", "最大"};
 
+    /** 界面字号档位：小 / 标准 / 大 / 特大 / 超大；默认 2（大），比改动前默认大一档。 */
+    public static final String[] TEXT_SCALE_LABELS = {"小", "标准", "大", "特大", "超大"};
+    private static final float[] TEXT_SCALE_FACTORS = {0.90f, 1.00f, 1.12f, 1.24f, 1.36f};
+
+    public static int textScaleIndex() {
+        int i = 2;
+        try {
+            i = ink.pengfei.douyin.App.get().store().textScaleIndex();
+        } catch (Throwable ignored) {
+        }
+        return i < 0 || i >= TEXT_SCALE_FACTORS.length ? 2 : i;
+    }
+
+    public static float textScaleFactor() {
+        return TEXT_SCALE_FACTORS[textScaleIndex()];
+    }
+
     public static int cardSizeIndex() {
         int i = 2;
         try {
@@ -136,6 +153,7 @@ public final class Ui {
         int longSide = Math.max(dm.widthPixels, dm.heightPixels);
         int shortSide = Math.min(dm.widthPixels, dm.heightPixels);
         float target = Math.min(longSide / 960f, shortSide / 540f);
+        float textScale = textScaleFactor();
         float useDensity;
         float useScaled;
         int useDpi;
@@ -143,11 +161,12 @@ public final class Ui {
             float fontScale = sSysDensity > 0f ? (sSysScaledDensity / sSysDensity) : 1f;
             fontScale = Math.max(0.85f, Math.min(1.15f, fontScale));
             useDensity = target;
-            useScaled = target * fontScale;
+            // 只放大文字（scaledDensity），density 不动，卡片/控件尺寸与布局不受影响。
+            useScaled = target * fontScale * textScale;
             useDpi = Math.max(120, Math.round(target * 160f));
         } else {
             useDensity = sSysDensity;
-            useScaled = sSysScaledDensity;
+            useScaled = sSysScaledDensity * textScale;
             useDpi = sSysDensityDpi;
         }
         dm.density = useDensity;

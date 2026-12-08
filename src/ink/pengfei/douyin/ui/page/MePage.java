@@ -697,6 +697,18 @@ public class MePage extends ShellPage {
         });
 
         addSectionTitle(list, "外观与缓存");
+        addSettingRow(list, "text_scale", "字号大小", () -> Ui.TEXT_SCALE_LABELS[Ui.textScaleIndex()], false, row ->
+                TvDialog.choose(act, "字号大小", "整体放大界面文字，卡片与画面尺寸不变",
+                        Ui.TEXT_SCALE_LABELS, Ui.textScaleIndex(), row, idx -> {
+                            if (idx == Ui.textScaleIndex()) return;
+                            App.get().store().setTextScaleIndex(idx);
+                            Ui.adaptScreen(act);
+                            if (act instanceof MainActivity) {
+                                ((MainActivity) act).applyThemeInPlace("text_scale");
+                            } else {
+                                act.recreate();
+                            }
+                        }));
         addSettingRow(list, "card_size", "视频卡片大小", () -> Ui.CARD_SIZE_LABELS[Ui.cardSizeIndex()], false, row ->
                 TvDialog.choose(act, "视频卡片大小", "影响作品、喜欢、收藏与搜索结果的卡片尺寸",
                         Ui.CARD_SIZE_LABELS, Ui.cardSizeIndex(), row, idx -> {
