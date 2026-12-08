@@ -697,6 +697,14 @@ public class MePage extends ShellPage {
         });
 
         addSectionTitle(list, "外观与缓存");
+        addSettingRow(list, "card_size", "视频卡片大小", () -> Ui.CARD_SIZE_LABELS[Ui.cardSizeIndex()], false, row ->
+                TvDialog.choose(act, "视频卡片大小", "影响作品、喜欢、收藏与搜索结果的卡片尺寸",
+                        Ui.CARD_SIZE_LABELS, Ui.cardSizeIndex(), row, idx -> {
+                            if (idx == Ui.cardSizeIndex()) return;
+                            App.get().store().setCardSize(idx);
+                            buildPage();
+                            post(MePage.this::focusFirst);
+                        }));
         addSettingRow(list, "theme", "界面主题", () -> Ui.THEME_LABELS[Ui.themeMode(c)], false, row ->
                 TvDialog.choose(act, "界面主题", null, Ui.THEME_LABELS, Ui.themeMode(c), row, mode -> {
                     if (mode == Ui.themeMode(c)) return;

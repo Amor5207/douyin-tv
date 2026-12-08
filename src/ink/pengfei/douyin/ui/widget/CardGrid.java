@@ -45,8 +45,8 @@ public class CardGrid extends LinearLayout {
     private int batch = 24;
     private int shown;
     private int cols = 4;
-    private int cardW = Ui.CARD_W;
-    private int cardH = Ui.CARD_H;
+    private int cardW = Ui.cardWidthDp();
+    private int cardH = Ui.cardHeightDp();
     private int columnGap;
     private int rowGap;
     private float density = 1f;
@@ -173,13 +173,15 @@ public class CardGrid extends LinearLayout {
     public static Metrics measureMetrics(Context c, int width) {
         float density = c.getResources().getDisplayMetrics().density;
         int gap = Ui.dp(c, 16);
-        int columns = Math.max(1, (width + gap) / (Ui.dp(c, Ui.CARD_W + 4) + gap));
-        int wdp = Math.max(72, Math.min(Ui.CARD_W + 20,
+        final int cardWidthDp = Ui.cardWidthDp();
+        final int cardHeightDp = Ui.cardHeightDp();
+        int columns = Math.max(1, (width + gap) / (Ui.dp(c, cardWidthDp + 4) + gap));
+        int wdp = Math.max(72, Math.min(cardWidthDp + 20,
                 (int) (((width - gap * (columns - 1)) / columns - Ui.dp(c, 4)) / density)));
         int outer = Ui.dp(c, wdp + 4);
         int colGap = columns > 1 ? Math.max(Ui.dp(c, 8),
                 (width - columns * outer) / (columns - 1)) : gap;
-        int hdp = Math.round(wdp * (float) Ui.CARD_H / Ui.CARD_W);
+        int hdp = Math.round(wdp * (float) cardHeightDp / cardWidthDp);
         return new Metrics(columns, wdp, hdp, colGap, Ui.dp(c, 22));
     }
 

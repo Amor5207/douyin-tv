@@ -221,7 +221,7 @@ public class LivePageView extends FrameLayout {
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(c);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
         spinner.setVisibility(GONE);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 42), Ui.dp(c, 42));
         sp.gravity = Gravity.CENTER;

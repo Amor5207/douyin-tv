@@ -76,6 +76,25 @@ public final class Ui {
     // ---- 尺寸
     public static final int CARD_W = 208;
     public static final int CARD_H = 260;
+    /** 视频卡片尺寸档位宽度（宽高比例沿用 CARD_H / CARD_W）。 */
+    public static final int[] CARD_SIZE_W = {104, 156, 208, 260, 312};
+    public static final String[] CARD_SIZE_LABELS = {"最小", "小", "中", "大", "最大"};
+
+    public static int cardSizeIndex() {
+        int i = 2;
+        try {
+            i = ink.pengfei.douyin.App.get().store().cardSize();
+        } catch (Throwable ignored) {}
+        return i < 0 || i >= CARD_SIZE_W.length ? 2 : i;
+    }
+
+    public static int cardWidthDp() {
+        return CARD_SIZE_W[cardSizeIndex()];
+    }
+
+    public static int cardHeightDp() {
+        return Math.round(cardWidthDp() * (float) CARD_H / CARD_W);
+    }
     /** 顶部常驻 Tab 栏高度。 */
     public static final int BAR_H = 78;
 
@@ -362,7 +381,7 @@ public final class Ui {
         v.animate().cancel();
         v.setScaleX(1f);
         v.setScaleY(1f);
-        v.setTranslationZ(0f);
+        if (android.os.Build.VERSION.SDK_INT >= 21) v.setTranslationZ(0f);
     }
 
     public static void enter(View v, float dxDp, float dyDp, long ms) {
@@ -669,7 +688,7 @@ public final class Ui {
             Context c = getContext();
             boolean focused = hasFocus();
             setBackground(null);
-            setTranslationZ(0f);
+            if (android.os.Build.VERSION.SDK_INT >= 21) setTranslationZ(0f);
 
             boolean hasText = label.getText() != null && label.getText().length() > 0;
             label.setVisibility(hasText ? VISIBLE : GONE);
@@ -843,7 +862,7 @@ public final class Ui {
             setOrientation(VERTICAL);
             setClipChildren(false);
             setClipToPadding(false);
-            rebuild(fallbackCols, CARD_W, CARD_H, dp(c, 16), dp(c, 22));
+            rebuild(fallbackCols, cardWidthDp(), cardHeightDp(), dp(c, 16), dp(c, 22));
         }
 
         @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {

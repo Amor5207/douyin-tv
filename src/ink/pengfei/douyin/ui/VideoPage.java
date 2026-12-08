@@ -341,7 +341,7 @@ public class VideoPage extends FrameLayout {
         spinner = new ProgressBar(c);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36));
         sp.gravity = Gravity.CENTER;
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 

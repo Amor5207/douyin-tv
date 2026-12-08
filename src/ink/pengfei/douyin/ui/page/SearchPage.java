@@ -157,7 +157,7 @@ public class SearchPage extends ShellPage {
         LinearLayout statusRow = Ui.row(c);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         spinner = new ProgressBar(c);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        if (android.os.Build.VERSION.SDK_INT >= 21) { spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY)); }
         spinner.setVisibility(GONE);
         statusRow.addView(spinner, Ui.margin(Ui.dp(c, 22), Ui.dp(c, 22), 0, 0, Ui.dp(c, 10), 0));
         statusText = Ui.text(c, "", 14, Ui.TEXT_2, false);

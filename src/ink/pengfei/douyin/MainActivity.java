@@ -347,7 +347,9 @@ public class MainActivity extends Activity implements FeedView.Host {
         LinearLayout center = Ui.column(this);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         loadingSpinner = new ProgressBar(this);
-        loadingSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            loadingSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        }
         center.addView(loadingSpinner, Ui.lp(Ui.dp(this, 32), Ui.dp(this, 32)));
         loadingText = Ui.text(this, "", 13, Ui.TEXT_3, false);
         loadingText.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 12));

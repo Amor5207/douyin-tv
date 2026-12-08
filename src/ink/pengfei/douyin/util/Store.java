@@ -278,6 +278,15 @@ public final class Store {
         return prefs.getBoolean("standby_preload", false);
     }
 
+    /** 视频卡片尺寸档位：0 最小 / 1 小 / 2 中 / 3 大 / 4 最大。 */
+    public int cardSize() {
+        return prefs.getInt("card_size", 2);
+    }
+
+    public void setCardSize(int value) {
+        prefs.edit().putInt("card_size", value).apply();
+    }
+
     /** 播放条（进度条）是否常驻；默认跟随控制层一起隐藏。 */
     public boolean seekPersistent() {
         return prefs.getBoolean("seek_persistent", false);
