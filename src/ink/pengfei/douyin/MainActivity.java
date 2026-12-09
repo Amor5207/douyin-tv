@@ -106,8 +106,13 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private void scheduleDockAutoHide() {
         handler.removeCallbacks(startupDockAutoHide);
-        if (dockOpen && (selected == TAB_FEED || selected == TAB_LIVE)) {
-            handler.postDelayed(startupDockAutoHide, 4500L);
+        if (!dockOpen) return;
+        if (selected == TAB_FEED) {
+            if (feed != null && !feed.items().isEmpty()) {
+                handler.postDelayed(startupDockAutoHide, 6000L);
+            }
+        } else if (selected == TAB_LIVE) {
+            handler.postDelayed(startupDockAutoHide, 6000L);
         }
     }
 
@@ -218,7 +223,14 @@ public class MainActivity extends Activity implements FeedView.Host {
             tabViews[i] = tab;
             tabLabels[i] = label;
             tabLines[i] = underline;
-            tab.setOnFocusChangeListener((v, has) -> paintTabs());
+            tab.setOnFocusChangeListener((v, has) -> {
+                if (has && !dockOpen && !switchingTab) {
+                    dockOpen = true;
+                    updateDockAppearance(true);
+                    scheduleDockAutoHide();
+                }
+                paintTabs();
+            });
             tab.setOnClickListener(v -> onNavTabConfirm(index));
             dockPillGroup.addView(tab, Ui.margin(-2, Ui.dp(this, 36),
                     i == 0 ? 0 : Ui.dp(this, 10), 0, 0, 0));
@@ -263,11 +275,13 @@ public class MainActivity extends Activity implements FeedView.Host {
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
                     handler.removeCallbacks(startupDockAutoHide);
                     if (index > 0) focusNavTab(index - 1, true);
+                    else scheduleDockAutoHide();
                     return true;
                 }
                 if (key == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     handler.removeCallbacks(startupDockAutoHide);
                     if (index < tabViews.length - 1) focusNavTab(index + 1, true);
+                    else scheduleDockAutoHide();
                     return true;
                 }
                 return false;
@@ -280,6 +294,9 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (index < 0 || index >= tabViews.length) return;
         dockOpen = true;
         dockPillGroup.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (!switchContent) {
+            updateDockAppearance(true);
+        }
         FrameLayout tab = tabViews[index];
         if (!tab.requestFocus()) {
             tab.setFocusableInTouchMode(true);
@@ -313,7 +330,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             dockPillGroup.setBackground(null);
             dockDivider.setVisibility(View.VISIBLE);
         }
-        dockPillGroup.setDescendantFocusability(dockOpen
+        dockPillGroup.setDescendantFocusability((dockOpen || streamChromeVisible)
                 ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) pageHost.getLayoutParams();
         int wantTop = streamTab ? 0 : Ui.dp(this, TOP_BAR_H);
@@ -333,7 +350,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (pages[TAB_LIVE] instanceof LivePage) {
             ((LivePage) pages[TAB_LIVE]).setTopBarVisible(show, animate);
         }
-        dockHost.animate().cancel();
+        dockHost.animate().withEndAction(null).cancel();
         if (!animate) {
             dockHost.setAlpha(show ? 1f : 0f);
             dockHost.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
@@ -344,14 +361,26 @@ public class MainActivity extends Activity implements FeedView.Host {
                 dockHost.setAlpha(0f);
                 dockHost.setVisibility(View.VISIBLE);
             }
-            dockHost.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
+            dockHost.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease())
+                    .withEndAction(() -> {
+                        if (!isFinishing() && !isDestroyed() && (dockOpen || streamChromeVisible
+                                || (selected != TAB_FEED && selected != TAB_LIVE))) {
+                            dockHost.setVisibility(View.VISIBLE);
+                            dockHost.setAlpha(1f);
+                        }
+                    }).start();
         } else {
             if (dockHost.getVisibility() == View.VISIBLE) {
                 dockHost.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                         .withEndAction(() -> {
                             boolean stillHidden = (selected == TAB_FEED || selected == TAB_LIVE)
                                     && !dockOpen && !streamChromeVisible;
-                            if (stillHidden) dockHost.setVisibility(View.INVISIBLE);
+                            if (stillHidden) {
+                                dockHost.setVisibility(View.INVISIBLE);
+                            } else {
+                                dockHost.setVisibility(View.VISIBLE);
+                                dockHost.setAlpha(1f);
+                            }
                         }).start();
             } else {
                 dockHost.setAlpha(0f);
@@ -412,7 +441,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        rlp.topMargin = Ui.dp(this, 22);
+        rlp.topMargin = Ui.dp(this, 58);
         root.addView(refreshPill, rlp);
     }
 
@@ -612,7 +641,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         int onPill = overVideo ? 0xFF121F09 : Ui.ON_FOCUS;
         for (int i = 0; i < tabViews.length; i++) {
             FrameLayout tab = tabViews[i];
-            boolean focused = dockOpen && tab.hasFocus();
+            boolean focused = (dockOpen || streamChromeVisible) && tab.hasFocus();
             boolean active = selected == i;
             tab.setScaleX(1f);
             tab.setScaleY(1f);
@@ -769,8 +798,6 @@ public class MainActivity extends Activity implements FeedView.Host {
                     feed.showInfoPreview();
                     if (dockOpen) {
                         focusNavTab(TAB_FEED, false);
-                        handler.removeCallbacks(startupDockAutoHide);
-                        handler.postDelayed(startupDockAutoHide, 4500L);
                     } else {
                         if (!isUnder(dockHost, getCurrentFocus())) feed.requestFocus();
                     }
@@ -934,20 +961,11 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     @Override
     public void onChromeVisibilityChanged(boolean visible) {
-        if (!visible && dockOpen && (selected == TAB_FEED || selected == TAB_LIVE)) {
-            View cur = getCurrentFocus();
-            if (cur == null || !isUnder(dockHost, cur)) {
-                handler.removeCallbacks(startupDockAutoHide);
-                dockOpen = false;
-                streamChromeVisible = false;
-                updateDockAppearance(true);
-                paintTabs();
-                return;
-            }
-        }
         if (streamChromeVisible == visible) return;
         streamChromeVisible = visible;
-        updateDockVisibility(true);
+        if (!switchingTab) {
+            updateDockVisibility(true);
+        }
     }
 
     @Override
@@ -956,14 +974,21 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private void openNavigation() {
-        dockOpen = true;
-        if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) {
-            feed.dismissChromeIfOpen(false);
-            feed.showInfoPreview();
-        } else if (selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
-            ((LivePage) pages[TAB_LIVE]).showInfo(false);
+        handler.removeCallbacks(startupDockAutoHide);
+        switchingTab = true;
+        try {
+            dockOpen = true;
+            streamChromeVisible = false;
+            if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) {
+                feed.dismissChromeIfOpen(false);
+                feed.showInfoPreview();
+            } else if (selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
+                ((LivePage) pages[TAB_LIVE]).showInfo(false);
+            }
+            updateDockAppearance(true);
+        } finally {
+            switchingTab = false;
         }
-        updateDockAppearance(true);
         focusNavTab(selected, false);
     }
 
