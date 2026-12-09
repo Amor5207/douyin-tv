@@ -328,6 +328,14 @@ public final class Store {
         prefs.edit().putBoolean("auto_next", value).apply();
     }
 
+    public boolean syncWatchHistory() {
+        return prefs.getBoolean("sync_watch_history", true);
+    }
+
+    public void setSyncWatchHistory(boolean value) {
+        prefs.edit().putBoolean("sync_watch_history", value).apply();
+    }
+
     public String liveQuality() {
         return prefs.getString("live_quality", "auto");
     }

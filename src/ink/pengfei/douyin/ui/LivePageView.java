@@ -68,6 +68,7 @@ public class LivePageView extends FrameLayout {
     private final TextView error;
     private boolean infoVisible = false;
     private boolean infoBackDown = false;
+    private boolean topBarVisible = false;
     private final DanmakuView danmaku;
     private final LinearLayout info;
     private final TextView nickView;
@@ -218,7 +219,7 @@ public class LivePageView extends FrameLayout {
         addView(surface, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         danmaku = new DanmakuView(c);
-        danmaku.setTopInsetPx(Ui.dp(c, 58));
+        danmaku.setTopInsetPx(Ui.dp(c, 6));
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(c);
@@ -341,6 +342,12 @@ public class LivePageView extends FrameLayout {
 
     public void setFullscreen(boolean full) {
         fullscreenMode = true;
+    }
+
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        if (topBarVisible == visible) return;
+        topBarVisible = visible;
+        danmaku.setTopInsetPx(Ui.dp(getContext(), visible ? 56 : 6), animate);
     }
 
     private void setControlsFocusable(boolean focusable) {
@@ -616,6 +623,7 @@ public class LivePageView extends FrameLayout {
         resetSurface();
         urls = r.urlList(App.get().store().liveQuality(), App.get().store().liveProtocol() == 1);
         urlIndex = 0;
+        danmaku.setTopInsetPx(Ui.dp(getContext(), topBarVisible ? 56 : 6), false);
         applyDanmakuSettings();
         applyInfoVisibilityNow(false, false);
         if (!autoplay) return;

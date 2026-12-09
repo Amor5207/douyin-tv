@@ -192,7 +192,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             tabLabels[i] = label;
             tabLines[i] = underline;
             tab.setOnFocusChangeListener((v, has) -> paintTabs());
-            tab.setOnClickListener(v -> selectTab(index, true));
+            tab.setOnClickListener(v -> onNavTabConfirm(index));
             dockPillGroup.addView(tab, Ui.margin(-2, Ui.dp(this, 36),
                     i == 0 ? 0 : Ui.dp(this, 10), 0, 0, 0));
         }
@@ -222,7 +222,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                     if (event.getAction() == KeyEvent.ACTION_UP) {
                         boolean fire = tabConfirmDown && !event.isCanceled();
                         tabConfirmDown = false;
-                        if (fire) selectTab(index, true);
+                        if (fire) onNavTabConfirm(index);
                         return true;
                     }
                     return true;
@@ -302,6 +302,10 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (dockHost == null) return;
         boolean streamTab = selected == TAB_FEED || selected == TAB_LIVE;
         final boolean show = !streamTab || dockOpen || streamChromeVisible;
+        if (feed != null) feed.setTopBarVisible(show, animate);
+        if (pages[TAB_LIVE] instanceof LivePage) {
+            ((LivePage) pages[TAB_LIVE]).setTopBarVisible(show, animate);
+        }
         dockHost.animate().cancel();
         if (!animate) {
             dockHost.setAlpha(show ? 1f : 0f);
@@ -377,6 +381,22 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private void enterCurrentTab() {
         selectTab(selected, true);
+    }
+
+    private void onNavTabConfirm(int index) {
+        if (index == TAB_FEED && selected == TAB_FEED && feed != null
+                && (!feed.items().isEmpty() || (retryBtn != null && retryBtn.isShown()))) {
+            refreshFeed();
+            return;
+        }
+        if (index == TAB_LIVE && selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
+            LivePage lp = (LivePage) pages[TAB_LIVE];
+            selectTab(TAB_LIVE, true);
+            toast("正在刷新直播…");
+            lp.refreshRooms();
+            return;
+        }
+        selectTab(index, true);
     }
 
     private void selectTab(int index, boolean enterContent) {
@@ -493,7 +513,13 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (pages[index] != null) return pages[index];
         ShellHost host = shellHost();
         switch (index) {
-            case TAB_LIVE: pages[index] = new LivePage(this, host); break;
+            case TAB_LIVE: {
+                LivePage lp = new LivePage(this, host);
+                boolean streamTab = selected == TAB_FEED || selected == TAB_LIVE;
+                lp.setTopBarVisible(!streamTab || dockOpen || streamChromeVisible, false);
+                pages[index] = lp;
+                break;
+            }
             case TAB_SEARCH: pages[index] = new SearchPage(this, host); break;
             case TAB_ME: pages[index] = new MePage(this, host); break;
             default: return null;
@@ -561,7 +587,35 @@ public class MainActivity extends Activity implements FeedView.Host {
         }
     };
 
+    private void refreshFeed() {
+        handler.removeCallbacks(startupDockAutoHide);
+        handler.removeCallbacks(feedTopUp);
+        handler.removeCallbacks(feedWatchdog);
+        Set<String> previousBatch = feed != null ? feed.sessionItemIds() : java.util.Collections.emptySet();
+        Aweme cur = feed != null ? feed.current() : null;
+        if (cur != null && cur.id != null && !cur.id.isEmpty()) {
+            App.get().store().markFeedSeen(cur.id);
+        }
+        dockOpen = false;
+        streamChromeVisible = false;
+        if (feed != null) {
+            feed.dismissChromeIfOpen(false);
+            feed.clearItems();
+        }
+        feedLoading = false;
+        feedNoGrowthRetries = 0;
+        updateDockAppearance(true);
+        paintTabs();
+        if (feed != null) feed.requestFocus();
+        toast("正在刷新推荐…");
+        loadFeed(previousBatch);
+    }
+
     private void loadFeed() {
+        loadFeed(null);
+    }
+
+    private void loadFeed(Set<String> extraExclude) {
         if (feedLoading || isFinishing() || isDestroyed()) return;
         handler.removeCallbacks(feedTopUp);
         feedLoading = true;
@@ -572,6 +626,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         DouyinApi api = App.get().api();
         Set<String> excludeIds = store.seenFeedIds();
         excludeIds.addAll(feed.sessionItemIds());
+        if (extraExclude != null) excludeIds.addAll(extraExclude);
         Diag.i("feed", "load start signedIn=" + (session != 0) + " first=" + firstPage
                 + " size=" + feed.items().size());
         if (firstPage && selected == TAB_FEED) {
@@ -642,6 +697,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private static void syncFeedHistory(DouyinApi api, Store store, int session) {
+        if (!store.syncWatchHistory()) return;
         if (session == 0 || feedHistorySyncedSession == session) return;
         feedHistorySyncedSession = session;
         Async.run(() -> {

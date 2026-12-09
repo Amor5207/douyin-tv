@@ -668,6 +668,15 @@ public class MePage extends ShellPage {
                         refreshSettingsValue(row, () -> App.get().store().autoNext() ? "开启" : "关闭");
                     });
         });
+        addSettingRow(list, "sync_history", "跨设备同步观看记录",
+                () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
+            boolean on = App.get().store().syncWatchHistory();
+            TvDialog.choose(act, "跨设备同步观看记录", "开启后将观看记录同步至抖音云端账号并跨设备去重",
+                    new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                        App.get().store().setSyncWatchHistory(idx == 0);
+                        refreshSettingsValue(row, () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
+                    });
+        });
         addSettingRow(list, "live_q", "直播清晰度", () -> LIVE_Q_LABELS[liveQualityIndex()], false, row ->
                 TvDialog.choose(act, "直播清晰度", null, LIVE_Q_LABELS, liveQualityIndex(), row, idx -> {
                     App.get().store().setLiveQuality(LIVE_Q_KEYS[idx]);

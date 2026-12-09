@@ -294,6 +294,14 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         feed.setFullscreen(full);
     }
 
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        feed.setTopBarVisible(visible, animate);
+    }
+
+    public void refreshRooms() {
+        if (!loading) loadFirst();
+    }
+
     public void refreshDanmakuSettings() {
         feed.refreshDanmakuSettings();
     }

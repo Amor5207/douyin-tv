@@ -269,6 +269,12 @@ public class FeedView extends FrameLayout {
         if (full && pages[curSlot] != null) pages[curSlot].hideChromeImmediately(false);
     }
 
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        for (VideoPage p : pages) {
+            if (p != null) p.setTopBarVisible(visible, animate);
+        }
+    }
+
     public List<Aweme> items() {
         return items;
     }
@@ -1201,6 +1207,7 @@ public class FeedView extends FrameLayout {
     }
 
     private void reportWatchAsync(Aweme a, long posMs, boolean finished) {
+        if (!App.get().store().syncWatchHistory()) return;
         boolean sameVideo = a.id.equals(lastWatchedId);
         String prevId = sameVideo ? null : lastWatchedId;
         boolean prevSeen = prevId != null && lastWatchedFinished;

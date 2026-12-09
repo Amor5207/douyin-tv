@@ -37,7 +37,8 @@ public class DanmakuView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private long lastFrame;
     private boolean paused;
-    private int topInsetPx;
+    private int targetTopInsetPx;
+    private float currentTopInsetPx = -1f;
     private float cachedLineHeight;
     private float cachedPxPerMs;
     private int cachedWidth;
@@ -107,12 +108,21 @@ public class DanmakuView extends View {
 
     /** Pushes the lanes below the top bar so comments never cover the tabs. */
     public void setTopInsetPx(int px) {
-        topInsetPx = px;
+        setTopInsetPx(px, false);
+    }
+
+    public void setTopInsetPx(int px, boolean animate) {
+        int clamped = Math.max(0, px);
+        if (targetTopInsetPx == clamped && currentTopInsetPx >= 0f) return;
+        targetTopInsetPx = clamped;
+        if (!animate || currentTopInsetPx < 0f || !isShown() || items.isEmpty()) {
+            currentTopInsetPx = clamped;
+        }
         invalidate();
     }
 
     private int lanes() {
-        int usable = Math.max(0, getHeight() - topInsetPx);
+        int usable = Math.max(0, getHeight() - targetTopInsetPx);
         return Math.min(5, Math.max(1, (int) (usable * 0.40f / lineHeight())));
     }
 
@@ -167,14 +177,29 @@ public class DanmakuView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (items.isEmpty() || getVisibility() != VISIBLE) { lastFrame = 0; return; }
+        if (items.isEmpty() || getVisibility() != VISIBLE) {
+            currentTopInsetPx = targetTopInsetPx;
+            lastFrame = 0;
+            return;
+        }
         long now = android.os.SystemClock.uptimeMillis();
-        float dt = lastFrame == 0 || paused ? 0 : Math.min(64, now - lastFrame);
+        float rawDt = lastFrame == 0 ? 0 : Math.min(64, now - lastFrame);
+        float dt = paused ? 0 : rawDt;
         lastFrame = now;
+        if (currentTopInsetPx < 0f) currentTopInsetPx = targetTopInsetPx;
+        boolean insetAnimating = Math.abs(currentTopInsetPx - targetTopInsetPx) > 0.5f;
+        if (insetAnimating) {
+            float step = rawDt > 0 ? Math.min(1f, rawDt / 110f) : 0.25f;
+            currentTopInsetPx += (targetTopInsetPx - currentTopInsetPx) * step;
+            if (Math.abs(currentTopInsetPx - targetTopInsetPx) <= 0.5f) {
+                currentTopInsetPx = targetTopInsetPx;
+                insetAnimating = false;
+            }
+        }
         float pxPerMs = cachedPxPerMs > 0 ? cachedPxPerMs
                 : (getWidth() + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()];
         float line = lineHeight();
-        float top = topInsetPx + Ui.dp(getContext(), 4);
+        float top = currentTopInsetPx + Ui.dp(getContext(), 4);
         Paint.FontMetrics fm = fill.getFontMetrics();
         for (Iterator<Item> i = items.iterator(); i.hasNext(); ) {
             Item it = i.next();
@@ -185,6 +210,8 @@ public class DanmakuView extends View {
             fill.setColor(it.mine ? 0xFF7CF29C : 0xFFFFFFFF);
             canvas.drawText(it.text, it.x, y, fill);
         }
-        if (!items.isEmpty() && !paused && isShown()) postInvalidateDelayed(32);
+        if (!items.isEmpty() && (!paused || insetAnimating) && isShown()) {
+            postInvalidateDelayed(insetAnimating ? 16 : 32);
+        }
     }
 }

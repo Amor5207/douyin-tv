@@ -108,6 +108,12 @@ public class LiveFeedView extends android.widget.FrameLayout {
         if (full && pages[curSlot] != null) pages[curSlot].hideInfoImmediately();
     }
 
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        for (LivePageView p : pages) {
+            if (p != null) p.setTopBarVisible(visible, animate);
+        }
+    }
+
     public void refreshDanmakuSettings() {
         for (LivePageView p : pages) p.applyDanmakuSettings();
     }

@@ -155,6 +155,7 @@ public class VideoPage extends FrameLayout {
     private long lastTickSec = -1;
     private boolean tickerRunning;
     private boolean chromeVisible = false;
+    private boolean topBarVisible = false;
     private boolean spinnerScheduled;
     public boolean liked;
 
@@ -338,7 +339,7 @@ public class VideoPage extends FrameLayout {
         addView(bottomGrad, bpGrad);
 
         danmaku = new DanmakuView(c);
-        danmaku.setTopInsetPx(Ui.dp(c, 58));
+        danmaku.setTopInsetPx(Ui.dp(c, 6));
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(c);
@@ -603,6 +604,7 @@ public class VideoPage extends FrameLayout {
         danmakuQueue.clear();
         danmakuPos = 0;
         danmaku.clear();
+        danmaku.setTopInsetPx(Ui.dp(getContext(), topBarVisible ? 56 : 6), false);
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
         handler.removeCallbacks(danmakuPump);
@@ -1217,6 +1219,12 @@ public class VideoPage extends FrameLayout {
     }
 
     public void setFullscreen(boolean full) {
+    }
+
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        if (topBarVisible == visible) return;
+        topBarVisible = visible;
+        danmaku.setTopInsetPx(Ui.dp(getContext(), visible ? 56 : 6), animate);
     }
 
     // ------------------------------------------------------------ 控制层显示/隐藏
