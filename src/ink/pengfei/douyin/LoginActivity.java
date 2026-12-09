@@ -26,6 +26,7 @@ import android.widget.TextView;
 import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
 import ink.pengfei.douyin.ui.widget.RoundFrame;
+import ink.pengfei.douyin.util.AccountVault;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.Theme;
@@ -40,6 +41,7 @@ import java.util.Random;
  * - 若抖音要求短信安全验证，在右侧原位切换为原生数字输入框，直接调用系统数字输入法。
  */
 public class LoginActivity extends Activity {
+    public static final String EXTRA_ADD_ACCOUNT = "add_account";
     private static final long POLL_BASE = 2200;
     private static final long POLL_PRESCAN = 3000;
     private static final long POLL_PRESCAN_SLOW = 3500;
@@ -59,6 +61,7 @@ public class LoginActivity extends Activity {
     };
 
     private FrameLayout rootView;
+    private boolean addAccountMode;
     private TextView leftTitle;
     private final TextView[] stepLabels = new TextView[3];
     private View qrSide;
@@ -158,7 +161,10 @@ public class LoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (App.get().api().loggedIn()) {
+        addAccountMode = getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false);
+        if (!addAccountMode && App.get().api().loggedIn()) {
+            App.get().accounts().syncCurrentSessionToVault();
+            App.markColdStartAccountPicked();
             setResult(RESULT_OK);
             if (isTaskRoot() && getCallingActivity() == null) {
                 startActivity(new Intent(this, MainActivity.class)
@@ -166,6 +172,9 @@ public class LoginActivity extends Activity {
             }
             finish();
             return;
+        }
+        if (addAccountMode && !App.get().api().isAddingAccount()) {
+            App.get().accounts().beginAddAccount();
         }
         Theme.applyWindow(this);
         setContentView(build());
@@ -289,11 +298,21 @@ public class LoginActivity extends Activity {
         brandLp.setMargins(Ui.dp(this, sidePad), Ui.dp(this, topPad), 0, 0);
         root.addView(brand, brandLp);
 
+        if (addAccountMode || App.get().accounts().count() > 0) {
+            TextView cancelBtn = Ui.action(this, "返回选号", IconView.BACK, false);
+            cancelBtn.setOnClickListener(v -> cancelAndFinish());
+            FrameLayout.LayoutParams cancelLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 42),
+                    Gravity.TOP | Gravity.END);
+            cancelLp.setMargins(0, Ui.dp(this, topPad), Ui.dp(this, sidePad), 0);
+            root.addView(cancelBtn, cancelLp);
+        }
+
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout left = Ui.column(this);
-        leftTitle = Ui.text(this, "用抖音 App 扫码登录", narrow ? 20 : compact ? 24 : 28, Ui.TEXT, true);
+        leftTitle = Ui.text(this, qrTitleText(), narrow ? 20 : compact ? 24 : 28, Ui.TEXT, true);
         left.addView(leftTitle);
         int badgeSize = narrow ? 24 : 28;
         for (int i = 0; i < QR_STEPS.length; i++) {
@@ -555,9 +574,13 @@ public class LoginActivity extends Activity {
         if (imm != null) imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
     }
 
+    private String qrTitleText() {
+        return addAccountMode ? "扫码添加抖音账号" : "用抖音 App 扫码登录";
+    }
+
     private void setLeftMode(boolean mfa) {
         if (leftTitle != null) {
-            leftTitle.setText(mfa ? "完成短信安全验证" : "用抖音 App 扫码登录");
+            leftTitle.setText(mfa ? "完成短信安全验证" : qrTitleText());
         }
         String[] steps = mfa ? MFA_STEPS : QR_STEPS;
         for (int i = 0; i < stepLabels.length && i < steps.length; i++) {
@@ -1027,7 +1050,14 @@ public class LoginActivity extends Activity {
         setSub("");
         Async.runLogin(new Async.Fn<String>() {
             @Override public String run() {
-                return App.get().api().completeLogin(redirect) ? "已登录" : null;
+                boolean ok = App.get().api().completeLogin(redirect);
+                if (!ok || !App.get().api().loggedIn()) return null;
+                ink.pengfei.douyin.model.UserProfile up = null;
+                try {
+                    up = ink.pengfei.douyin.model.UserProfile.from(App.get().api().selfUser());
+                } catch (Exception ignored) {}
+                AccountVault.AccountRecord rec = App.get().accounts().commitNewlyLoggedInAccount(up);
+                return rec != null ? rec.displayName() : "已登录";
             }
         }, new Async.Cb<String>() {
             @Override public void done(String name, Exception error) {
@@ -1052,10 +1082,11 @@ public class LoginActivity extends Activity {
                 }
                 finishing = true;
                 hideIme(mfaInput);
+                App.markColdStartAccountPicked();
                 setStatusText("登录成功，正在进入…", true);
                 setSub("");
                 setResult(RESULT_OK);
-                if (isTaskRoot() || getCallingActivity() == null) {
+                if (!addAccountMode && getCallingActivity() == null) {
                     startActivity(new Intent(LoginActivity.this, MainActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                     | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -1208,14 +1239,36 @@ public class LoginActivity extends Activity {
         }
     }
 
+    private void cancelAndFinish() {
+        if (finishing) return;
+        finishing = true;
+        polling = false;
+        handler.removeCallbacksAndMessages(null);
+        hideIme(mfaInput);
+        if (addAccountMode) {
+            App.get().accounts().cancelAddAccount();
+            setResult(RESULT_CANCELED);
+            finish();
+            return;
+        }
+        if (App.get().accounts().count() > 0) {
+            startActivity(new Intent(this, AccountPickerActivity.class)
+                    .putExtra(AccountPickerActivity.EXTRA_COLD_START, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finish();
+            return;
+        }
+        finishAffinity();
+    }
+
     @Override
     public void onBackPressed() {
         if (mfaVisible) {
             hideMfaForm(true);
             return;
         }
-        if (!App.get().api().loggedIn()) {
-            finishAffinity();
+        if (addAccountMode || !App.get().api().loggedIn()) {
+            cancelAndFinish();
             return;
         }
         super.onBackPressed();
@@ -1258,6 +1311,9 @@ public class LoginActivity extends Activity {
         super.onDestroy();
         polling = false;
         handler.removeCallbacksAndMessages(null);
+        if (isFinishing() && addAccountMode && App.get().api().isAddingAccount()) {
+            App.get().accounts().cancelAddAccount();
+        }
         if (qrView != null && qrView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
             qrView.setImageDrawable(null);
         }

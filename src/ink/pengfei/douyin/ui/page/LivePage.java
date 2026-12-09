@@ -134,6 +134,21 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         return feed != null && feed.dismissUiMenu();
     }
 
+    public void onAccountChanged() {
+        handler.removeCallbacks(delayedLoadingBar);
+        handler.removeCallbacks(deferredPlay);
+        loading = false;
+        loadingMore = false;
+        loaded = false;
+        noMore = false;
+        errorMessage = "";
+        feed.stop();
+        feed.setRooms(new ArrayList<>(), false);
+        if (active) {
+            loadFirst();
+        }
+    }
+
     @Override
     public boolean onBack() {
         return false;

@@ -42,6 +42,7 @@ import java.util.Set;
 
 public class MainActivity extends Activity implements FeedView.Host {
     private static final int REQ_LOGIN = 100;
+    private static final int REQ_SWITCH_ACCOUNT = 101;
     private static final int TOP_BAR_H = 56;
     private static final String[] TAB_NAMES = {"直播", "推荐", "搜索", "我的"};
     private static final int TAB_LIVE = 0, TAB_FEED = 1, TAB_SEARCH = 2, TAB_ME = 3;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private boolean otherTabsPreloaded;
     private boolean feedLoading;
     private int feedAccountSession;
+    private String feedAccountId = "";
     private int feedRequestVersion;
     private int feedNoGrowthRetries;
     private static int feedHistorySyncedSession;
@@ -108,10 +110,28 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        App.get().accounts().syncCurrentSessionToVault();
+        if (savedInstanceState == null && !App.isColdStartAccountPicked()) {
+            if (App.get().accounts().count() > 0) {
+                startActivity(new Intent(this, AccountPickerActivity.class)
+                        .putExtra(AccountPickerActivity.EXTRA_COLD_START, true));
+                overridePendingTransition(0, 0);
+                finish();
+                return;
+            }
+            if (!App.get().api().loggedIn()) {
+                startActivity(new Intent(this, LoginActivity.class));
+                overridePendingTransition(0, 0);
+                finish();
+                return;
+            }
+            App.markColdStartAccountPicked();
+        }
         if (toLoginIfNeeded()) return;
         Theme.applyWindow(this);
         buildRoot();
         feedAccountSession = App.get().api().loginSessionVersion();
+        feedAccountId = App.get().accounts().activeAccountId();
         App.get().api().seedRecentGids(App.get().store().recentSeenTail(20));
         if (savedInstanceState != null) {
             selectTab(savedInstanceState.getInt("tab", TAB_FEED), true);
@@ -653,8 +673,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             if (session != api.loginSessionVersion()) {
                 feedLoading = false;
                 refreshFeedAccount();
-        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
-                loadFeed();
+                syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
                 return;
             }
             int previousSize = feed.items().size();
@@ -737,6 +756,10 @@ public class MainActivity extends Activity implements FeedView.Host {
 
             @Override public void openLogin() {
                 MainActivity.this.openLogin();
+            }
+
+            @Override public void openAccountSwitcher() {
+                AccountPickerActivity.openForSwitch(MainActivity.this, REQ_SWITCH_ACCOUNT);
             }
 
             @Override public void openRelay() {
@@ -939,7 +962,10 @@ public class MainActivity extends Activity implements FeedView.Host {
             openNavigation();
             return;
         }
-        TvDialog.confirm(this, "退出抖音TV？", "再次确认后将退出应用。", "退出", this::finish);
+        TvDialog.confirm(this, "退出抖音TV？", "再次确认后将退出应用。", "退出", () -> {
+            App.resetColdStartAccountGate();
+            finish();
+        });
     }
 
     private static boolean isUnder(ViewGroup parent, View child) {
@@ -962,15 +988,25 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_LOGIN && resultCode == RESULT_OK && App.get().api().loggedIn()) {
-            toast("登录成功");
-            refreshFeedAccount();
-        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
+        if ((requestCode == REQ_LOGIN || requestCode == REQ_SWITCH_ACCOUNT)
+                && resultCode == RESULT_OK && App.get().api().loggedIn()) {
+            boolean changed = refreshFeedAccount();
+            if (requestCode == REQ_LOGIN) {
+                toast("登录成功");
+            } else if (changed) {
+                ink.pengfei.douyin.util.AccountVault.AccountRecord rec = App.get().accounts().activeRecord();
+                toast("已切换至 " + (rec != null ? rec.displayName() : "新账号"));
+            }
+            syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
             if (feed.items().isEmpty()) {
                 loadFeed();
             }
-            if (selected == TAB_FEED) feed.requestFocus();
-            else if (pages[selected] != null) pages[selected].onShow();
+            if (selected == TAB_FEED) {
+                feed.requestFocus();
+            } else if (pages[selected] != null) {
+                pages[selected].onShow();
+                pages[selected].focusFirst();
+            }
         }
     }
 
@@ -1002,19 +1038,44 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private boolean toLoginIfNeeded() {
         if (App.get().api().loggedIn()) return false;
-        startActivity(new Intent(this, LoginActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        if (App.get().accounts().count() > 0) {
+            startActivity(new Intent(this, AccountPickerActivity.class)
+                    .putExtra(AccountPickerActivity.EXTRA_COLD_START, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } else {
+            startActivity(new Intent(this, LoginActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        }
         finish();
         return true;
     }
 
-    private void refreshFeedAccount() {
+    private boolean refreshFeedAccount() {
         int session = App.get().api().loginSessionVersion();
-        if (session == feedAccountSession) return;
+        String acctId = App.get().accounts().activeAccountId();
+        if (session == feedAccountSession && acctId.equals(feedAccountId)) return false;
         feedAccountSession = session;
+        feedAccountId = acctId;
+        feedHistorySyncedSession = 0;
+        lastHistorySyncAt = 0L;
+        handler.removeCallbacks(feedTopUp);
+        handler.removeCallbacks(feedWatchdog);
+        feedLoading = false;
+        feedRequestVersion++;
         feedNoGrowthRetries = 0;
+        App.get().api().seedRecentGids(App.get().store().recentSeenTail(20));
         feed.clearItems();
+        if (pages[TAB_LIVE] instanceof LivePage) {
+            ((LivePage) pages[TAB_LIVE]).onAccountChanged();
+        }
+        if (pages[TAB_SEARCH] instanceof SearchPage) {
+            ((SearchPage) pages[TAB_SEARCH]).onAccountChanged();
+        }
+        if (pages[TAB_ME] instanceof MePage) {
+            pages[TAB_ME].onShow();
+        }
         loadFeed();
+        return true;
     }
 
     @Override

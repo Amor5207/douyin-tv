@@ -8,6 +8,10 @@ public interface ShellHost {
 
     void openLogin();
 
+    default void openAccountSwitcher() {
+        openLogin();
+    }
+
     void openRelay();
 
     void openShareEntry(Store.ShareEntry e);

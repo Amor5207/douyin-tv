@@ -129,6 +129,13 @@ final class TicketGuard {
         cookies.saveTicket(null);
     }
 
+    /** 切换已保存账号后清空内存态缓存，强制从新恢复的 CookieStore 读取对应账号的票据与证书。 */
+    synchronized void reloadFromCookies() {
+        pending = null;
+        serverCert = null;
+        clientCert = null;
+    }
+
     synchronized void setCertBundle(String serverPem, String clientPem) {
         if (serverPem != null && !serverPem.isEmpty()) serverCert = serverPem;
         if (clientPem != null && !clientPem.isEmpty()) clientCert = clientPem;

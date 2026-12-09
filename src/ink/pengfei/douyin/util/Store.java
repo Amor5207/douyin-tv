@@ -57,23 +57,34 @@ public final class Store {
         prefs = c.getSharedPreferences("data", Context.MODE_PRIVATE);
     }
 
+    private String recentPrefKey() {
+        String acct = feedAccountKey();
+        String key = "recent_" + acct;
+        if (!"anon".equals(acct) && !prefs.contains(key) && prefs.contains("recent")) {
+            String legacy = prefs.getString("recent", "[]");
+            prefs.edit().putString(key, legacy).remove("recent").apply();
+        }
+        return key;
+    }
+
     public synchronized void addRecent(Aweme a) {
         if (a == null) return;
         try {
-            JSONArray arr = recentJson();
+            String key = recentPrefKey();
+            JSONArray arr = recentJson(key);
             JSONArray out = new JSONArray();
             out.put(awemeJson(a));
             for (int i = 0; i < arr.length() && out.length() < 120; i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o != null && !a.id.equals(o.optString("id"))) out.put(o);
             }
-            prefs.edit().putString("recent", out.toString()).apply();
+            prefs.edit().putString(key, out.toString()).apply();
         } catch (Exception ignored) {}
     }
 
     public List<Aweme> recent() {
         List<Aweme> out = new ArrayList<>();
-        JSONArray arr = recentJson();
+        JSONArray arr = recentJson(recentPrefKey());
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
@@ -100,16 +111,16 @@ public final class Store {
         return out;
     }
 
-    private JSONArray recentJson() {
+    private JSONArray recentJson(String key) {
         try {
-            return new JSONArray(prefs.getString("recent", "[]"));
+            return new JSONArray(prefs.getString(key, "[]"));
         } catch (Exception e) {
             return new JSONArray();
         }
     }
 
     public void clearRecent() {
-        prefs.edit().remove("recent").apply();
+        prefs.edit().remove(recentPrefKey()).apply();
     }
 
     private JSONObject awemeJson(Aweme a) throws Exception {
@@ -190,19 +201,41 @@ public final class Store {
     }
 
     public String lastAccountName() {
+        return lastAccountNameFor(feedAccountKey());
+    }
+
+    public String lastAccountNameFor(String acctKey) {
+        String key = "account_" + (acctKey == null || acctKey.isEmpty() ? "anon" : acctKey);
+        String v = prefs.getString(key, "");
+        if (!v.isEmpty()) return v;
         return prefs.getString("account", "");
     }
 
     public void setAccountName(String name) {
-        prefs.edit().putString("account", name).apply();
+        String clean = name == null ? "" : name;
+        String acct = feedAccountKey();
+        SharedPreferences.Editor ed = prefs.edit().putString("account", clean);
+        if (!"anon".equals(acct)) ed.putString("account_" + acct, clean);
+        ed.apply();
     }
 
     public String lastAccountAvatar() {
+        return lastAccountAvatarFor(feedAccountKey());
+    }
+
+    public String lastAccountAvatarFor(String acctKey) {
+        String key = "account_avatar_" + (acctKey == null || acctKey.isEmpty() ? "anon" : acctKey);
+        String v = prefs.getString(key, "");
+        if (!v.isEmpty()) return v;
         return prefs.getString("account_avatar", "");
     }
 
     public void setAccountAvatar(String url) {
-        prefs.edit().putString("account_avatar", url == null ? "" : url).apply();
+        String clean = url == null ? "" : url;
+        String acct = feedAccountKey();
+        SharedPreferences.Editor ed = prefs.edit().putString("account_avatar", clean);
+        if (!"anon".equals(acct)) ed.putString("account_avatar_" + acct, clean);
+        ed.apply();
     }
 
     public List<Friend> friends() {
@@ -387,18 +420,28 @@ public final class Store {
     }
 
     private static final int MAX_SEEN_FEED_IDS = 5000;
-    private boolean legacySeenMerged = false;
+    private String mergedSeenForAcct = "";
+
+    public String currentAccountKey() {
+        return feedAccountKey();
+    }
 
     private String feedAccountKey() {
         try {
             ink.pengfei.douyin.App app = ink.pengfei.douyin.App.get();
-            if (app != null && app.api() != null) {
-                String uid = app.api().cookies().get("uid_tt");
-                if (uid == null || uid.isEmpty()) uid = app.api().cookies().get("uid_tt_ss");
-                if (uid != null && !uid.isEmpty()) return uid;
+            if (app != null) {
+                if (app.api() != null && !app.api().isAddingAccount()) {
+                    String uid = app.api().cookies().get("uid_tt");
+                    if (uid == null || uid.isEmpty()) uid = app.api().cookies().get("uid_tt_ss");
+                    if (uid != null && !uid.isEmpty()) return uid;
+                }
+                if (app.accounts() != null) {
+                    String active = app.accounts().activeAccountId();
+                    if (active != null && !active.isEmpty()) return active;
+                }
             }
         } catch (Throwable ignored) {}
-        String name = lastAccountName();
+        String name = prefs.getString("account", "");
         return name == null || name.isEmpty() ? "anon" : name;
     }
 
@@ -410,33 +453,25 @@ public final class Store {
         return seen;
     }
 
-    /** 兼容合并早期按昵称/anon分桶保存的已看记录与刷新游标，防止升级或冷启动后旧视频重现。 */
+    /** 兼容合并早期按昵称/anon分桶保存的已看记录（仅在首个旧账号未建桶时迁移一次，不把多账号数据混串）。 */
     private void mergeLegacySeenBucketsLocked(String primaryKey) {
-        if (legacySeenMerged) return;
-        legacySeenMerged = true;
+        if (primaryKey == null || primaryKey.isEmpty() || "anon".equals(primaryKey)) return;
+        if (primaryKey.equals(mergedSeenForAcct)) return;
+        mergedSeenForAcct = primaryKey;
+        if (prefs.getBoolean("legacy_seen_migrated_v2", false)) return;
+
         String targetPrefKey = "feed_seen_" + primaryKey;
         LinkedHashSet<String> merged = new LinkedHashSet<>();
-        String name = lastAccountName();
+        String name = prefs.getString("account", "");
         if (name != null && !name.isEmpty() && !name.equals(primaryKey)) {
             merged.addAll(readSeenFeedIds("feed_seen_" + name));
         }
-        if (!"anon".equals(primaryKey)) {
-            merged.addAll(readSeenFeedIds("feed_seen_anon"));
-        }
-        // 扫描同实例下所有遗留 feed_seen_* 桶（单电视单账号登录场景下兜底找回全部历史去重 ID）
-        try {
-            for (String k : prefs.getAll().keySet()) {
-                if (k != null && k.startsWith("feed_seen_") && !k.equals(targetPrefKey)) {
-                    merged.addAll(readSeenFeedIds(k));
-                }
-            }
-        } catch (Throwable ignored) {}
+        merged.addAll(readSeenFeedIds("feed_seen_anon"));
         merged.addAll(readSeenFeedIds(targetPrefKey));
         if (!merged.isEmpty()) {
             writeSeenFeedIdsLocked(targetPrefKey, merged);
         }
 
-        // 同步继承最大 refresh_index，避免游标重置回 1 导致重放早期批次
         String refreshKey = "feed_refresh_" + primaryKey;
         int curIdx = prefs.getInt(refreshKey, 1);
         int maxIdx = curIdx;
@@ -444,9 +479,9 @@ public final class Store {
             maxIdx = Math.max(maxIdx, prefs.getInt("feed_refresh_" + name, 1));
         }
         maxIdx = Math.max(maxIdx, prefs.getInt("feed_refresh_anon", 1));
-        if (maxIdx > curIdx) {
-            prefs.edit().putInt(refreshKey, maxIdx).apply();
-        }
+        SharedPreferences.Editor ed = prefs.edit().putBoolean("legacy_seen_migrated_v2", true);
+        if (maxIdx > curIdx) ed.putInt(refreshKey, maxIdx);
+        ed.apply();
     }
 
     private void writeSeenFeedIdsLocked(String prefKey, LinkedHashSet<String> seen) {
@@ -527,10 +562,20 @@ public final class Store {
         prefs.edit().putInt("msg_unread", Math.max(0, value)).apply();
     }
 
+    private String searchHistoryPrefKey() {
+        String acct = feedAccountKey();
+        String key = "search_history_" + acct;
+        if (!"anon".equals(acct) && !prefs.contains(key) && prefs.contains("search_history")) {
+            prefs.edit().putString(key, prefs.getString("search_history", "[]"))
+                    .remove("search_history").apply();
+        }
+        return key;
+    }
+
     public List<String> searchHistory() {
         List<String> out = new ArrayList<>();
         try {
-            JSONArray arr = new JSONArray(prefs.getString("search_history", "[]"));
+            JSONArray arr = new JSONArray(prefs.getString(searchHistoryPrefKey(), "[]"));
             for (int i = 0; i < arr.length(); i++) {
                 String s = arr.optString(i, "").trim();
                 if (!s.isEmpty()) out.add(s);
@@ -543,16 +588,30 @@ public final class Store {
         if (keyword == null) return;
         String kw = keyword.trim();
         if (kw.isEmpty()) return;
+        String key = searchHistoryPrefKey();
         List<String> prev = searchHistory();
         JSONArray out = new JSONArray();
         out.put(kw);
         for (String item : prev) {
             if (!kw.equals(item) && out.length() < 12) out.put(item);
         }
-        prefs.edit().putString("search_history", out.toString()).apply();
+        prefs.edit().putString(key, out.toString()).apply();
     }
 
     public void clearSearchHistory() {
-        prefs.edit().remove("search_history").apply();
+        prefs.edit().remove(searchHistoryPrefKey()).apply();
+    }
+
+    /** 移除某个保存的账号时同步清理该账号的本机隔离缓存。 */
+    public synchronized void clearAccountData(String accountId) {
+        if (accountId == null || accountId.isEmpty()) return;
+        prefs.edit()
+                .remove("recent_" + accountId)
+                .remove("search_history_" + accountId)
+                .remove("feed_seen_" + accountId)
+                .remove("feed_refresh_" + accountId)
+                .remove("account_" + accountId)
+                .remove("account_avatar_" + accountId)
+                .apply();
     }
 }

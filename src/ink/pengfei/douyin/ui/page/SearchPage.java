@@ -451,4 +451,22 @@ public class SearchPage extends ShellPage {
     public void focusFirst() {
         if (input != null) input.requestFocus();
     }
+
+    public void onAccountChanged() {
+        searchGeneration++;
+        loading = false;
+        hasMore = false;
+        nextOffset = 0;
+        activeKeyword = "";
+        activeSearchId = "";
+        activeBacktrace = "";
+        results.clear();
+        if (input != null) input.setText("");
+        if (spinner != null) spinner.setVisibility(GONE);
+        if (statusText != null) statusText.setText("");
+        if (grid != null) grid.clear();
+        qrExpanded = true;
+        updateQrPanel();
+        refreshHistoryChips();
+    }
 }

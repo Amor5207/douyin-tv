@@ -3,6 +3,7 @@ package ink.pengfei.douyin.model;
 import org.json.JSONObject;
 
 public class UserProfile {
+    public String uid = "";
     public String secUid = "";
     public String nickname = "";
     public String avatar = "";
@@ -15,6 +16,7 @@ public class UserProfile {
     public static UserProfile from(JSONObject user) {
         if (user == null) return null;
         UserProfile p = new UserProfile();
+        p.uid = user.optString("uid", "");
         p.secUid = user.optString("sec_uid", "");
         p.nickname = user.optString("nickname", "");
         p.signature = user.optString("signature", "");

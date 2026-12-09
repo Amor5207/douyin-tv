@@ -62,6 +62,15 @@ public final class DouyinApi {
             new java.util.concurrent.locks.ReentrantLock();
     private volatile JSONObject cachedSelfUser;
     private volatile long selfUserAt;
+    private volatile boolean addingAccount;
+
+    public boolean isAddingAccount() {
+        return addingAccount;
+    }
+
+    public void setAddingAccount(boolean value) {
+        addingAccount = value;
+    }
 
     public DouyinApi(CookieStore cookies) {
         this.cookies = cookies;
@@ -1811,20 +1820,58 @@ public final class DouyinApi {
     }
 
     public synchronized void logout() {
-        cachedSelfUser = null;
-        selfUserAt = 0;
-        likedInSession.clear();
-        likeRevision.incrementAndGet();
+        resetRuntimeSessionState();
         ticketGuard.clear();
         cookies.clear();
         loginSessionVersion();
-        initializedAt = 0;
-        msTokenCaptured = false;
         if (ink.pengfei.douyin.App.get() != null && ink.pengfei.douyin.App.get().store() != null) {
             ink.pengfei.douyin.App.get().store().clearRecent();
             ink.pengfei.douyin.App.get().store().setAccountName("");
             ink.pengfei.douyin.App.get().store().setAccountAvatar("");
         }
+    }
+
+    /** 准备添加新账号的干净扫码环境（不删除旧账号已保存在 AccountVault 中的数据）。 */
+    public synchronized void prepareForAddAccount() {
+        addingAccount = true;
+        resetRuntimeSessionState();
+        ticketGuard.reloadFromCookies();
+        cookies.clearForNewAccount();
+        loginSessionVersion();
+    }
+
+    /** 从 AccountVault 快照无损切换/恢复目标账号运行时会话。 */
+    public synchronized void restoreAccountSnapshot(JSONObject snapshot) {
+        addingAccount = false;
+        resetRuntimeSessionState();
+        cookies.importSnapshot(snapshot);
+        ticketGuard.reloadFromCookies();
+        String ms = cookies.get("msToken");
+        msTokenCaptured = cookies.isMsCaptured() || (ms != null && ms.length() > 120);
+        if (cookies.lastWebBootstrapMs() > 0L
+                && System.currentTimeMillis() - cookies.lastWebBootstrapMs() <= 25 * 60 * 1000L) {
+            initializedAt = android.os.SystemClock.elapsedRealtime();
+        }
+        loginSessionVersion();
+    }
+
+    private void resetRuntimeSessionState() {
+        synchronized (selfUserLock) {
+            cachedSelfUser = null;
+            selfUserAt = 0L;
+        }
+        likedInSession.clear();
+        likeRevision.incrementAndGet();
+        synchronized (recentGids) {
+            recentGids.clear();
+        }
+        resetLiveOffsets();
+        cachedCsrfToken = "";
+        cachedCsrfAt = 0L;
+        cachedCsrfSession = -1;
+        sessionDtrait = Dtrait.build();
+        initializedAt = 0L;
+        msTokenCaptured = false;
     }
 
     // ---------- SMS secondary verification (account_flow=verify) ----------
@@ -2092,10 +2139,14 @@ public final class DouyinApi {
                     cachedSelfUser = u;
                     selfUserAt = android.os.SystemClock.elapsedRealtime();
                     UserProfile up = UserProfile.from(u);
-                    if (up != null && ink.pengfei.douyin.App.get() != null
-                            && ink.pengfei.douyin.App.get().store() != null) {
-                        if (!up.nickname.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountName(up.nickname);
-                        if (!up.avatar.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountAvatar(up.avatar);
+                    if (up != null && ink.pengfei.douyin.App.get() != null) {
+                        if (ink.pengfei.douyin.App.get().store() != null) {
+                            if (!up.nickname.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountName(up.nickname);
+                            if (!up.avatar.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountAvatar(up.avatar);
+                        }
+                        if (ink.pengfei.douyin.App.get().accounts() != null) {
+                            ink.pengfei.douyin.App.get().accounts().updateActiveProfile(up);
+                        }
                     }
                     return u;
                 }
