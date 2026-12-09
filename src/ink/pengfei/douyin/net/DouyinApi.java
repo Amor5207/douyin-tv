@@ -1306,12 +1306,31 @@ public final class DouyinApi {
         return out;
     }
 
-    public List<Aweme> history() throws IOException {
+    private JSONObject fetchHistoryPage(long cursor) throws IOException {
         Map<String, String> p = base();
-        p.put("count", "30");
-        p.put("max_cursor", "0");
+        p.put("max_cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", "20");
+        p.put("directory", "0");
+        p.put("category", "0");
+        p.put("status", "-1");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
         p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/history/read/", p, HOST + "/user/self", true));
+        String path = "/aweme/v1/web/history/read/";
+        String referer = HOST + "/user/self?from_tab_name=main&showTab=record";
+        Http.Resp r = getAuthedJson(HOST, path, p, referer);
+        JSONObject o = json(r);
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            r = getJson(HOST, path, p, referer, true);
+            JSONObject fallback = json(r);
+            if (fallback != null) o = fallback;
+        }
+        return o;
+    }
+
+    public List<Aweme> history() throws IOException {
+        JSONObject o = fetchHistoryPage(0L);
         List<Aweme> out = new ArrayList<>();
         if (o != null) {
             for (Aweme a : Aweme.list(o.optJSONArray("aweme_list"))) {
@@ -1331,25 +1350,39 @@ public final class DouyinApi {
         int pages = Math.max(1, Math.min(8, maxPages));
         for (int page = 0; page < pages; page++) {
             try {
-                Map<String, String> p = base();
-                p.put("count", "30");
-                p.put("max_cursor", String.valueOf(cursor));
-                p.put("msToken", cookies.get("msToken"));
-                JSONObject o = json(getJson(HOST, "/aweme/v1/web/history/read/", p, HOST + "/user/self", true));
-                if (o == null || o.optInt("status_code", 0) != 0) break;
-                JSONArray arr = o.optJSONArray("aweme_list");
-                if (arr == null || arr.length() == 0) break;
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject item = arr.optJSONObject(i);
-                    if (item == null) continue;
-                    String id = Aweme.optId(item, "aweme_id");
-                    if (!id.isEmpty()) newestFirst.add(id);
+                JSONObject o = fetchHistoryPage(cursor);
+                int code = o == null ? -1 : o.optInt("status_code", -1);
+                if (o == null || code != 0) {
+                    Diag.w("feed", "history/read page=" + page + " status_code=" + code);
+                    break;
                 }
+                int before = newestFirst.size();
+                JSONArray arr = o.optJSONArray("aweme_list");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = Aweme.optId(item, "aweme_id");
+                        if (!id.isEmpty()) newestFirst.add(id);
+                    }
+                }
+                JSONObject dateMap = o.optJSONObject("aweme_date");
+                if (dateMap != null) {
+                    java.util.Iterator<String> keys = dateMap.keys();
+                    while (keys.hasNext()) {
+                        String id = keys.next();
+                        if (id != null && id.matches("[0-9]{6,22}") && !newestFirst.contains(id)) {
+                            newestFirst.add(id);
+                        }
+                    }
+                }
+                if (newestFirst.size() == before) break;
                 boolean more = o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false);
                 long next = o.optLong("max_cursor", 0L);
                 if (!more || next <= 0L || next == cursor) break;
                 cursor = next;
             } catch (Exception e) {
+                Diag.w("feed", "history/read page=" + page + " err=" + e.getClass().getSimpleName());
                 break;
             }
         }
