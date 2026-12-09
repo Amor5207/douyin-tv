@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.PlayProbe;
@@ -41,9 +42,13 @@ import ink.pengfei.douyin.util.PlayRoute;
 import ink.pengfei.douyin.util.PlaybackMemory;
 import ink.pengfei.douyin.util.VideoCache;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** 全屏视频页：Media3 ExoPlayer (TextureView 无感切集预热 + SimpleCache) + 自动隐藏控制层。 */
@@ -82,6 +87,9 @@ public class VideoPage extends FrameLayout {
     private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
     private static final long MIN_BYTE_PROGRESS = 96L * 1024L;
     private static final long MIN_BUFFER_MS_PROGRESS = 1500L;
+    /** 抖音 Web 时间轴弹幕按 32 秒分片，播放至分片末尾前 8 秒自动预取下一分片。 */
+    private static final long DANMAKU_SEGMENT_MS = 32000L;
+    private static final long DANMAKU_PREFETCH_AHEAD_MS = 8000L;
 
     /** 双解码器预热自适应开关：若老电视仅支持单路硬解导致后台预热失败，自动降级为仅磁盘缓存预载。 */
     private static boolean standbyDecoderAllowed = true;
@@ -130,8 +138,15 @@ public class VideoPage extends FrameLayout {
     private final SeekLine seek;
     private final View errorBox;
     private final DanmakuView danmaku;
-    private final List<String> danmakuQueue = new ArrayList<>();
-    private int danmakuPos;
+    private final List<DouyinApi.DanmakuEntry> timelineDanmaku = new ArrayList<>();
+    private final Set<String> loadedDanmakuIds = new HashSet<>();
+    private final Set<Integer> loadedDanmakuBuckets = new HashSet<>();
+    private final Set<String> emittedDanmakuKeys = new HashSet<>();
+    private final ArrayDeque<String> recentDanmakuTexts = new ArrayDeque<>(8);
+    private int danmakuCursor;
+    private long lastDanmakuMediaPos = -1L;
+    private long danmakuServerTotal = -1L;
+    private boolean danmakuFallbackTried;
     private long danmakuGeneration;
 
     private ExoPlayer player;
@@ -629,10 +644,27 @@ public class VideoPage extends FrameLayout {
         seek.setProgress(initDur > 0L && restorePosition > 0L
                 ? (int) Math.min(1000L, restorePosition * 1000L / initDur) : 0);
         time.setText(fmt(restorePosition) + " / " + fmt(initDur));
-        danmakuGeneration++;
-        danmakuQueue.clear();
-        danmakuPos = 0;
-        danmaku.clear();
+        if (!sameItem) {
+            danmakuGeneration++;
+            timelineDanmaku.clear();
+            loadedDanmakuIds.clear();
+            loadedDanmakuBuckets.clear();
+            emittedDanmakuKeys.clear();
+            recentDanmakuTexts.clear();
+            danmakuCursor = 0;
+            lastDanmakuMediaPos = -1L;
+            danmakuServerTotal = -1L;
+            danmakuFallbackTried = false;
+            danmaku.clear();
+        } else {
+            lastDanmakuMediaPos = -1L;
+            recentDanmakuTexts.clear();
+            if (restorePosition <= 0L) {
+                emittedDanmakuKeys.clear();
+                danmakuCursor = 0;
+                danmaku.clear();
+            }
+        }
         danmaku.setTopInsetPx(Ui.dp(getContext(), topBarVisible ? 56 : 6), false);
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
@@ -880,8 +912,8 @@ public class VideoPage extends FrameLayout {
                         if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
                         else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
                         Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
-                        if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                            loadDanmaku(item);
+                        if (wantPlay && item != null && App.get().store().danmakuOn()) {
+                            startTimelineDanmaku();
                         }
                         if (actions != null) actions.onVideoPlaying();
                     }
@@ -1098,53 +1130,193 @@ public class VideoPage extends FrameLayout {
         }
     }
 
-    private void loadDanmaku(final Aweme a) {
-        final long gen = ++danmakuGeneration;
-        Async.runBg(() -> App.get().api().comments(a.id, 40), (value, error) -> {
-            if (gen != danmakuGeneration) return;
-            List<String> list = value;
-            if ((list == null || list.isEmpty()) && a.desc != null && !a.desc.isEmpty()) {
-                list = new ArrayList<>();
-                list.add(a.desc);
+    private void startTimelineDanmaku() {
+        if (released || standbyMode || !wantPlay || item == null || !App.get().store().danmakuOn()) return;
+        long pos = prepared ? position() : Math.max(0L, restorePosition);
+        ensureDanmakuBucketsAround(pos);
+        handler.removeCallbacks(danmakuPump);
+        handler.postDelayed(danmakuPump, 120L);
+    }
+
+    private void ensureDanmakuBucketsAround(long posMs) {
+        final Aweme a = item;
+        if (a == null || a.id == null || a.id.isEmpty() || released || standbyMode) return;
+        if (danmakuServerTotal == 0L) return;
+        long dur = duration();
+        if (dur <= 0) dur = a.durationMs;
+        int bucket = (int) (Math.max(0L, posMs) / DANMAKU_SEGMENT_MS);
+        requestDanmakuBucket(a, bucket, dur);
+        long offsetInBucket = Math.max(0L, posMs) % DANMAKU_SEGMENT_MS;
+        if (offsetInBucket >= DANMAKU_SEGMENT_MS - DANMAKU_PREFETCH_AHEAD_MS) {
+            long nextStart = (bucket + 1L) * DANMAKU_SEGMENT_MS;
+            if (dur <= 0 || nextStart < dur) {
+                requestDanmakuBucket(a, bucket + 1, dur);
             }
-            danmakuQueue.clear();
-            if (list != null) {
-                for (String s : list) {
-                    if (s == null) continue;
-                    String t = s.trim();
-                    if (!t.isEmpty() && !danmakuQueue.contains(t)) danmakuQueue.add(t);
+        }
+    }
+
+    private void requestDanmakuBucket(final Aweme a, final int bucket, final long knownDur) {
+        if (bucket < 0 || bucket > 120 || !loadedDanmakuBuckets.add(bucket)) return;
+        final long gen = danmakuGeneration;
+        final long startMs = bucket * DANMAKU_SEGMENT_MS;
+        final long endMs = startMs + DANMAKU_SEGMENT_MS;
+        final long dur = Math.max(endMs, knownDur > 0 ? knownDur : a.durationMs);
+        Async.runBg(() -> App.get().api().danmakuSegment(a.id, dur, startMs, endMs), (seg, err) -> {
+            if (released || gen != danmakuGeneration || item != a) return;
+            if (seg == null) {
+                loadedDanmakuBuckets.remove(bucket);
+                if (timelineDanmaku.isEmpty() && !danmakuFallbackTried) {
+                    danmakuFallbackTried = true;
+                    loadFallbackCommentTimeline(a, gen, dur);
+                }
+                return;
+            }
+            danmakuServerTotal = seg.total;
+            if (!seg.entries.isEmpty()) {
+                boolean added = false;
+                for (DouyinApi.DanmakuEntry e : seg.entries) {
+                    String key = !e.id.isEmpty() ? e.id : (e.offsetMs + "|" + e.text);
+                    if (loadedDanmakuIds.add(key)) {
+                        timelineDanmaku.add(e);
+                        added = true;
+                    }
+                }
+                if (added) {
+                    Collections.sort(timelineDanmaku);
+                    long curPos = prepared ? position() : Math.max(0L, restorePosition);
+                    long anchor = lastDanmakuMediaPos >= 0L
+                            ? Math.min(lastDanmakuMediaPos, curPos)
+                            : Math.max(0L, curPos - 800L);
+                    danmakuCursor = lowerBoundDanmaku(timelineDanmaku, anchor);
                 }
             }
-            danmakuPos = 0;
-            handler.removeCallbacks(danmakuPump);
-            if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn() && wantPlay) {
-                handler.postDelayed(danmakuPump, 650);
+            if (App.get().store().danmakuOn() && wantPlay && !timelineDanmaku.isEmpty()) {
+                handler.removeCallbacks(danmakuPump);
+                handler.post(danmakuPump);
             }
         });
     }
 
+    /** 仅当时间轴弹幕接口网络异常(seg == null)时兜底：将去重评论均匀映射到视频时长内单次播放，绝不循环、绝不塞入标题。 */
+    private void loadFallbackCommentTimeline(final Aweme a, final long gen, final long knownDur) {
+        Async.runBg(() -> App.get().api().comments(a.id, 40), (value, error) -> {
+            if (released || gen != danmakuGeneration || item != a || !timelineDanmaku.isEmpty()) return;
+            if (value == null || value.isEmpty()) return;
+            List<String> clean = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (String s : value) {
+                if (s == null) continue;
+                String t = s.trim();
+                String norm = normalizeDanmakuText(t);
+                if (!norm.isEmpty() && seen.add(norm)) clean.add(t);
+            }
+            if (clean.isEmpty()) return;
+            long dur = duration();
+            if (dur <= 0) dur = knownDur > 0 ? knownDur : (a.durationMs > 0 ? a.durationMs : 30000L);
+            long span = Math.max(3000L, dur - 2000L);
+            int maxItems = Math.max(1, (int) (span / 1600L));
+            int count = Math.min(clean.size(), maxItems);
+            for (int i = 0; i < count; i++) {
+                long offset = 800L + (i * span) / count;
+                String text = clean.get(i);
+                String key = "fb_" + i + "_" + offset;
+                if (loadedDanmakuIds.add(key)) {
+                    timelineDanmaku.add(new DouyinApi.DanmakuEntry(key, offset, text));
+                }
+            }
+            Collections.sort(timelineDanmaku);
+            long curPos = prepared ? position() : Math.max(0L, restorePosition);
+            danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, curPos - 500L));
+            if (App.get().store().danmakuOn() && wantPlay) {
+                handler.removeCallbacks(danmakuPump);
+                handler.post(danmakuPump);
+            }
+        });
+    }
+
+    private static int lowerBoundDanmaku(List<DouyinApi.DanmakuEntry> list, long targetMs) {
+        int lo = 0, hi = list.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (list.get(mid).offsetMs < targetMs) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private static String normalizeDanmakuText(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("\\[[^\\]]{1,6}\\]", "")
+                .replaceAll("\\s+", "")
+                .trim();
+    }
+
+    private void onDanmakuUserSeek(long targetPosMs, long deltaMs) {
+        if (Math.abs(deltaMs) >= 3000L) danmaku.clear();
+        if (deltaMs < 0) {
+            emittedDanmakuKeys.clear();
+            recentDanmakuTexts.clear();
+        }
+        lastDanmakuMediaPos = -1L;
+        if (!timelineDanmaku.isEmpty()) {
+            danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, targetPosMs - 300L));
+        }
+        if (wantPlay && !standbyMode && App.get().store().danmakuOn()) {
+            ensureDanmakuBucketsAround(targetPosMs);
+        }
+    }
+
     private final Runnable danmakuPump = new Runnable() {
         @Override public void run() {
-            if (!wantPlay || released) return;
-            if (!App.get().store().danmakuOn()) {
-                handler.postDelayed(this, 1200);
+            if (!wantPlay || released || standbyMode || !App.get().store().danmakuOn()) return;
+            if (!isPlaying()) {
+                handler.postDelayed(this, 300L);
                 return;
             }
-            if (!danmakuQueue.isEmpty() && isPlaying()) {
-                if (danmakuPos >= danmakuQueue.size()) danmakuPos = 0;
-                danmaku.add(danmakuQueue.get(danmakuPos++), false);
+            long pos = position();
+            ensureDanmakuBucketsAround(pos);
+            if (!timelineDanmaku.isEmpty()) {
+                boolean jumpedBackward = lastDanmakuMediaPos >= 0L && pos + 800L < lastDanmakuMediaPos;
+                boolean jumpedForward = lastDanmakuMediaPos >= 0L && pos > lastDanmakuMediaPos + 2800L;
+                if (lastDanmakuMediaPos < 0L || jumpedBackward || jumpedForward) {
+                    if (jumpedBackward) {
+                        emittedDanmakuKeys.clear();
+                        recentDanmakuTexts.clear();
+                    }
+                    if ((jumpedBackward || jumpedForward) && Math.abs(pos - lastDanmakuMediaPos) >= 3500L) {
+                        danmaku.clear();
+                    }
+                    danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, pos - 700L));
+                }
+                int emittedNow = 0;
+                while (danmakuCursor < timelineDanmaku.size()) {
+                    DouyinApi.DanmakuEntry e = timelineDanmaku.get(danmakuCursor);
+                    if (e.offsetMs > pos + 150L) break;
+                    danmakuCursor++;
+                    if (e.offsetMs + 1500L < pos) continue;
+                    String key = !e.id.isEmpty() ? e.id : (e.offsetMs + "|" + e.text);
+                    if (!emittedDanmakuKeys.add(key)) continue;
+                    String norm = normalizeDanmakuText(e.text);
+                    if (norm.isEmpty() || recentDanmakuTexts.contains(norm)) continue;
+                    if (emittedNow < 2 && danmaku.add(e.text, false)) {
+                        emittedNow++;
+                        if (recentDanmakuTexts.size() >= 8) recentDanmakuTexts.pollFirst();
+                        recentDanmakuTexts.addLast(norm);
+                    }
+                }
             }
-            handler.postDelayed(this, 1050);
+            lastDanmakuMediaPos = pos;
+            handler.postDelayed(this, 200L);
         }
     };
 
     public void refreshDanmakuSettings() {
         danmaku.applySettings();
-        if (App.get().store().danmakuOn() && !danmakuQueue.isEmpty() && wantPlay) {
+        if (App.get().store().danmakuOn() && item != null && wantPlay && renderedFirstFrame) {
+            lastDanmakuMediaPos = -1L;
+            startTimelineDanmaku();
+        } else if (!App.get().store().danmakuOn()) {
             handler.removeCallbacks(danmakuPump);
-            handler.postDelayed(danmakuPump, 500);
-        } else if (App.get().store().danmakuOn() && danmakuQueue.isEmpty() && item != null && wantPlay) {
-            loadDanmaku(item);
         }
     }
 
@@ -1188,11 +1360,8 @@ public class VideoPage extends FrameLayout {
             if (renderedFirstFrame) {
                 hideCoverMask();
                 hideLoadingSpinner();
-                if (item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                    loadDanmaku(item);
-                } else if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                    handler.removeCallbacks(danmakuPump);
-                    handler.postDelayed(danmakuPump, 450);
+                if (item != null && App.get().store().danmakuOn()) {
+                    startTimelineDanmaku();
                 }
                 if (!firstFrameReported) {
                     firstFrameReported = true;
@@ -1653,6 +1822,7 @@ public class VideoPage extends FrameLayout {
                 try { player.seekTo(pos); } catch (Exception ignored) {}
             }
             lastTickSec = -1;
+            onDanmakuUserSeek(pos, deltaMs);
             updateProgress(pos, dur);
             return pos;
         }
@@ -1664,6 +1834,7 @@ public class VideoPage extends FrameLayout {
             long pos = Math.max(0L, Math.min(maxPos, cur + deltaMs));
             player.seekTo(pos);
             lastTickSec = -1;
+            onDanmakuUserSeek(pos, pos - cur);
             updateProgress(pos, dur);
             if (wantPlay && !userPaused && !standbyMode) {
                 if (!player.getPlayWhenReady()) player.setPlayWhenReady(true);

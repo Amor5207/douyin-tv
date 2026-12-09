@@ -636,6 +636,81 @@ public final class DouyinApi {
         return resolveSharePage(awemeId);
     }
 
+    public static final class DanmakuEntry implements Comparable<DanmakuEntry> {
+        public final String id;
+        public final long offsetMs;
+        public final String text;
+
+        public DanmakuEntry(String id, long offsetMs, String text) {
+            this.id = id == null ? "" : id;
+            this.offsetMs = Math.max(0L, offsetMs);
+            this.text = text == null ? "" : text;
+        }
+
+        @Override
+        public int compareTo(DanmakuEntry other) {
+            return Long.compare(this.offsetMs, other.offsetMs);
+        }
+    }
+
+    public static final class DanmakuSegment {
+        public final long startMs;
+        public final long endMs;
+        public final long total;
+        public final List<DanmakuEntry> entries = new ArrayList<>();
+
+        public DanmakuSegment(long startMs, long endMs, long total) {
+            this.startMs = startMs;
+            this.endMs = endMs;
+            this.total = total;
+        }
+    }
+
+    /**
+     * 拉取抖音原生时间轴弹幕分段（/aweme/v1/web/danmaku/get_v2/，服务端按 32 秒分片返回 offset_time 毫秒时间戳）。
+     * 返回 null 表示请求或解析失败；成功但无弹幕时返回 total=0 的空分段。
+     */
+    public DanmakuSegment danmakuSegment(String awemeId, long durationMs, long startMs, long endMs) {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return null;
+        try {
+            long cleanStart = Math.max(0L, startMs);
+            long cleanDur = Math.max(cleanStart + 32000L, durationMs > 0 ? durationMs : 60000L);
+            long cleanEnd = Math.max(cleanStart + 1000L, Math.min(cleanDur, endMs));
+            Map<String, String> p = base();
+            p.put("app_id", "1128");
+            p.put("format", "json");
+            p.put("group_id", awemeId);
+            p.put("item_id", awemeId);
+            p.put("duration", String.valueOf(cleanDur));
+            p.put("start_time", String.valueOf(cleanStart));
+            p.put("end_time", String.valueOf(cleanEnd));
+            String ms = cookies.get("msToken");
+            if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/danmaku/get_v2/", p, HOST + "/video/" + awemeId, false));
+            if (o == null || o.optInt("status_code", -1) != 0) return null;
+            long respStart = o.optLong("start_time", cleanStart);
+            long respEnd = o.optLong("end_time", cleanEnd);
+            long total = o.optLong("total", 0L);
+            DanmakuSegment seg = new DanmakuSegment(respStart, respEnd, total);
+            JSONArray arr = o.optJSONArray("danmaku_list");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item == null || item.optBoolean("is_ad", false)) continue;
+                    String text = item.optString("text", "").trim();
+                    if (text.isEmpty()) continue;
+                    String id = Aweme.optId(item, "danmaku_id");
+                    long offset = item.optLong("offset_time", 0L);
+                    seg.entries.add(new DanmakuEntry(id, offset, text));
+                }
+                Collections.sort(seg.entries);
+            }
+            return seg;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     public List<String> comments(String awemeId, int count) {
         List<String> out = new ArrayList<>();
         if (awemeId == null || awemeId.isEmpty()) return out;
