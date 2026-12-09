@@ -8,12 +8,12 @@
 
 抖音第三方 **Android 电视 / 投影仪客户端**
 
-[![Version](https://img.shields.io/badge/version-1.0.8-2ea44f?style=flat-square)](https://github.com/Amor5207/douyin-tv/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.0-fe2c55?style=flat-square)](https://github.com/benjamin1108/douyin-tv/releases/latest)
 [![Android](https://img.shields.io/badge/Android-6.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#系统要求与安装)
-[![Arch](https://img.shields.io/badge/arch-ARMv7%20%7C%20ARM64%20%7C%20x86%20%7C%20x86__64-16a34a?style=flat-square)](https://github.com/Amor5207/douyin-tv/releases/latest)
+[![Arch](https://img.shields.io/badge/arch-ARMv7%20%7C%20ARM64%20%7C%20x86%20%7C%20x86__64-16a34a?style=flat-square)](https://github.com/benjamin1108/douyin-tv/releases/latest)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
-[下载 1.0.8](https://github.com/Amor5207/douyin-tv/releases/latest) · [界面预览](#界面预览) · [功能特性](#功能特性) · [构建项目](#构建项目)
+[下载 1.1.0](https://github.com/benjamin1108/douyin-tv/releases/latest) · [更新日志](CHANGELOG.md) · [界面预览](#界面预览) · [功能特性](#功能特性) · [构建项目](#构建项目)
 
 <br>
 
@@ -23,13 +23,13 @@
 
 ## 简介
 
-**抖音TV 1.0.8** 是面向智能电视、投影仪与 Android TV 盒子的抖音第三方原生客户端：
+**抖音TV 1.1.0** 是面向智能电视、投影仪与 Android TV 盒子的抖音第三方原生客户端：
 
-- **纯原生大屏设计**：基于 1920×1080 大屏与遥控器方向键交互打造，无多余广告与复杂层级，打开即看推荐流与直播。
+- **纯原生大屏与抖音官方视觉**：全面采用抖音官方双色颤音音符图标与 TV 桌面横幅；切视频自动展示 4.5 秒原生抖音风格信息浮层（红心点赞、金星收藏、评论/分享计数、发布日期、IP 属地与背景音乐），并将倍速/旋转收折至 `···` 更多菜单。
+- **YouTube TV 式多账号免密切换**：冷启动弹出「谁在观看？」账号选择界面，完整快照保存多账号 Cookie 与 `TicketGuard` ECDSA 密钥对，已登录账号一键免扫码秒切，本地历史与去重库按账号严格隔离。
 - **全架构通用单包**：纯 Java 实现，不含平台原生 `.so` 库，单个安装包通用 **ARMv7（32 位）/ ARM64（64 位）/ x86 / x86_64** 架构，最低兼容 **Android 6.0（API 23）**。
-- **推荐流去重**：按账号持久化记住已看视频（最近 1000 条），重启或刷久了也不再重复推送；观看历史按条带签名上报，登录后会把手机端看过的视频并入去重池。
-- **高清流畅播放**：内置 Media3 ExoPlayer 硬件解码，支持 1080P / HEVC / 4K 高码率直链播放；起播前并行探测播放线路并记住最快的线路，后续优先直开，线路变慢时重新探测。
-- **稳定的直播加载**：直播流首次失败会原地重试再换源，弱网下不再频繁跳过直播间。
+- **深度推荐流去重与时效过滤**：推荐接口全量携带 `TicketGuard` 登录态签名、同步最近 15 页（300 条）跨设备云端观看历史并实时回传已读反馈，内置新作品时效过滤（默认过滤超过 30 天的旧库存视频，可在设置切换），彻底告别重复刷到旧视频；刷新推荐流时保持当前画面无缝过渡，告别黑屏转圈。
+- **真实时间轴弹幕与右侧评论抽屉**：接入抖音官方 `danmaku/get_v2` 时间轴弹幕接口，弹幕精准对齐播放毫秒进度且随顶部栏自动上移避让；独立右侧大屏评论抽屉支持楼中楼回复展开。
 
 ---
 
@@ -74,8 +74,8 @@
 
 | 项目 | 数值 |
 | --- | --- |
-| 当前版本 | `1.0.8` |
-| 内部版本号 | `1008` |
+| 当前版本 | `1.1.0` |
+| 内部版本号 | `1100` |
 | Android 包名 | `ink.pengfei.douyin` |
 
 ---
@@ -89,7 +89,7 @@
 | 解码能力 | 支持 H.264 / H.265 硬件解码 |
 | 架构兼容 | 纯 Java 实现，32 位 / 64 位 ARM 与 x86 全架构通用 |
 
-1. 从 [Releases](https://github.com/Amor5207/douyin-tv/releases/latest) 下载 `DouyinTV-1.0.8.apk`。
+1. 从 [Releases](https://github.com/benjamin1108/douyin-tv/releases/latest) 下载 `DouyinTV-1.1.0.apk`。
 2. 通过 U 盘、局域网传输或 ADB 安装到电视或投影仪。
 3. 打开应用后使用手机抖音 App 扫码登录即可开始刷视频、看直播。
 
@@ -118,7 +118,7 @@ sh build.sh
 如需自定义版本号或签名密钥，可通过环境变量覆盖：
 
 ```shell
-DOUYIN_VERSION_NAME=1.0.8 DOUYIN_VERSION_CODE=1008 sh build.sh
+DOUYIN_VERSION_NAME=1.1.0 DOUYIN_VERSION_CODE=1100 sh build.sh
 ```
 
 首次构建时若 `libs/media3/jars` 不存在，脚本会自动运行 `tools/FetchMedia3.java` 拉取 Media3 1.5.1 依赖并预编译 DEX。
