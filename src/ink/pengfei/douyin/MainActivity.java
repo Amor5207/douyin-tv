@@ -666,6 +666,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                 Ui.fadeOut(loadingLayer, 220);
                 preloadOtherTabs();
                 if (selected == TAB_FEED) {
+                    feed.play();
                     if (dockOpen) {
                         feed.showChrome(false);
                         focusNavTab(TAB_FEED, false);

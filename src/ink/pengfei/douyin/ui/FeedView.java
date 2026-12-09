@@ -696,6 +696,7 @@ public class FeedView extends FrameLayout {
                 oldPage.setTranslationY(0f);
                 slotIndex[oldSlot] = -1;
                 transitioning = false;
+                if (advanceWhenReady()) return;
                 if (token == switchToken && App.get().store().preload() && index + 1 < items.size()) {
                     schedulePreloadAround(index);
                 }
@@ -752,7 +753,9 @@ public class FeedView extends FrameLayout {
     }
 
     public void clearItems() {
+        boolean keepPlayback = playbackEnabled;
         stop();
+        playbackEnabled = keepPlayback;
         cancelSlideTransition();
         cancelErrorSkip();
         waitingForNext = -1;

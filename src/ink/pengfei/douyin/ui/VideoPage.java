@@ -140,6 +140,7 @@ public class VideoPage extends FrameLayout {
     private boolean wantPlay;
     private boolean userPaused;
     private boolean rebufferPaused;
+    private long rebufferPausedAt;
     private boolean standbyMode;
     private boolean detailRefreshed;
     private long itemGeneration;
@@ -1682,12 +1683,17 @@ public class VideoPage extends FrameLayout {
                     if (!wantPlay || userPaused || standbyMode
                             || player.getPlaybackState() == Player.STATE_ENDED) {
                         rebufferPaused = false;
+                        rebufferPausedAt = 0L;
                         tickerRunning = false;
                         return;
                     }
-                    boolean nearEnd = dur > 0 && (dur - pos) <= 5500L && buf >= dur - 500L;
-                    if (ahead >= 5000L || nearEnd) {
+                    boolean reachedEof = dur > 0 && buf >= dur - 1500L;
+                    boolean loadingDone = !player.isLoading() && ahead > 0;
+                    boolean waitedTooLong = rebufferPausedAt > 0L
+                            && SystemClock.elapsedRealtime() - rebufferPausedAt >= 6000L;
+                    if (ahead >= 5000L || reachedEof || loadingDone || waitedTooLong) {
                         rebufferPaused = false;
+                        rebufferPausedAt = 0L;
                         hideLoadingSpinner();
                         player.setPlayWhenReady(true);
                         Diag.i("player", "low-buffer-resume pos=" + pos + " ahead=" + ahead);
@@ -1702,6 +1708,7 @@ public class VideoPage extends FrameLayout {
                     if (prepared && renderedFirstFrame && wantPlay && !userPaused && !standbyMode
                             && dur > 8000L && (dur - pos) > 6000L && ahead < 500L) {
                         rebufferPaused = true;
+                        rebufferPausedAt = SystemClock.elapsedRealtime();
                         VideoCache.cancelPreload();
                         player.setPlayWhenReady(false);
                         spinner.setVisibility(VISIBLE);
