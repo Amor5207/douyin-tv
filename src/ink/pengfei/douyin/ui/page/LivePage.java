@@ -130,6 +130,10 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         if (feed != null) feed.dismissInfoIfOpen(restoreFocus);
     }
 
+    public boolean dismissUiMenu() {
+        return feed != null && feed.dismissUiMenu();
+    }
+
     @Override
     public boolean onBack() {
         return false;

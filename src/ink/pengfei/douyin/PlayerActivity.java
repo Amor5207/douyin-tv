@@ -48,6 +48,7 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     private long cursor;
     private Pager pager;
     private boolean sharedSource;
+    private boolean backDown;
 
     public static void openSingle(Context c, Aweme a) {
         if (a == null) return;
@@ -340,18 +341,41 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     @Override
     protected void onPause() {
         super.onPause();
+        backDown = false;
         if (feed != null) feed.stop();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        backDown = false;
         if (feed != null) feed.play();
     }
 
     @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int key = event.getKeyCode();
+        if (key == android.view.KeyEvent.KEYCODE_BACK
+                || key == android.view.KeyEvent.KEYCODE_ESCAPE
+                || key == android.view.KeyEvent.KEYCODE_BUTTON_B) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) backDown = true;
+                return true;
+            }
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                boolean fire = backDown && !event.isCanceled();
+                backDown = false;
+                if (fire) onBackPressed();
+                return true;
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
-        if (feed != null && feed.dismissChromeIfOpen()) return;
+        if (feed != null && feed.dismissUiMenu()) return;
         super.onBackPressed();
     }
 

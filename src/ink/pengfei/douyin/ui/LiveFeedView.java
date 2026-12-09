@@ -116,6 +116,16 @@ public class LiveFeedView extends android.widget.FrameLayout {
         return rooms;
     }
 
+    public boolean dismissUiMenu() {
+        LivePageView cur = pages[curSlot];
+        if (cur != null && cur.isInfoVisible()) {
+            cur.hideInfoLayer();
+            requestFocus();
+            return true;
+        }
+        return false;
+    }
+
     public boolean dismissInfoIfOpen() {
         LivePageView cur = pages[curSlot];
         if (cur != null && cur.isInfoVisible()) {

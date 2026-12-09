@@ -38,6 +38,7 @@ import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
 import ink.pengfei.douyin.util.PlayProbe;
 import ink.pengfei.douyin.util.PlayRoute;
+import ink.pengfei.douyin.util.PlaybackMemory;
 import ink.pengfei.douyin.util.VideoCache;
 
 import java.util.ArrayList;
@@ -98,8 +99,16 @@ public class VideoPage extends FrameLayout {
     private final SurfaceView surfaceView;
     private final TextureView textureView;
     private final ProgressBar spinner;
+    private final LinearLayout centerControls;
+    private final FrameLayout rewindToggle;
+    private final IconView rewindToggleIcon;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
+    private final FrameLayout forwardToggle;
+    private final IconView forwardToggleIcon;
+    private boolean centerOkDown;
+    private boolean centerOkRepeated;
+    private boolean chromeBackDown;
     private final TextView author;
     private final TextView desc;
     private final TextView meta;
@@ -216,7 +225,7 @@ public class VideoPage extends FrameLayout {
             return;
         }
         Diag.w("player", "rebuffer-watchdog buffered=" + buffered + " idx=" + urlIndex);
-        restorePosition = position();
+        restorePosition = Math.max(restorePosition, position());
         tryNextUrl();
     };
     private final Runnable firstFrameTimeout = () -> {
@@ -339,7 +348,30 @@ public class VideoPage extends FrameLayout {
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 
-        // 中间播放/暂停圆形按钮
+        // 中间控制按钮组：后退 5s / 播放暂停 / 快进 5s
+        centerControls = Ui.row(c);
+        centerControls.setGravity(Gravity.CENTER);
+        centerControls.setClipChildren(false);
+        centerControls.setClipToPadding(false);
+
+        rewindToggle = new FrameLayout(c);
+        rewindToggle.setId(View.generateViewId());
+        rewindToggle.setFocusable(false);
+        rewindToggle.setClickable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) rewindToggle.setDefaultFocusHighlightEnabled(false);
+        rewindToggle.setContentDescription("后退 5 秒");
+        rewindToggleIcon = new IconView(c, IconView.REWIND, 24);
+        rewindToggle.addView(rewindToggleIcon, new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
+        rewindToggle.setOnClickListener(v -> {
+            if (actions != null) actions.onSeek(-5);
+            resetChromeTimeout();
+        });
+        rewindToggle.setOnFocusChangeListener((v, has) -> {
+            paintCenterToggle();
+            if (has) resetChromeTimeout();
+        });
+        centerControls.addView(rewindToggle, Ui.lp(Ui.dp(c, 56), Ui.dp(c, 56)));
+
         centerToggle = new FrameLayout(c);
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
@@ -356,8 +388,29 @@ public class VideoPage extends FrameLayout {
             paintCenterToggle();
             if (has) resetChromeTimeout();
         });
+        centerControls.addView(centerToggle, Ui.margin(Ui.dp(c, 72), Ui.dp(c, 72),
+                Ui.dp(c, 22), 0, Ui.dp(c, 22), 0));
+
+        forwardToggle = new FrameLayout(c);
+        forwardToggle.setId(View.generateViewId());
+        forwardToggle.setFocusable(false);
+        forwardToggle.setClickable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) forwardToggle.setDefaultFocusHighlightEnabled(false);
+        forwardToggle.setContentDescription("快进 5 秒");
+        forwardToggleIcon = new IconView(c, IconView.FAST_FORWARD, 24);
+        forwardToggle.addView(forwardToggleIcon, new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
+        forwardToggle.setOnClickListener(v -> {
+            if (actions != null) actions.onSeek(5);
+            resetChromeTimeout();
+        });
+        forwardToggle.setOnFocusChangeListener((v, has) -> {
+            paintCenterToggle();
+            if (has) resetChromeTimeout();
+        });
+        centerControls.addView(forwardToggle, Ui.lp(Ui.dp(c, 56), Ui.dp(c, 56)));
+
         paintCenterToggle();
-        addView(centerToggle, new LayoutParams(Ui.dp(c, 72), Ui.dp(c, 72), Gravity.CENTER));
+        addView(centerControls, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         errorBox = buildError();
         LayoutParams ep = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -414,14 +467,24 @@ public class VideoPage extends FrameLayout {
 
     private void paintCenterToggle() {
         Context c = getContext();
-        boolean focused = centerToggle.hasFocus();
         boolean showPlay = userPaused || !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
-        centerToggle.setBackground(focused
-                ? Ui.pill(c, 0xFFC6ED92)
-                : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
-        centerToggleIcon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
+        paintRoundControl(c, rewindToggle, rewindToggleIcon, 28);
+        paintRoundControl(c, centerToggle, centerToggleIcon, 36);
+        paintRoundControl(c, forwardToggle, forwardToggleIcon, 28);
+    }
+
+    private static void paintRoundControl(Context c, FrameLayout btn, IconView icon, int radiusDp) {
+        if (btn == null || icon == null) return;
+        boolean focused = btn.hasFocus();
+        btn.setBackground(focused
+                ? Ui.pill(c, 0xFFC6ED92)
+                : Ui.roundStroke(c, 0x59000000, radiusDp, 0x40FFFFFF, 1));
+        icon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
+        float scale = focused ? 1.08f : 1f;
+        btn.setScaleX(scale);
+        btn.setScaleY(scale);
     }
 
     private Ui.IconButton actionButton(LinearLayout col, String label, String description,
@@ -514,7 +577,10 @@ public class VideoPage extends FrameLayout {
         userPaused = false;
         standbyMode = false;
         lastTickSec = -1;
-        restorePosition = 0;
+        long savedPos = a == null ? 0L : PlaybackMemory.get(a.id);
+        long initDur = a == null ? 0L : a.durationMs;
+        if (initDur > 0L && savedPos >= initDur) savedPos = 0L;
+        restorePosition = savedPos;
         liked = a != null && a.userDigged == 1;
         prepared = false;
         renderedFirstFrame = false;
@@ -530,8 +596,9 @@ public class VideoPage extends FrameLayout {
         meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
                 + " · 分享 " + Ui.count(a.shareCount));
         setDigg(a == null ? 0 : a.diggCount, liked);
-        seek.setProgress(0);
-        time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
+        seek.setProgress(initDur > 0L && restorePosition > 0L
+                ? (int) Math.min(1000L, restorePosition * 1000L / initDur) : 0);
+        time.setText(fmt(restorePosition) + " / " + fmt(initDur));
         danmakuGeneration++;
         danmakuQueue.clear();
         danmakuPos = 0;
@@ -687,14 +754,26 @@ public class VideoPage extends FrameLayout {
                         if (!standbyMode && wantPlay && !renderedFirstFrame) scheduleFirstFrameWatchdog();
                         if (renderedFirstFrame && !standbyMode) hideLoadingSpinner();
                         applyVideoSize(exo.getVideoSize());
-                        if (!standbyMode && restorePosition > 0) {
+                        if (restorePosition > 0) {
                             long target = restorePosition;
-                            restorePosition = 0;
-                            exo.seekTo(target);
+                            if (!standbyMode) restorePosition = 0;
+                            long dur = exo.getDuration();
+                            if (dur > 0 && dur != C.TIME_UNSET && target >= dur - 1000L) {
+                                if (item != null) PlaybackMemory.clear(item.id);
+                                exo.seekTo(0);
+                            } else if (Math.abs(exo.getCurrentPosition() - target) > 1500L) {
+                                exo.seekTo(target);
+                            }
+                            if (!standbyMode && dur > 0 && dur != C.TIME_UNSET) {
+                                updateProgress(Math.max(0, exo.getCurrentPosition()), dur);
+                            }
                         }
                         if (!standbyMode && exo.isPlaying()) startTicker();
                     } else if (playbackState == Player.STATE_ENDED) {
                         stopTicker();
+                        if (!standbyMode && item != null) {
+                            PlaybackMemory.clear(item.id);
+                        }
                         Diag.i("player", "state=ended idx=" + urlIndex);
                         if (!standbyMode && wantPlay && App.get().store().autoNext() && ended != null) {
                             ended.run();
@@ -771,7 +850,11 @@ public class VideoPage extends FrameLayout {
                 }
             });
 
-            exo.setMediaItem(MediaItem.fromUri(url));
+            if (restorePosition > 0) {
+                exo.setMediaItem(MediaItem.fromUri(url), restorePosition);
+            } else {
+                exo.setMediaItem(MediaItem.fromUri(url));
+            }
             exo.setPlayWhenReady(!standbyMode && wantPlay);
             exo.prepare();
             if (!standbyMode) scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
@@ -1029,6 +1112,7 @@ public class VideoPage extends FrameLayout {
             return;
         }
         try {
+            if (wasStandby && prepared) restorePosition = 0;
             if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
@@ -1088,8 +1172,13 @@ public class VideoPage extends FrameLayout {
 
     /** 退到后台或切换页面时保存当前进度并释放硬件解码器，防止多页面占用解码资源。 */
     public void saveAndReleasePlayer() {
-        long pos = position();
-        if (pos > 0) restorePosition = pos;
+        if (prepared && item != null) {
+            long pos = position();
+            long dur = duration();
+            if (dur <= 0) dur = item.durationMs;
+            PlaybackMemory.save(item.id, pos, dur);
+            restorePosition = PlaybackMemory.get(item.id);
+        }
         wantPlay = false;
         userPaused = false;
         standbyMode = false;
@@ -1107,9 +1196,14 @@ public class VideoPage extends FrameLayout {
     }
 
     public void reloadQuality() {
-        long pos = position();
+        long pos = prepared ? position() : restorePosition;
+        if (item != null && pos > 0) {
+            long dur = duration();
+            if (dur <= 0) dur = item.durationMs;
+            PlaybackMemory.save(item.id, pos, dur);
+        }
         setAweme(item, wantPlay);
-        restorePosition = pos;
+        if (pos > 0) restorePosition = pos;
     }
 
     public void applyRepeatSetting() {
@@ -1128,9 +1222,15 @@ public class VideoPage extends FrameLayout {
     // ------------------------------------------------------------ 控制层显示/隐藏
 
     private void setControlsFocusable(boolean focusable) {
-        if (centerToggle != null) {
-            centerToggle.setFocusable(focusable);
-            centerToggle.setFocusableInTouchMode(focusable);
+        if (centerControls != null) {
+            centerControls.setDescendantFocusability(focusable
+                    ? FOCUS_AFTER_DESCENDANTS : FOCUS_BLOCK_DESCENDANTS);
+        }
+        for (View btn : new View[]{rewindToggle, centerToggle, forwardToggle}) {
+            if (btn != null) {
+                btn.setFocusable(focusable);
+                btn.setFocusableInTouchMode(focusable);
+            }
         }
         if (rightRail != null) {
             rightRail.setDescendantFocusability(focusable
@@ -1138,12 +1238,26 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    private void syncProgressUi() {
+        long pos = prepared ? position() : restorePosition;
+        long dur = duration();
+        if (dur <= 0 && item != null) dur = item.durationMs;
+        if (dur > 0) {
+            seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
+        }
+        lastTickSec = Math.max(0L, pos / 1000L);
+        time.setText(fmt(pos) + " / " + fmt(dur));
+    }
+
     private void applyChromeVisibilityNow(boolean visible, boolean notifyHost) {
         chromeVisible = visible;
+        chromeBackDown = false;
+        centerOkDown = false;
+        centerOkRepeated = false;
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -1161,9 +1275,11 @@ public class VideoPage extends FrameLayout {
         boolean opening = !chromeVisible;
         handler.removeCallbacks(hideChromeTask);
         chromeVisible = true;
+        chromeBackDown = false;
         setControlsFocusable(true);
+        syncProgressUi();
         paintCenterToggle();
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             if (opening) v.setAlpha(0f);
             v.setVisibility(VISIBLE);
@@ -1179,8 +1295,11 @@ public class VideoPage extends FrameLayout {
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
         chromeVisible = false;
+        chromeBackDown = false;
+        centerOkDown = false;
+        centerOkRepeated = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (final View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {
@@ -1215,11 +1334,29 @@ public class VideoPage extends FrameLayout {
         focusRightRail();
     }
 
+    public void focusRewindToggle() {
+        if (!chromeVisible) showChrome();
+        rewindToggle.requestFocus();
+        rewindToggle.post(() -> {
+            if (chromeVisible && !hasControlFocus()) rewindToggle.requestFocus();
+        });
+        resetChromeTimeout();
+    }
+
     public void focusCenterToggle() {
         if (!chromeVisible) showChrome();
         centerToggle.requestFocus();
         centerToggle.post(() -> {
             if (chromeVisible && !hasControlFocus()) centerToggle.requestFocus();
+        });
+        resetChromeTimeout();
+    }
+
+    public void focusForwardToggle() {
+        if (!chromeVisible) showChrome();
+        forwardToggle.requestFocus();
+        forwardToggle.post(() -> {
+            if (chromeVisible && !hasControlFocus()) forwardToggle.requestFocus();
         });
         resetChromeTimeout();
     }
@@ -1233,6 +1370,26 @@ public class VideoPage extends FrameLayout {
         resetChromeTimeout();
     }
 
+    public void moveChromeHorizontalFocus(int dir) {
+        if (!chromeVisible) return;
+        if (isRewindFocused()) {
+            if (dir > 0) focusCenterToggle();
+            else resetChromeTimeout();
+        } else if (isCenterToggleFocused()) {
+            if (dir < 0) focusRewindToggle();
+            else focusForwardToggle();
+        } else if (isForwardFocused()) {
+            if (dir < 0) focusCenterToggle();
+            else focusRightRail();
+        } else if (isRightRailFocused()) {
+            if (dir < 0) focusForwardToggle();
+            else resetChromeTimeout();
+        } else {
+            if (dir < 0) focusRewindToggle();
+            else focusRightRail();
+        }
+    }
+
     public void resetChromeTimeout() {
         handler.removeCallbacks(hideChromeTask);
         if (chromeVisible && !userPaused && wantPlay) {
@@ -1240,8 +1397,20 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    public boolean isRewindFocused() {
+        return rewindToggle != null && rewindToggle.hasFocus();
+    }
+
     public boolean isCenterToggleFocused() {
         return centerToggle != null && centerToggle.hasFocus();
+    }
+
+    public boolean isForwardFocused() {
+        return forwardToggle != null && forwardToggle.hasFocus();
+    }
+
+    public boolean isCenterControlsFocused() {
+        return isRewindFocused() || isCenterToggleFocused() || isForwardFocused();
     }
 
     public boolean isRightRailFocused() {
@@ -1252,7 +1421,7 @@ public class VideoPage extends FrameLayout {
     }
 
     public boolean hasControlFocus() {
-        return isCenterToggleFocused() || isRightRailFocused();
+        return isCenterControlsFocused() || isRightRailFocused();
     }
 
     public boolean isChromeVisible() {
@@ -1261,8 +1430,8 @@ public class VideoPage extends FrameLayout {
 
     /**
      * 控制层显示期间的遥控器处理：
-     * - 焦点在中间播放/暂停键：确认切换播放/暂停，↑ 进顶部导航，↓ 隐藏控制层，→ 去右侧图标栏，← 隐藏控制层。
-     * - 焦点在右侧图标栏：↑/↓ 切换 5 个图标（顶部再按 ↑ 进顶部导航），← 回到中间播放/暂停键，返回隐藏控制层。
+     * - 焦点在中间控制组（后退/播放暂停/快进）：确认触发对应动作，↑ 进顶部导航，↓ 隐藏控制层，左右切换焦点。
+     * - 焦点在右侧图标栏：↑/↓ 切换 5 个图标（顶部再按 ↑ 进顶部导航），← 回到快进键，返回隐藏控制层。
      */
     public boolean handleChromeKey(KeyEvent event) {
         if (!chromeVisible) return false;
@@ -1270,8 +1439,15 @@ public class VideoPage extends FrameLayout {
         int act = event.getAction();
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
                 || key == KeyEvent.KEYCODE_BUTTON_B) {
-            if (act == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                hideChrome();
+            if (act == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) chromeBackDown = true;
+                return true;
+            }
+            if (act == KeyEvent.ACTION_UP) {
+                boolean fire = chromeBackDown && !event.isCanceled();
+                chromeBackDown = false;
+                if (fire) hideChrome();
+                return true;
             }
             return true;
         }
@@ -1279,7 +1455,7 @@ public class VideoPage extends FrameLayout {
             if (!hasControlFocus()) return false;
             if (act == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 resetChromeTimeout();
-                if (isCenterToggleFocused()) {
+                if (isCenterControlsFocused()) {
                     if (key == KeyEvent.KEYCODE_DPAD_UP) {
                         if (actions != null) actions.onExitToNavigation();
                     } else {
@@ -1295,16 +1471,33 @@ public class VideoPage extends FrameLayout {
                 || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             if (act == KeyEvent.ACTION_DOWN) {
                 resetChromeTimeout();
+                if (event.getRepeatCount() == 0) {
+                    centerOkDown = true;
+                    centerOkRepeated = false;
+                } else if (centerOkDown && (isRewindFocused() || isForwardFocused())) {
+                    centerOkRepeated = true;
+                    if (isRewindFocused()) rewindToggle.performClick();
+                    else forwardToggle.performClick();
+                }
                 return true;
             }
-            if (act == KeyEvent.ACTION_UP && !event.isCanceled() && event.getRepeatCount() == 0) {
-                resetChromeTimeout();
-                if (isCenterToggleFocused()) {
-                    centerToggle.performClick();
-                } else {
-                    View focused = findFocusedRightControl();
-                    if (focused != null) focused.performClick();
-                    else focusCenterToggle();
+            if (act == KeyEvent.ACTION_UP) {
+                boolean shouldClick = centerOkDown && !centerOkRepeated && !event.isCanceled();
+                centerOkDown = false;
+                centerOkRepeated = false;
+                if (shouldClick) {
+                    resetChromeTimeout();
+                    if (isRewindFocused()) {
+                        rewindToggle.performClick();
+                    } else if (isCenterToggleFocused()) {
+                        centerToggle.performClick();
+                    } else if (isForwardFocused()) {
+                        forwardToggle.performClick();
+                    } else {
+                        View focused = findFocusedRightControl();
+                        if (focused != null) focused.performClick();
+                        else focusCenterToggle();
+                    }
                 }
             }
             return true;
@@ -1356,6 +1549,10 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    public boolean isPrepared() {
+        return player != null && prepared && !released;
+    }
+
     public boolean isPlaying() {
         try {
             return player != null && player.isPlaying();
@@ -1369,10 +1566,16 @@ public class VideoPage extends FrameLayout {
         try {
             long dur = player.getDuration();
             if (dur <= 0 || dur == C.TIME_UNSET) return -1;
-            long pos = Math.max(0, Math.min(dur - 1L, player.getCurrentPosition() + deltaMs));
+            long maxPos = deltaMs > 0 ? Math.max(0L, dur - 500L) : Math.max(0L, dur - 1L);
+            long cur = Math.max(0L, player.getCurrentPosition());
+            long pos = Math.max(0L, Math.min(maxPos, cur + deltaMs));
             player.seekTo(pos);
             lastTickSec = -1;
             updateProgress(pos, dur);
+            if (wantPlay && !userPaused && !standbyMode) {
+                if (!player.getPlayWhenReady()) player.setPlayWhenReady(true);
+                startTicker();
+            }
             return pos;
         } catch (Exception ignored) {
             return -1;
@@ -1426,17 +1629,21 @@ public class VideoPage extends FrameLayout {
     }
 
     private void updateProgress(long pos, long dur) {
+        long cleanDur = dur == C.TIME_UNSET ? 0 : dur;
+        if (cleanDur > 0) {
+            seek.setProgress((int) Math.min(1000L, pos * 1000L / cleanDur));
+        }
         if (chromeVisible) {
-            if (dur > 0 && dur != C.TIME_UNSET) {
-                seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
-            }
             long sec = Math.max(0L, pos / 1000L);
             if (sec != lastTickSec) {
                 lastTickSec = sec;
-                time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur));
+                time.setText(fmt(pos) + " / " + fmt(cleanDur));
             }
         }
-        if (listener != null) listener.onProgress(this, pos, dur == C.TIME_UNSET ? 0 : dur);
+        if (item != null && !standbyMode && prepared) {
+            PlaybackMemory.save(item.id, pos, cleanDur);
+        }
+        if (listener != null) listener.onProgress(this, pos, cleanDur);
     }
 
     private void startTicker() {

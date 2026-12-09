@@ -150,10 +150,10 @@ public final class IconDrawable extends Drawable {
                 boolean back = type == IconView.REWIND;
                 arcArrowAt(canvas, 12, 13.2f, 7.4f, back ? -150 : -30, back ? -296 : 296, 2.6f);
                 fill(null);
-                paint.setTextSize(7.4f);
+                paint.setTextSize(8.2f);
                 paint.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                 paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("10", 12, 15.85f, paint);
+                canvas.drawText("5", 12, 16.0f, paint);
                 break;
             }
             case IconView.SPEED:

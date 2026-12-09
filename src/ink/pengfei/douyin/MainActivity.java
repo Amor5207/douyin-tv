@@ -800,8 +800,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
-        if ((key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
-                || key == KeyEvent.KEYCODE_BUTTON_B) && feed != null && !feed.menuOpen()) {
+        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
+                || key == KeyEvent.KEYCODE_BUTTON_B) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (event.getRepeatCount() == 0) backDown = true;
                 return true;
@@ -844,9 +844,20 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private void handleBack() {
+        if (selected == TAB_FEED && feed != null && feed.menuOpen()) {
+            feed.dismissUiMenu();
+            return;
+        }
         View focus = getCurrentFocus();
         boolean inBar = dockOpen || (focus != null && isUnder(dockHost, focus));
         if (!inBar) {
+            if (selected == TAB_FEED && feed != null && feed.dismissUiMenu()) {
+                return;
+            }
+            if (selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage
+                    && ((LivePage) pages[TAB_LIVE]).dismissUiMenu()) {
+                return;
+            }
             if (selected != TAB_FEED && selected != TAB_LIVE && pages[selected] != null) {
                 pages[selected].onBack();
             }

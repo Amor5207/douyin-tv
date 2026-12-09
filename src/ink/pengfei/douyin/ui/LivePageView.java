@@ -67,6 +67,7 @@ public class LivePageView extends FrameLayout {
     private final IconView centerToggleIcon;
     private final TextView error;
     private boolean infoVisible = false;
+    private boolean infoBackDown = false;
     private final DanmakuView danmaku;
     private final LinearLayout info;
     private final TextView nickView;
@@ -464,11 +465,12 @@ public class LivePageView extends FrameLayout {
         }
     }
 
-    private void hideInfoLayer() {
+    public void hideInfoLayer() {
         handler.removeCallbacks(hideInfo);
         boolean wasVisible = infoVisible;
         boolean hadFocus = hasControlFocus();
         infoVisible = false;
+        infoBackDown = false;
         setControlsFocusable(false);
         for (final View v : new View[]{info, bottomShade, centerToggle}) {
             v.animate().cancel();
@@ -487,8 +489,15 @@ public class LivePageView extends FrameLayout {
         int act = event.getAction();
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
                 || key == KeyEvent.KEYCODE_BUTTON_B) {
-            if (act == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                hideInfoLayer();
+            if (act == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) infoBackDown = true;
+                return true;
+            }
+            if (act == KeyEvent.ACTION_UP) {
+                boolean fire = infoBackDown && !event.isCanceled();
+                infoBackDown = false;
+                if (fire) hideInfoLayer();
+                return true;
             }
             return true;
         }

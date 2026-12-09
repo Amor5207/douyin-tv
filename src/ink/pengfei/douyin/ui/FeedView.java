@@ -21,6 +21,7 @@ import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.widget.FocusScrollView;
 import ink.pengfei.douyin.util.Async;
+import ink.pengfei.douyin.util.PlaybackMemory;
 import ink.pengfei.douyin.util.VideoCache;
 
 import java.util.ArrayList;
@@ -30,7 +31,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 全屏推荐流。长按左右方向键快退或快进，短按左右移动焦点，上下切换视频。
+ * 全屏推荐流。未呼出控制层时短按/长按左右方向键快退或快进，控制层显示时左右移动焦点，上下切换视频。
  * 单击 OK 播放/暂停，双击 OK 点赞，长按 OK 打开操作面板。鼠标点击全部可用。
  */
 public class FeedView extends FrameLayout {
@@ -75,8 +76,9 @@ public class FeedView extends FrameLayout {
     private FrameLayout menu;
     private Aweme menuAweme;
     private boolean resumeAfterPanel;
+    private boolean menuBackDown;
 
-    private static final long LONG_PRESS_SEEK_MS = 400L;
+    private static final long LONG_PRESS_SEEK_MS = 360L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
     private static final long PRELOAD_DELAY_MS = 1500L;
 
@@ -84,6 +86,7 @@ public class FeedView extends FrameLayout {
     private boolean arrowTracking;
     private boolean arrowLongPressed;
     private boolean arrowHeld;
+    private int seekSteps;
     private TextView seekHud;
     private int consecutiveErrors;
     private Runnable pendingErrorSkip;
@@ -93,7 +96,7 @@ public class FeedView extends FrameLayout {
         @Override public void run() {
             if (arrowHeld) {
                 stepSeek();
-                handler.postDelayed(this, 380);
+                handler.postDelayed(this, 240);
             }
         }
     };
@@ -145,8 +148,13 @@ public class FeedView extends FrameLayout {
                             null, FeedView.this::refreshDanmakuSettings, FeedView.this::requestFocus);
                 }
                 @Override public void onSeek(int seconds) {
-                    page.seekBy(seconds * 1000L);
+                    long target = page.seekBy(seconds * 1000L);
                     page.showChrome();
+                    if (target >= 0) {
+                        handler.removeCallbacks(dismissSeek);
+                        showSeekHud(seconds < 0 ? -1 : 1, target, page.duration());
+                        handler.postDelayed(dismissSeek, 900);
+                    }
                 }
                 @Override public void onPlayPause() { togglePlayPause.run(); }
                 @Override public void onRotate() {
@@ -281,6 +289,34 @@ public class FeedView extends FrameLayout {
         return menu != null;
     }
 
+    public boolean hasVisibleUiMenu() {
+        if (menu != null) return true;
+        VideoPage curPage = pages[curSlot];
+        if (curPage != null && curPage.isChromeVisible()) return true;
+        return seekHud != null && seekHud.getVisibility() == VISIBLE;
+    }
+
+    /** 短按返回键时平滑隐藏已出现的 UI 菜单（操作面板、播放控制层、快进浮层）。 */
+    public boolean dismissUiMenu() {
+        if (menu != null) {
+            closeMenu(true);
+            return true;
+        }
+        boolean dismissed = false;
+        if (seekHud != null && seekHud.getVisibility() == VISIBLE) {
+            stopSeeking();
+            hideSeekHud();
+            dismissed = true;
+        }
+        VideoPage curPage = pages[curSlot];
+        if (curPage != null && curPage.isChromeVisible()) {
+            curPage.hideChrome();
+            requestFocus();
+            dismissed = true;
+        }
+        return dismissed;
+    }
+
     public boolean dismissChromeIfOpen() {
         return dismissChromeIfOpen(true);
     }
@@ -290,13 +326,19 @@ public class FeedView extends FrameLayout {
             closeMenu(true);
             return true;
         }
+        boolean dismissed = false;
+        if (seekHud != null && seekHud.getVisibility() == VISIBLE) {
+            stopSeeking();
+            hideSeekHud();
+            dismissed = true;
+        }
         VideoPage curPage = pages[curSlot];
         if (curPage != null && curPage.isChromeVisible()) {
             curPage.hideChromeImmediately(restoreFocus);
             if (restoreFocus) requestFocus();
-            return true;
+            dismissed = true;
         }
-        return false;
+        return dismissed;
     }
 
     public void showChrome(boolean autoHide) {
@@ -316,9 +358,17 @@ public class FeedView extends FrameLayout {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (overlayOpen()) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                    || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    closeMenu(true);
+                    || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE
+                    || event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) menuBackDown = true;
+                    return true;
+                }
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    boolean fire = menuBackDown && !event.isCanceled();
+                    menuBackDown = false;
+                    if (fire) closeMenu(true);
+                    return true;
                 }
                 return true;
             }
@@ -328,6 +378,12 @@ public class FeedView extends FrameLayout {
         int key = event.getKeyCode();
         if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
             return handleHorizontalKey(event, curPage, key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+        }
+        if (key == KeyEvent.KEYCODE_MEDIA_REWIND || key == KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD) {
+            return handleMediaSeekKey(event, curPage, -1);
+        }
+        if (key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || key == KeyEvent.KEYCODE_MEDIA_STEP_FORWARD) {
+            return handleMediaSeekKey(event, curPage, 1);
         }
         if (curPage != null && curPage.isChromeVisible()) {
             cancelPendingControls();
@@ -374,6 +430,24 @@ public class FeedView extends FrameLayout {
         return super.dispatchKeyEvent(event);
     }
 
+    private boolean handleMediaSeekKey(KeyEvent event, VideoPage curPage, int dir) {
+        if (curPage == null || current() == null || transitioning) return true;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            handler.removeCallbacks(dismissSeek);
+            long step = event.getRepeatCount() >= 6 && curPage.duration() >= 90000L ? 10000L : 5000L;
+            long target = curPage.seekBy(dir * step);
+            if (target >= 0) showSeekHud(dir, target, curPage.duration());
+            if (curPage.isChromeVisible()) curPage.resetChromeTimeout();
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            handler.removeCallbacks(dismissSeek);
+            handler.postDelayed(dismissSeek, 900);
+            return true;
+        }
+        return true;
+    }
+
     private boolean handleHorizontalKey(KeyEvent event, VideoPage curPage, int dir) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
@@ -381,6 +455,7 @@ public class FeedView extends FrameLayout {
                 arrowDir = dir;
                 arrowTracking = true;
                 arrowLongPressed = false;
+                seekSteps = 0;
                 if (current() != null && !transitioning) {
                     handler.postDelayed(longPressSeek, LONG_PRESS_SEEK_MS);
                 }
@@ -394,20 +469,17 @@ public class FeedView extends FrameLayout {
                 boolean wasLong = arrowLongPressed;
                 stopSeeking();
                 if (wasLong) {
-                    handler.postDelayed(dismissSeek, 700);
+                    handler.postDelayed(dismissSeek, 900);
                     if (curPage != null && curPage.isChromeVisible()) curPage.resetChromeTimeout();
                 } else if (!event.isCanceled() && curPage != null) {
                     if (!curPage.isChromeVisible()) {
-                        if (dir > 0) curPage.revealRightRail();
-                    } else if (curPage.isCenterToggleFocused()) {
-                        if (dir > 0) curPage.focusRightRail();
-                        else curPage.hideChrome();
-                    } else if (curPage.isRightRailFocused()) {
-                        if (dir < 0) curPage.focusCenterToggle();
-                        else curPage.resetChromeTimeout();
+                        long target = curPage.seekBy(dir * 5000L);
+                        if (target >= 0) {
+                            showSeekHud(dir, target, curPage.duration());
+                            handler.postDelayed(dismissSeek, 900);
+                        }
                     } else {
-                        if (dir > 0) curPage.focusRightRail();
-                        else curPage.hideChrome();
+                        curPage.moveChromeHorizontalFocus(dir);
                     }
                 }
             }
@@ -421,8 +493,9 @@ public class FeedView extends FrameLayout {
         handler.removeCallbacks(longPressSeek);
         arrowLongPressed = true;
         arrowHeld = true;
+        seekSteps = 0;
         stepSeek();
-        handler.postDelayed(seekTick, 380);
+        handler.postDelayed(seekTick, 240);
     }
 
     private void stopSeeking() {
@@ -432,14 +505,19 @@ public class FeedView extends FrameLayout {
         arrowTracking = false;
         arrowLongPressed = false;
         arrowHeld = false;
+        seekSteps = 0;
     }
 
     private void stepSeek() {
         VideoPage p = pages[curSlot];
         if (p == null) return;
-        long target = p.seekBy(arrowDir * 5000L);
+        seekSteps++;
+        long dur = p.duration();
+        long step = (seekSteps > 6 && dur >= 90000L) ? 10000L : 5000L;
+        long target = p.seekBy(arrowDir * step);
         if (target < 0) return;
-        showSeekHud(arrowDir, target);
+        showSeekHud(arrowDir, target, dur);
+        if (p.isChromeVisible()) p.resetChromeTimeout();
     }
 
     // ------------------------------------------------------------ touch
@@ -535,9 +613,17 @@ public class FeedView extends FrameLayout {
         final Aweme old = current();
         if (old != null) {
             long pos = oldPage.position();
+            boolean finished = ended || reachedEnd(old, oldPage, pos);
+            if (finished) {
+                PlaybackMemory.clear(old.id);
+            } else if (oldPage.isPrepared()) {
+                long dur = oldPage.duration();
+                if (dur <= 0) dur = old.durationMs;
+                PlaybackMemory.save(old.id, pos, dur);
+            }
             if (pos >= 2000L || oldPage.hasRenderedFrame()) {
                 saveWatched(old, pos);
-                reportWatchAsync(old, pos, ended || reachedEnd(old, oldPage, pos));
+                reportWatchAsync(old, pos, finished);
             }
         }
         oldPage.animate().withEndAction(null).cancel();
@@ -834,7 +920,7 @@ public class FeedView extends FrameLayout {
         Ui.notice(this, msg);
     }
 
-    private void showSeekHud(int dir, long pos) {
+    private void showSeekHud(int dir, long pos, long dur) {
         if (seekHud == null) {
             seekHud = Ui.bold(getContext(), "", 15, 0xFFFFFFFF);
             seekHud.setGravity(Gravity.CENTER);
@@ -846,7 +932,12 @@ public class FeedView extends FrameLayout {
             p.bottomMargin = Ui.dp(getContext(), 48);
             addView(seekHud, p);
         }
-        seekHud.setText((dir < 0 ? "« 快退" : "快进 »") + "   " + VideoPage.fmt(pos));
+        Aweme cur = current();
+        long total = dur > 0 ? dur : (cur == null ? 0 : cur.durationMs);
+        String timeText = total > 0
+                ? (VideoPage.fmt(pos) + " / " + VideoPage.fmt(total))
+                : VideoPage.fmt(pos);
+        seekHud.setText((dir < 0 ? "« 后退   " : "快进 »   ") + timeText);
         seekHud.setVisibility(VISIBLE);
         if (menu != null) bringChildToFront(menu);
     }
@@ -861,6 +952,7 @@ public class FeedView extends FrameLayout {
         final Aweme a = current();
         if (a == null || overlayOpen()) return;
         menuAweme = a;
+        menuBackDown = false;
         resumeAfterPanel = pages[curSlot].wantsPlayback();
         pages[curSlot].pause();
 
@@ -960,6 +1052,7 @@ public class FeedView extends FrameLayout {
             case 5:
                 closeMenu(false);
                 waitingForNext = -1;
+                if (a != null) PlaybackMemory.clear(a.id);
                 VideoPage page = pages[curSlot];
                 if (page.seekBy(-page.position()) < 0) page.setAweme(a, true);
                 else page.play();
@@ -973,6 +1066,7 @@ public class FeedView extends FrameLayout {
         if (menu == null) return;
         removeView(menu);
         menu = null;
+        menuBackDown = false;
         longMenuOpened = false;
         seekHudVisibility(true);
         requestFocus();
