@@ -1,6 +1,7 @@
 package ink.pengfei.douyin.net;
 
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.model.CommentItem;
 import ink.pengfei.douyin.model.Friend;
 import ink.pengfei.douyin.model.LiveRoom;
 import ink.pengfei.douyin.model.UserProfile;
@@ -709,6 +710,109 @@ public final class DouyinApi {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    public static final class CommentPage {
+        public final List<CommentItem> items = new ArrayList<>();
+        public final long nextCursor;
+        public final boolean hasMore;
+        public final long total;
+
+        public CommentPage(long nextCursor, boolean hasMore, long total) {
+            this.nextCursor = nextCursor;
+            this.hasMore = hasMore;
+            this.total = total;
+        }
+    }
+
+    /** 分页获取视频一级热门评论列表。 */
+    public CommentPage commentPage(String awemeId, String authorUid, String authorSecUid,
+                                   long cursor, int count) throws IOException {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) {
+            return new CommentPage(0L, false, 0L);
+        }
+        Map<String, String> p = base();
+        p.put("aweme_id", awemeId);
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", String.valueOf(Math.max(10, Math.min(30, count))));
+        p.put("item_type", "0");
+        p.put("insert_ids", "");
+        p.put("whale_cut_token", "");
+        p.put("cut_version", "1");
+        p.put("rcFT", "");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        String ms = cookies.get("msToken");
+        if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+
+        String referer = HOST + "/video/" + awemeId;
+        Http.Resp r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, true);
+        JSONObject o = json(r);
+        if (o == null) {
+            r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, false);
+            o = json(r);
+        }
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            throw new IOException("评论加载失败");
+        }
+        long next = o.optLong("cursor", 0L);
+        boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
+        long total = Math.max(0L, o.optLong("total", 0L));
+        CommentPage page = new CommentPage(next, more, total);
+        JSONArray arr = o.optJSONArray("comments");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
+                if (item != null) page.items.add(item);
+            }
+        }
+        return page;
+    }
+
+    /** 分页获取某条一级评论下的二级回复列表。 */
+    public CommentPage commentReplies(String awemeId, String commentId,
+                                      String authorUid, String authorSecUid,
+                                      long cursor, int count) throws IOException {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")
+                || commentId == null || !commentId.matches("[0-9]{4,24}")) {
+            return new CommentPage(0L, false, 0L);
+        }
+        Map<String, String> p = base();
+        p.put("item_id", awemeId);
+        p.put("comment_id", commentId);
+        p.put("cut_version", "1");
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", String.valueOf(Math.max(5, Math.min(20, count))));
+        p.put("item_type", "0");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        String ms = cookies.get("msToken");
+        if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+
+        String referer = HOST + "/video/" + awemeId;
+        Http.Resp r = getJson(HOST, "/aweme/v1/web/comment/list/reply/", p, referer, true);
+        JSONObject o = json(r);
+        if (o == null) {
+            r = getJson(HOST, "/aweme/v1/web/comment/list/reply/", p, referer, false);
+            o = json(r);
+        }
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            throw new IOException("回复加载失败");
+        }
+        long next = o.optLong("cursor", 0L);
+        boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
+        long total = Math.max(0L, o.optLong("total", 0L));
+        CommentPage page = new CommentPage(next, more, total);
+        JSONArray arr = o.optJSONArray("comments");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
+                if (item != null) page.items.add(item);
+            }
+        }
+        return page;
     }
 
     public List<String> comments(String awemeId, int count) {

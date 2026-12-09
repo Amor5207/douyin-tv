@@ -59,6 +59,7 @@ public class VideoPage extends FrameLayout {
 
     public interface Actions {
         void onLike();
+        void onComments();
         void onShare();
         void onProfile();
         void onControls();
@@ -124,6 +125,7 @@ public class VideoPage extends FrameLayout {
     private final TextView desc;
     private final TextView meta;
     private final Ui.IconButton diggLabel;
+    private final Ui.IconButton commentLabel;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -146,7 +148,6 @@ public class VideoPage extends FrameLayout {
     private int danmakuCursor;
     private long lastDanmakuMediaPos = -1L;
     private long danmakuServerTotal = -1L;
-    private boolean danmakuFallbackTried;
     private long danmakuGeneration;
 
     private ExoPlayer player;
@@ -484,12 +485,13 @@ public class VideoPage extends FrameLayout {
         rightRail.setClipToPadding(false);
         actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> actions.onProfile());
         diggLabel = actionButton(rightRail, "喜欢", "点赞", IconView.HEART, true, () -> actions.onLike());
+        commentLabel = actionButton(rightRail, "评论", "查看评论", IconView.COMMENT, false, () -> actions.onComments());
         actionButton(rightRail, "分享", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
         actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
         actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         railLp.rightMargin = Ui.dp(c, 26);
-        railLp.bottomMargin = Ui.dp(c, 22);
+        railLp.bottomMargin = Ui.dp(c, 16);
         addView(rightRail, railLp);
 
         seek = new SeekLine(c);
@@ -533,7 +535,7 @@ public class VideoPage extends FrameLayout {
             if (hasFocus) resetChromeTimeout();
         });
         controlButtons.add(button);
-        col.addView(button, Ui.margin(-2, -2, 0, Ui.dp(context, 10), 0, 0));
+        col.addView(button, Ui.margin(-2, -2, 0, Ui.dp(context, 7), 0, 0));
         return button;
     }
 
@@ -654,7 +656,6 @@ public class VideoPage extends FrameLayout {
             danmakuCursor = 0;
             lastDanmakuMediaPos = -1L;
             danmakuServerTotal = -1L;
-            danmakuFallbackTried = false;
             danmaku.clear();
         } else {
             lastDanmakuMediaPos = -1L;
@@ -1125,6 +1126,9 @@ public class VideoPage extends FrameLayout {
         setLiked(value);
         diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
         if (item != null) {
+            if (commentLabel != null) {
+                commentLabel.setContentDescription("查看评论，" + Ui.count(item.commentCount) + " 条");
+            }
             meta.setText("赞 " + Ui.count(count) + " · 评论 " + Ui.count(item.commentCount)
                     + " · 分享 " + Ui.count(item.shareCount));
         }
@@ -1165,10 +1169,6 @@ public class VideoPage extends FrameLayout {
             if (released || gen != danmakuGeneration || item != a) return;
             if (seg == null) {
                 loadedDanmakuBuckets.remove(bucket);
-                if (timelineDanmaku.isEmpty() && !danmakuFallbackTried) {
-                    danmakuFallbackTried = true;
-                    loadFallbackCommentTimeline(a, gen, dur);
-                }
                 return;
             }
             danmakuServerTotal = seg.total;
@@ -1191,43 +1191,6 @@ public class VideoPage extends FrameLayout {
                 }
             }
             if (App.get().store().danmakuOn() && wantPlay && !timelineDanmaku.isEmpty()) {
-                handler.removeCallbacks(danmakuPump);
-                handler.post(danmakuPump);
-            }
-        });
-    }
-
-    /** 仅当时间轴弹幕接口网络异常(seg == null)时兜底：将去重评论均匀映射到视频时长内单次播放，绝不循环、绝不塞入标题。 */
-    private void loadFallbackCommentTimeline(final Aweme a, final long gen, final long knownDur) {
-        Async.runBg(() -> App.get().api().comments(a.id, 40), (value, error) -> {
-            if (released || gen != danmakuGeneration || item != a || !timelineDanmaku.isEmpty()) return;
-            if (value == null || value.isEmpty()) return;
-            List<String> clean = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (String s : value) {
-                if (s == null) continue;
-                String t = s.trim();
-                String norm = normalizeDanmakuText(t);
-                if (!norm.isEmpty() && seen.add(norm)) clean.add(t);
-            }
-            if (clean.isEmpty()) return;
-            long dur = duration();
-            if (dur <= 0) dur = knownDur > 0 ? knownDur : (a.durationMs > 0 ? a.durationMs : 30000L);
-            long span = Math.max(3000L, dur - 2000L);
-            int maxItems = Math.max(1, (int) (span / 1600L));
-            int count = Math.min(clean.size(), maxItems);
-            for (int i = 0; i < count; i++) {
-                long offset = 800L + (i * span) / count;
-                String text = clean.get(i);
-                String key = "fb_" + i + "_" + offset;
-                if (loadedDanmakuIds.add(key)) {
-                    timelineDanmaku.add(new DouyinApi.DanmakuEntry(key, offset, text));
-                }
-            }
-            Collections.sort(timelineDanmaku);
-            long curPos = prepared ? position() : Math.max(0L, restorePosition);
-            danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, curPos - 500L));
-            if (App.get().store().danmakuOn() && wantPlay) {
                 handler.removeCallbacks(danmakuPump);
                 handler.post(danmakuPump);
             }

@@ -79,6 +79,7 @@ public class FeedView extends FrameLayout {
     private Aweme menuAweme;
     private boolean resumeAfterPanel;
     private boolean menuBackDown;
+    private CommentDrawerView commentDrawer;
 
     private static final long LONG_PRESS_SEEK_MS = 360L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
@@ -138,6 +139,7 @@ public class FeedView extends FrameLayout {
             final VideoPage page = pages[i];
             page.setActions(new VideoPage.Actions() {
                 @Override public void onLike() { toggleLike(); }
+                @Override public void onComments() { openComments(); }
                 @Override public void onShare() { shareCurrent(); }
                 @Override public void onControls() { openMenu(); }
                 @Override public void onPlaybackSettings() {
@@ -294,18 +296,22 @@ public class FeedView extends FrameLayout {
     }
 
     public boolean menuOpen() {
-        return menu != null;
+        return menu != null || commentDrawer != null;
     }
 
     public boolean hasVisibleUiMenu() {
-        if (menu != null) return true;
+        if (menu != null || commentDrawer != null) return true;
         VideoPage curPage = pages[curSlot];
         if (curPage != null && curPage.isChromeVisible()) return true;
         return seekHud != null && seekHud.getVisibility() == VISIBLE;
     }
 
-    /** 短按返回键时平滑隐藏已出现的 UI 菜单（操作面板、播放控制层、快进浮层）。 */
+    /** 短按返回键时平滑隐藏已出现的 UI 菜单（评论抽屉、操作面板、播放控制层、快进浮层）。 */
     public boolean dismissUiMenu() {
+        if (commentDrawer != null) {
+            commentDrawer.dismiss();
+            return true;
+        }
         if (menu != null) {
             closeMenu(true);
             return true;
@@ -330,6 +336,11 @@ public class FeedView extends FrameLayout {
     }
 
     public boolean dismissChromeIfOpen(boolean restoreFocus) {
+        if (commentDrawer != null) {
+            commentDrawer.dismissImmediately();
+            if (restoreFocus) requestFocus();
+            return true;
+        }
         if (menu != null) {
             closeMenu(true);
             return true;
@@ -350,6 +361,7 @@ public class FeedView extends FrameLayout {
     }
 
     public void showChrome(boolean autoHide) {
+        if (commentDrawer != null) return;
         VideoPage curPage = pages[curSlot];
         if (curPage != null && current() != null) {
             curPage.showChrome(autoHide);
@@ -357,14 +369,17 @@ public class FeedView extends FrameLayout {
     }
 
     private boolean overlayOpen() {
-        return menu != null;
+        return menu != null || commentDrawer != null;
     }
 
     // ------------------------------------------------------------ keys
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (overlayOpen()) {
+        if (commentDrawer != null) {
+            return commentDrawer.dispatchKeyEvent(event);
+        }
+        if (menu != null) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
                     || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE
                     || event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_B) {
@@ -667,6 +682,7 @@ public class FeedView extends FrameLayout {
         targetPage.setAlpha(1f);
         targetPage.setVisibility(VISIBLE);
         bringChildToFront(targetPage);
+        if (commentDrawer != null) bringChildToFront(commentDrawer);
         if (menu != null) bringChildToFront(menu);
 
         if (dir == 0) {
@@ -757,6 +773,7 @@ public class FeedView extends FrameLayout {
     }
 
     public void clearItems() {
+        if (commentDrawer != null) commentDrawer.dismissImmediately();
         boolean keepPlayback = playbackEnabled;
         stop();
         playbackEnabled = keepPlayback;
@@ -788,6 +805,7 @@ public class FeedView extends FrameLayout {
 
     public void showAt(int i) {
         if (items.isEmpty()) return;
+        if (commentDrawer != null) commentDrawer.dismissImmediately();
         cancelPendingPreload();
         cancelPendingControls();
         cancelSlideTransition();
@@ -996,10 +1014,10 @@ public class FeedView extends FrameLayout {
         panel.addView(sub);
 
         boolean liked = a.userDigged == 1;
-        String[] entries = new String[]{"作者主页", "分享给好友", liked ? "取消点赞" : "点赞",
-                "播放设置", "弹幕设置", "从头播放"};
-        int[] icons = new int[]{IconView.USER, IconView.SHARE, IconView.HEART,
-                IconView.SETTING, IconView.DANMAKU, IconView.REFRESH};
+        String[] entries = new String[]{"作者主页", "查看评论", liked ? "取消点赞" : "点赞",
+                "分享给好友", "播放设置", "从头播放"};
+        int[] icons = new int[]{IconView.USER, IconView.COMMENT, IconView.HEART,
+                IconView.SHARE, IconView.SLIDERS, IconView.REFRESH};
 
         LinearLayout row = null;
         List<TextView> options = new ArrayList<>();
@@ -1053,7 +1071,7 @@ public class FeedView extends FrameLayout {
                 break;
             case 1:
                 closeMenu(true);
-                shareCurrent();
+                openComments();
                 break;
             case 2:
                 closeMenu(true);
@@ -1061,12 +1079,11 @@ public class FeedView extends FrameLayout {
                 break;
             case 3:
                 closeMenu(true);
-                openPlaybackSettings(0);
+                shareCurrent();
                 break;
             case 4:
                 closeMenu(true);
-                PlayerOverlays.openDanmakuSettings((android.app.Activity) getContext(),
-                        null, this::refreshDanmakuSettings, this::requestFocus);
+                openPlaybackSettings(0);
                 break;
             case 5:
                 closeMenu(false);
@@ -1079,6 +1096,50 @@ public class FeedView extends FrameLayout {
             default:
                 closeMenu(true);
         }
+    }
+
+    private void openComments() {
+        final Aweme a = current();
+        if (a == null || commentDrawer != null) return;
+        if (menu != null) closeMenu(true);
+        stopSeeking();
+        hideSeekHud();
+        VideoPage curPage = pages[curSlot];
+        if (curPage != null && curPage.isChromeVisible()) {
+            curPage.hideChromeImmediately(false);
+        }
+        CommentDrawerView drawer = new CommentDrawerView(getContext(), a, new CommentDrawerView.Listener() {
+            @Override public void onDismissed() {
+                commentDrawer = null;
+                if (!overlayOpen()) requestFocus();
+                advanceWhenReady();
+            }
+
+            @Override public void onOpenUser(String secUid, String nickname) {
+                if (secUid == null || secUid.isEmpty() || host == null) return;
+                Aweme stub = new Aweme();
+                stub.authorSecUid = secUid;
+                stub.authorName = nickname == null ? "" : nickname;
+                host.onOpenProfile(stub);
+            }
+
+            @Override public void onTotalUpdated(long total) {
+                a.commentCount = total;
+                if (current() == a && pages[curSlot] != null) {
+                    pages[curSlot].setDigg(a.diggCount, a.userDigged == 1);
+                }
+            }
+
+            @Override public void onTogglePlayPause() {
+                VideoPage p = pages[curSlot];
+                if (p == null) return;
+                if (p.wantsPlayback()) p.pauseSilently();
+                else p.play();
+            }
+        });
+        commentDrawer = drawer;
+        addView(drawer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        drawer.focusInitial();
     }
 
     private void closeMenu(boolean resume) {
