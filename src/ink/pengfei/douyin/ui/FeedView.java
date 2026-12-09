@@ -635,6 +635,9 @@ public class FeedView extends FrameLayout {
         final VideoPage oldPage = pages[oldSlot];
         final Aweme old = current();
         if (old != null) {
+            // 无论是否播满 2 秒或是否出帧，只要曾经展示过并被用户划走，一律永久记入已看去重，杜绝秒划跳过后反复重现！
+            App.get().store().markFeedSeen(old.id);
+            App.get().api().rememberRecentGid(old.id);
             long pos = oldPage.position();
             boolean finished = ended || reachedEnd(old, oldPage, pos);
             if (finished) {
@@ -646,8 +649,9 @@ public class FeedView extends FrameLayout {
             }
             if (pos >= 2000L || oldPage.hasRenderedFrame()) {
                 saveWatched(old, pos);
-                reportWatchAsync(old, pos, finished);
             }
+            // 秒划跳过也作为已曝光/未读完上报给抖音历史接口（pre_item_id/pre_item_seen），帮助推荐引擎收敛去重
+            reportWatchAsync(old, Math.max(pos, oldPage.hasRenderedFrame() ? 1000L : 300L), finished);
         }
         oldPage.animate().withEndAction(null).cancel();
         oldPage.hideChromeImmediately(false);
@@ -671,7 +675,12 @@ public class FeedView extends FrameLayout {
         index = target;
         curSlot = newSlot;
         lastAppliedQuality = App.get().store().quality();
-        if (host != null) host.onItemChanged(current());
+        Aweme nowCur = current();
+        if (nowCur != null) {
+            App.get().store().markFeedSeen(nowCur.id);
+            App.get().api().rememberRecentGid(nowCur.id);
+        }
+        if (host != null) host.onItemChanged(nowCur);
 
         // 立刻开播目标视频（若已预热首帧则 0ms 无感起播）
         targetPage.play();
@@ -828,7 +837,12 @@ public class FeedView extends FrameLayout {
         pages[0].setTranslationY(0);
         pages[0].setAlpha(1f);
         lastAppliedQuality = App.get().store().quality();
-        pages[0].setAweme(items.get(i), playbackEnabled);
+        Aweme shown = items.get(i);
+        if (shown != null && playbackEnabled) {
+            App.get().store().markFeedSeen(shown.id);
+            App.get().api().rememberRecentGid(shown.id);
+        }
+        pages[0].setAweme(shown, playbackEnabled);
         if (host != null) host.onItemChanged(current());
         schedulePreloadAround(i);
     }

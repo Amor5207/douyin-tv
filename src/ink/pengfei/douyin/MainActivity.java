@@ -72,6 +72,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private int feedRequestVersion;
     private int feedNoGrowthRetries;
     private static int feedHistorySyncedSession;
+    private static long lastHistorySyncAt;
+    private static volatile boolean historySyncInFlight;
     private ProgressBar loadingSpinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable startupDockAutoHide = new Runnable() {
@@ -110,6 +112,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         Theme.applyWindow(this);
         buildRoot();
         feedAccountSession = App.get().api().loginSessionVersion();
+        App.get().api().seedRecentGids(App.get().store().recentSeenTail(20));
         if (savedInstanceState != null) {
             selectTab(savedInstanceState.getInt("tab", TAB_FEED), true);
         } else {
@@ -445,6 +448,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void showFeed() {
         streamChromeVisible = false;
         refreshFeedAccount();
+        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
         pageHost.setVisibility(View.GONE);
         for (int i = 0; i < pages.length; i++) {
             if (i != TAB_FEED && pages[i] != null) {
@@ -608,6 +612,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         paintTabs();
         if (feed != null) feed.requestFocus();
         toast("正在刷新推荐…");
+        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
         loadFeed(previousBatch);
     }
 
@@ -648,6 +653,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             if (session != api.loginSessionVersion()) {
                 feedLoading = false;
                 refreshFeedAccount();
+        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
                 loadFeed();
                 return;
             }
@@ -658,7 +664,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             } finally {
                 feedLoading = false;
             }
-            syncFeedHistory(api, store, session);
+            syncFeedHistory(api, store, session, false);
             int size = feed.items().size();
             boolean grew = size > previousSize;
             if (grew) feedNoGrowthRetries = 0;
@@ -697,16 +703,28 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (selected == TAB_FEED && !tabViews[TAB_FEED].hasFocus()) retryBtn.requestFocus();
     }
 
-    private static void syncFeedHistory(DouyinApi api, Store store, int session) {
-        if (!store.syncWatchHistory()) return;
-        if (session == 0 || feedHistorySyncedSession == session) return;
-        feedHistorySyncedSession = session;
+    private static void syncFeedHistory(DouyinApi api, Store store, int session, boolean incremental) {
+        if (!store.syncWatchHistory() || session == 0 || historySyncInFlight) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean firstForSession = feedHistorySyncedSession != session;
+        if (!firstForSession) {
+            if (!incremental || now - lastHistorySyncAt < 90_000L) return;
+        }
+        historySyncInFlight = true;
+        final int pages = firstForSession ? 6 : 2;
         Async.runBg(() -> {
-            if (api.loginSessionVersion() != session) return null;
-            List<Aweme> history = api.history();
-            Set<String> ids = new LinkedHashSet<>();
-            for (int i = history.size() - 1; i >= 0; i--) ids.add(history.get(i).id);
-            if (api.loginSessionVersion() == session) store.markFeedSeen(ids);
+            try {
+                if (api.loginSessionVersion() != session) return null;
+                java.util.LinkedHashSet<String> ids = api.historyIds(pages);
+                if (!ids.isEmpty() && api.loginSessionVersion() == session) {
+                    store.markFeedSeen(ids);
+                    feedHistorySyncedSession = session;
+                    lastHistorySyncAt = android.os.SystemClock.elapsedRealtime();
+                    Diag.i("feed", "synced cloud history ids=" + ids.size() + " pages=" + pages);
+                }
+            } finally {
+                historySyncInFlight = false;
+            }
             return null;
         }, null);
     }
@@ -947,6 +965,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (requestCode == REQ_LOGIN && resultCode == RESULT_OK && App.get().api().loggedIn()) {
             toast("登录成功");
             refreshFeedAccount();
+        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
             if (feed.items().isEmpty()) {
                 loadFeed();
             }
@@ -971,6 +990,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             });
         } catch (Throwable ignored) {}
         refreshFeedAccount();
+        syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
         if (selected == TAB_FEED) {
             feed.refreshDanmakuSettings();
             if (!feed.items().isEmpty() && loadingLayer.getVisibility() != View.VISIBLE) feed.play();

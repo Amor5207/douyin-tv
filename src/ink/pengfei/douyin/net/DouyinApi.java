@@ -50,6 +50,7 @@ public final class DouyinApi {
     private String watchReportSessionId;
     private int watchReportSessionVersion;
     private int refreshIndex = 1;
+    private final java.util.LinkedHashSet<String> recentGids = new java.util.LinkedHashSet<>();
     private final Object liveOffsetLock = new Object();
     private int liveFeedOffset = 0;
     private int liveFollowOffset = 0;
@@ -480,14 +481,48 @@ public final class DouyinApi {
         return next;
     }
 
+    public void rememberRecentGid(String awemeId) {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return;
+        synchronized (recentGids) {
+            recentGids.remove(awemeId);
+            recentGids.add(awemeId);
+            while (recentGids.size() > 30) {
+                java.util.Iterator<String> it = recentGids.iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    public void seedRecentGids(java.util.Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        for (String id : ids) rememberRecentGid(id);
+    }
+
+    private String formatRecentGids(int maxCount) {
+        synchronized (recentGids) {
+            if (recentGids.isEmpty() || maxCount <= 0) return "";
+            List<String> list = new ArrayList<>(recentGids);
+            int from = Math.max(0, list.size() - maxCount);
+            StringBuilder sb = new StringBuilder();
+            for (int i = from; i < list.size(); i++) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(list.get(i));
+            }
+            return sb.toString();
+        }
+    }
+
     public List<Aweme> feed(int count, Set<String> excludeIds, boolean firstPage,
                             FeedRefreshIndex refreshIndices) throws IOException {
         bootstrap();
         List<Aweme> out = new ArrayList<>();
         List<Aweme> lastPlayableFallback = Collections.emptyList();
         Set<String> batchSeen = new HashSet<>();
-        int reqCount = Math.max(count, 16);
-        for (int attempt = 0; attempt < 4 && out.size() < Math.min(count, 6); attempt++) {
+        int reqCount = Math.max(count, 18);
+        int targetMin = Math.min(count, 6);
+        for (int attempt = 0; attempt < 8 && out.size() < targetMin; attempt++) {
+            if (!firstPage && attempt >= 6 && !out.isEmpty()) break;
             int refreshIdx = refreshIndices.next();
             String pullType = firstPage && attempt == 0 ? "0" : "2";
             Map<String, String> p = base();
@@ -502,12 +537,22 @@ public final class DouyinApi {
             p.put("pull_type", pullType);
             p.put("tag_id", "");
             p.put("music_id", "");
+            p.put("aweme_pc_rec_raw_data",
+                    "{\"is_client\":false,\"ff_danmaku_status\":1,\"danmaku_switch_status\":1,\"is_auto_play\":1,\"is_full_screen\":1}");
+            String gids = formatRecentGids(18);
+            if (!gids.isEmpty()) p.put("recent_gid", gids);
+            String svid = ensureVerifyFp();
+            p.put("verifyFp", svid);
+            p.put("fp", svid);
             p.put("msToken", cookies.get("msToken"));
             String attemptInfo = "attempt=" + (attempt + 1) + " pullType=" + pullType
                     + " refreshIdx=" + refreshIdx;
             JSONObject o;
             try {
-                o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
+                o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1", true));
+                if (o == null) {
+                    o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
+                }
             } catch (IOException e) {
                 Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 fresh=0 error="
                         + e.getClass().getSimpleName());
@@ -523,6 +568,7 @@ public final class DouyinApi {
             for (Aweme a : Aweme.list(arr)) {
                 if (!a.playable() || a.images) continue;
                 if (responseIds.add(a.id)) playable.add(a);
+                rememberRecentGid(a.id);
                 if (!batchSeen.add(a.id) || (excludeIds != null && excludeIds.contains(a.id))) {
                     filteredDup++;
                 } else {
@@ -535,8 +581,9 @@ public final class DouyinApi {
             if (raw == 0) break;
         }
         if (firstPage && out.isEmpty() && !lastPlayableFallback.isEmpty()) {
-            Diag.w("feed", "all items filtered by seen cache, falling back to raw=" + lastPlayableFallback.size());
-            return lastPlayableFallback;
+            // 极端兜底：8 轮全部命中已看时只取 1 条垫底并立刻触发后续续页，绝不再把整批重复旧视频塞进列表
+            Diag.w("feed", "all 8 attempts filtered by seen cache, single fallback from raw=" + lastPlayableFallback.size());
+            return Collections.singletonList(lastPlayableFallback.get(0));
         }
         return out;
     }
@@ -1274,12 +1321,52 @@ public final class DouyinApi {
         return out;
     }
 
+    /**
+     * 连续分页拉取云端观看历史中的 aweme_id（用于跨端手机/平板/电视去重同步）。
+     * 按旧->新顺序返回 LinkedHashSet，写入 LRU 去重表时最新看过的排在队尾最不易被淘汰。
+     */
+    public java.util.LinkedHashSet<String> historyIds(int maxPages) {
+        List<String> newestFirst = new ArrayList<>();
+        long cursor = 0L;
+        int pages = Math.max(1, Math.min(8, maxPages));
+        for (int page = 0; page < pages; page++) {
+            try {
+                Map<String, String> p = base();
+                p.put("count", "30");
+                p.put("max_cursor", String.valueOf(cursor));
+                p.put("msToken", cookies.get("msToken"));
+                JSONObject o = json(getJson(HOST, "/aweme/v1/web/history/read/", p, HOST + "/user/self", true));
+                if (o == null || o.optInt("status_code", 0) != 0) break;
+                JSONArray arr = o.optJSONArray("aweme_list");
+                if (arr == null || arr.length() == 0) break;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = Aweme.optId(item, "aweme_id");
+                    if (!id.isEmpty()) newestFirst.add(id);
+                }
+                boolean more = o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false);
+                long next = o.optLong("max_cursor", 0L);
+                if (!more || next <= 0L || next == cursor) break;
+                cursor = next;
+            } catch (Exception e) {
+                break;
+            }
+        }
+        java.util.LinkedHashSet<String> oldestFirst = new java.util.LinkedHashSet<>();
+        for (int i = newestFirst.size() - 1; i >= 0; i--) {
+            oldestFirst.add(newestFirst.get(i));
+        }
+        return oldestFirst;
+    }
+
     public void writeHistory(Aweme a, long progressMs) {
         reportWatch(a, progressMs, null, false);
     }
 
     public void reportWatch(Aweme a, long progressMs, String prevAwemeId, boolean prevSeen) {
         if (a == null || a.id == null || !a.id.matches("[0-9]{6,22}")) return;
+        rememberRecentGid(a.id);
         try {
             final int session;
             synchronized (watchReportLock) {

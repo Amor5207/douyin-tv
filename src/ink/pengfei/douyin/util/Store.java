@@ -63,7 +63,7 @@ public final class Store {
             JSONArray arr = recentJson();
             JSONArray out = new JSONArray();
             out.put(awemeJson(a));
-            for (int i = 0; i < arr.length() && out.length() < 60; i++) {
+            for (int i = 0; i < arr.length() && out.length() < 120; i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o != null && !a.id.equals(o.optString("id"))) out.put(o);
             }
@@ -386,6 +386,9 @@ public final class Store {
         prefs.edit().putString(seenKey(), sb.toString()).apply();
     }
 
+    private static final int MAX_SEEN_FEED_IDS = 5000;
+    private boolean legacySeenMerged = false;
+
     private String feedAccountKey() {
         try {
             ink.pengfei.douyin.App app = ink.pengfei.douyin.App.get();
@@ -407,42 +410,112 @@ public final class Store {
         return seen;
     }
 
+    /** 兼容合并早期按昵称/anon分桶保存的已看记录与刷新游标，防止升级或冷启动后旧视频重现。 */
+    private void mergeLegacySeenBucketsLocked(String primaryKey) {
+        if (legacySeenMerged) return;
+        legacySeenMerged = true;
+        String targetPrefKey = "feed_seen_" + primaryKey;
+        LinkedHashSet<String> merged = new LinkedHashSet<>();
+        String name = lastAccountName();
+        if (name != null && !name.isEmpty() && !name.equals(primaryKey)) {
+            merged.addAll(readSeenFeedIds("feed_seen_" + name));
+        }
+        if (!"anon".equals(primaryKey)) {
+            merged.addAll(readSeenFeedIds("feed_seen_anon"));
+        }
+        // 扫描同实例下所有遗留 feed_seen_* 桶（单电视单账号登录场景下兜底找回全部历史去重 ID）
+        try {
+            for (String k : prefs.getAll().keySet()) {
+                if (k != null && k.startsWith("feed_seen_") && !k.equals(targetPrefKey)) {
+                    merged.addAll(readSeenFeedIds(k));
+                }
+            }
+        } catch (Throwable ignored) {}
+        merged.addAll(readSeenFeedIds(targetPrefKey));
+        if (!merged.isEmpty()) {
+            writeSeenFeedIdsLocked(targetPrefKey, merged);
+        }
+
+        // 同步继承最大 refresh_index，避免游标重置回 1 导致重放早期批次
+        String refreshKey = "feed_refresh_" + primaryKey;
+        int curIdx = prefs.getInt(refreshKey, 1);
+        int maxIdx = curIdx;
+        if (name != null && !name.isEmpty()) {
+            maxIdx = Math.max(maxIdx, prefs.getInt("feed_refresh_" + name, 1));
+        }
+        maxIdx = Math.max(maxIdx, prefs.getInt("feed_refresh_anon", 1));
+        if (maxIdx > curIdx) {
+            prefs.edit().putInt(refreshKey, maxIdx).apply();
+        }
+    }
+
+    private void writeSeenFeedIdsLocked(String prefKey, LinkedHashSet<String> seen) {
+        Iterator<String> oldest = seen.iterator();
+        while (seen.size() > MAX_SEEN_FEED_IDS) {
+            oldest.next();
+            oldest.remove();
+        }
+        StringBuilder raw = new StringBuilder(seen.size() * 20);
+        for (String id : seen) {
+            if (raw.length() > 0) raw.append(',');
+            raw.append(id);
+        }
+        prefs.edit().putString(prefKey, raw.toString()).apply();
+    }
+
     public synchronized Set<String> seenFeedIds() {
-        Set<String> seen = readSeenFeedIds("feed_seen_" + feedAccountKey());
-        for (Aweme a : recent()) seen.add(a.id);
+        String acct = feedAccountKey();
+        mergeLegacySeenBucketsLocked(acct);
+        LinkedHashSet<String> seen = readSeenFeedIds("feed_seen_" + acct);
+        for (Aweme a : recent()) {
+            if (a != null && a.id != null && !a.id.isEmpty()) seen.add(a.id);
+        }
         return seen;
     }
 
+    public synchronized List<String> recentSeenTail(int maxCount) {
+        String acct = feedAccountKey();
+        mergeLegacySeenBucketsLocked(acct);
+        LinkedHashSet<String> seen = readSeenFeedIds("feed_seen_" + acct);
+        if (seen.isEmpty() || maxCount <= 0) return Collections.emptyList();
+        List<String> all = new ArrayList<>(seen);
+        int from = Math.max(0, all.size() - maxCount);
+        return new ArrayList<>(all.subList(from, all.size()));
+    }
+
     public synchronized void markFeedSeen(String awemeId) {
+        if (awemeId == null || awemeId.isEmpty()) return;
         markFeedSeen(Collections.singleton(awemeId));
     }
 
     public synchronized void markFeedSeen(Collection<String> ids) {
         if (ids == null || ids.isEmpty()) return;
-        String key = "feed_seen_" + feedAccountKey();
+        String acct = feedAccountKey();
+        mergeLegacySeenBucketsLocked(acct);
+        String key = "feed_seen_" + acct;
         LinkedHashSet<String> seen = readSeenFeedIds(key);
         boolean changed = false;
         for (String id : ids) {
-            if (id != null && !id.isEmpty() && id.indexOf(',') < 0 && seen.add(id)) changed = true;
+            if (id != null && !id.isEmpty() && id.indexOf(',') < 0) {
+                // 若已存在则移到队尾（LRU 保鲜），避免近期重刷到的 ID 因排在队首被过早淘汰
+                if (seen.remove(id)) {
+                    seen.add(id);
+                    changed = true;
+                } else if (seen.add(id)) {
+                    changed = true;
+                }
+            }
         }
         if (!changed) return;
-        Iterator<String> oldest = seen.iterator();
-        while (seen.size() > 1000) {
-            oldest.next();
-            oldest.remove();
-        }
-        StringBuilder raw = new StringBuilder();
-        for (String id : seen) {
-            if (raw.length() > 0) raw.append(',');
-            raw.append(id);
-        }
-        prefs.edit().putString(key, raw.toString()).apply();
+        writeSeenFeedIdsLocked(key, seen);
     }
 
     public synchronized int nextFeedRefreshIndex() {
-        String key = "feed_refresh_" + feedAccountKey();
+        String acct = feedAccountKey();
+        mergeLegacySeenBucketsLocked(acct);
+        String key = "feed_refresh_" + acct;
         int next = prefs.getInt(key, 1);
-        prefs.edit().putInt(key, next == 9999 ? 1 : next + 1).apply();
+        prefs.edit().putInt(key, next >= 9999 ? 1 : next + 1).apply();
         return next;
     }
 
