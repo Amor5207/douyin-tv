@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private FrameLayout root;
     private FrameLayout pageHost;
     private FrameLayout loadingLayer;
+    private LinearLayout refreshPill;
+    private TextView refreshPillLabel;
     private TextView loadingText;
     private TextView retryBtn;
     private FeedView feed;
@@ -69,6 +71,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private boolean backDown;
     private boolean otherTabsPreloaded;
     private boolean feedLoading;
+    private boolean feedReplacing;
+    private boolean feedReplacingAccount;
     private int feedAccountSession;
     private String feedAccountId = "";
     private int feedRequestVersion;
@@ -393,6 +397,39 @@ public class MainActivity extends Activity implements FeedView.Host {
         cp.gravity = Gravity.CENTER;
         loadingLayer.addView(center, cp);
         root.addView(loadingLayer, match());
+
+        refreshPill = Ui.row(this);
+        refreshPill.setGravity(Gravity.CENTER_VERTICAL);
+        refreshPill.setBackground(Ui.roundStroke(this, 0xD9151B18, 22, 0x38FFFFFF, 1f));
+        Ui.padding(refreshPill, 18, 9, 20, 9);
+        ProgressBar pillSpin = new ProgressBar(this);
+        pillSpin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        refreshPill.addView(pillSpin, Ui.lp(Ui.dp(this, 18), Ui.dp(this, 18)));
+        TextView pillLabel = Ui.text(this, "正在刷新推荐…", 13.5f, 0xFFF5F7F6, true);
+        refreshPillLabel = pillLabel;
+        refreshPill.addView(pillLabel, Ui.margin(-2, -2, Ui.dp(this, 10), 0, 0, 0));
+        refreshPill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        rlp.topMargin = Ui.dp(this, 22);
+        root.addView(refreshPill, rlp);
+    }
+
+    private void setRefreshPillVisible(boolean visible) {
+        setRefreshPillVisible(visible, "正在刷新推荐…");
+    }
+
+    private void setRefreshPillVisible(boolean visible, String label) {
+        if (refreshPill == null) return;
+        if (visible) {
+            if (refreshPillLabel != null && label != null) refreshPillLabel.setText(label);
+            refreshPill.bringToFront();
+            if (dockHost != null && dockOpen) dockHost.bringToFront();
+            Ui.fadeIn(refreshPill, 150);
+        } else {
+            Ui.fadeOut(refreshPill, 160);
+        }
     }
 
     private FrameLayout.LayoutParams match() {
@@ -415,7 +452,6 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (index == TAB_LIVE && selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
             LivePage lp = (LivePage) pages[TAB_LIVE];
             selectTab(TAB_LIVE, true);
-            toast("正在刷新直播…");
             lp.refreshRooms();
             return;
         }
@@ -435,7 +471,8 @@ public class MainActivity extends Activity implements FeedView.Host {
             }
             dockOpen = !enterContent;
             if (index == TAB_FEED && !feed.items().isEmpty()) {
-                feed.showChrome(enterContent);
+                if (enterContent) feed.dismissChromeIfOpen(false);
+                feed.showInfoPreview();
             } else if (index == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
                 ((LivePage) pages[TAB_LIVE]).showInfo(enterContent);
             }
@@ -606,8 +643,12 @@ public class MainActivity extends Activity implements FeedView.Host {
         @Override public void run() {
             if (!feedLoading) return;
             feedLoading = false;
-            Diag.w("feed", "watchdog fired size=" + feed.items().size());
+            boolean wasReplacing = feedReplacing;
+            feedReplacing = false;
+            setRefreshPillVisible(false);
+            Diag.w("feed", "watchdog fired size=" + feed.items().size() + " replacing=" + wasReplacing);
             if (feed.items().isEmpty()) showFeedLoadError();
+            else if (wasReplacing) toast("刷新超时，继续当前播放");
         }
     };
 
@@ -622,39 +663,47 @@ public class MainActivity extends Activity implements FeedView.Host {
         }
         dockOpen = false;
         streamChromeVisible = false;
+        boolean hasPlayingFeed = feed != null && !feed.items().isEmpty();
         if (feed != null) {
             feed.dismissChromeIfOpen(false);
-            feed.clearItems();
         }
         feedLoading = false;
+        feedReplacing = false;
         feedNoGrowthRetries = 0;
         updateDockAppearance(true);
         paintTabs();
-        if (feed != null) feed.requestFocus();
-        toast("正在刷新推荐…");
+        if (feed != null) {
+            feed.requestFocus();
+            if (hasPlayingFeed) feed.play();
+        }
         syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
-        loadFeed(previousBatch);
+        loadFeed(previousBatch, hasPlayingFeed, false);
     }
 
     private void loadFeed() {
-        loadFeed(null);
+        loadFeed(null, false, false);
     }
 
-    private void loadFeed(Set<String> extraExclude) {
+    private void loadFeed(Set<String> extraExclude, boolean replaceExisting, boolean accountSwitch) {
         if (feedLoading || isFinishing() || isDestroyed()) return;
         handler.removeCallbacks(feedTopUp);
         feedLoading = true;
+        final boolean seamlessReplace = replaceExisting && !feed.items().isEmpty();
+        feedReplacing = seamlessReplace;
+        feedReplacingAccount = seamlessReplace && accountSwitch;
         final int request = ++feedRequestVersion;
         final int session = feedAccountSession;
-        final boolean firstPage = feed.items().isEmpty();
+        final boolean firstPage = seamlessReplace || feed.items().isEmpty();
         Store store = App.get().store();
         DouyinApi api = App.get().api();
         Set<String> excludeIds = store.seenFeedIds();
-        excludeIds.addAll(feed.sessionItemIds());
+        if (!accountSwitch) excludeIds.addAll(feed.sessionItemIds());
         if (extraExclude != null) excludeIds.addAll(extraExclude);
         Diag.i("feed", "load start signedIn=" + (session != 0) + " first=" + firstPage
-                + " size=" + feed.items().size());
-        if (firstPage && selected == TAB_FEED) {
+                + " replace=" + seamlessReplace + " size=" + feed.items().size());
+        if (seamlessReplace) {
+            setRefreshPillVisible(true, accountSwitch ? "正在切换推荐流…" : "正在刷新推荐…");
+        } else if (feed.items().isEmpty() && selected == TAB_FEED) {
             loadingLayer.setVisibility(View.VISIBLE);
             loadingText.setText("");
             loadingText.setVisibility(View.GONE);
@@ -667,13 +716,38 @@ public class MainActivity extends Activity implements FeedView.Host {
         Async.run(() -> api.feed(10, excludeIds, firstPage, store::nextFeedRefreshIndex), (list, error) -> {
             if (request != feedRequestVersion) return;
             handler.removeCallbacks(feedWatchdog);
+            boolean wasReplacing = feedReplacing;
+            boolean wasAcctSwitch = feedReplacingAccount;
+            feedReplacing = false;
+            feedReplacingAccount = false;
+            if (wasReplacing) setRefreshPillVisible(false);
             Diag.i("feed", "load done count=" + (list == null ? -1 : list.size())
+                    + " replace=" + wasReplacing
                     + " error=" + (error == null ? "none" : error.getClass().getSimpleName()));
             if (isFinishing() || isDestroyed()) return;
             if (session != api.loginSessionVersion()) {
                 feedLoading = false;
                 refreshFeedAccount();
                 syncFeedHistory(App.get().api(), App.get().store(), feedAccountSession, true);
+                return;
+            }
+            if (wasReplacing) {
+                feedLoading = false;
+                if (list != null && !list.isEmpty() && feed.replaceItemsSmoothly(list, !wasAcctSwitch)) {
+                    feedNoGrowthRetries = 0;
+                    syncFeedHistory(api, store, session, false);
+                    if (selected == TAB_FEED && !dockOpen && !isUnder(dockHost, getCurrentFocus())) {
+                        feed.requestFocus();
+                    }
+                    if (feed.items().size() <= 5) {
+                        handler.postDelayed(feedTopUp, 300);
+                    }
+                } else if (wasAcctSwitch) {
+                    feed.clearItems();
+                    showFeedLoadError();
+                } else {
+                    toast("推荐刷新失败，继续当前播放");
+                }
                 return;
             }
             int previousSize = feed.items().size();
@@ -692,14 +766,13 @@ public class MainActivity extends Activity implements FeedView.Host {
                 preloadOtherTabs();
                 if (selected == TAB_FEED) {
                     feed.play();
+                    feed.showInfoPreview();
                     if (dockOpen) {
-                        feed.showChrome(false);
                         focusNavTab(TAB_FEED, false);
                         handler.removeCallbacks(startupDockAutoHide);
                         handler.postDelayed(startupDockAutoHide, 4500L);
                     } else {
                         if (!isUnder(dockHost, getCurrentFocus())) feed.requestFocus();
-                        feed.showChrome(true);
                     }
                 }
             } else if (size == 0) {
@@ -885,7 +958,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void openNavigation() {
         dockOpen = true;
         if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) {
-            feed.showChrome(false);
+            feed.dismissChromeIfOpen(false);
+            feed.showInfoPreview();
         } else if (selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
             ((LivePage) pages[TAB_LIVE]).showInfo(false);
         }
@@ -1061,10 +1135,15 @@ public class MainActivity extends Activity implements FeedView.Host {
         handler.removeCallbacks(feedTopUp);
         handler.removeCallbacks(feedWatchdog);
         feedLoading = false;
+        feedReplacing = false;
+        setRefreshPillVisible(false);
         feedRequestVersion++;
         feedNoGrowthRetries = 0;
         App.get().api().seedRecentGids(App.get().store().recentSeenTail(20));
-        feed.clearItems();
+        boolean seamlessOnFeed = selected == TAB_FEED && !feed.items().isEmpty();
+        if (!seamlessOnFeed) {
+            feed.clearItems();
+        }
         if (pages[TAB_LIVE] instanceof LivePage) {
             ((LivePage) pages[TAB_LIVE]).onAccountChanged();
         }
@@ -1074,7 +1153,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (pages[TAB_ME] instanceof MePage) {
             pages[TAB_ME].onShow();
         }
-        loadFeed();
+        loadFeed(null, seamlessOnFeed, true);
         return true;
     }
 

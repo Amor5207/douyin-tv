@@ -18,11 +18,20 @@ public final class IconDrawable extends Drawable {
     private final CornerPathEffect softer = new CornerPathEffect(1.1f);
     private int type, color;
     private boolean filled;
+    private float shadowRadius;
+    private float shadowDy;
+    private int shadowColor;
 
     public IconDrawable(int type, int color) { this.type = type; this.color = color; }
     public void setColor(int value) { color = value; invalidateSelf(); }
     public void setType(int value) { type = value; invalidateSelf(); }
     public void setFilled(boolean value) { filled = value; invalidateSelf(); }
+    public void setShadow(float radiusPx, float dyPx, int sColor) {
+        shadowRadius = radiusPx;
+        shadowDy = dyPx;
+        shadowColor = sColor;
+        invalidateSelf();
+    }
 
     private void stroke() { paint.setStyle(Paint.Style.STROKE); paint.setPathEffect(null); }
     private void fill(CornerPathEffect round) { paint.setStyle(Paint.Style.FILL); paint.setPathEffect(round); }
@@ -62,10 +71,16 @@ public final class IconDrawable extends Drawable {
         Rect b = getBounds();
         float size = Math.min(b.width(), b.height());
         canvas.translate(b.left + (b.width() - size) / 2f, b.top + (b.height() - size) / 2f);
-        canvas.scale(size / 24f, size / 24f);
+        float scale = size / 24f;
+        canvas.scale(scale, scale);
         float[] off = optical(type);
         canvas.translate(off[0], off[1]);
         paint.setColor(color);
+        if (shadowRadius > 0f && scale > 0f) {
+            paint.setShadowLayer(shadowRadius / scale, 0f, shadowDy / scale, shadowColor);
+        } else {
+            paint.setShadowLayer(0f, 0f, 0f, 0);
+        }
         paint.setStrokeWidth(STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
@@ -98,12 +113,12 @@ public final class IconDrawable extends Drawable {
             case IconView.STAR:
                 for (int i = 0; i < 10; i++) {
                     double a = -Math.PI / 2 + i * Math.PI / 5;
-                    float r = i % 2 == 0 ? 9.2f : 4.4f;
-                    float x = 12 + r * (float) Math.cos(a), y = 12.6f + r * (float) Math.sin(a);
+                    float r = i % 2 == 0 ? (filled ? 9.8f : 9.2f) : (filled ? 4.8f : 4.4f);
+                    float x = 12 + r * (float) Math.cos(a), y = 12.5f + r * (float) Math.sin(a);
                     if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
                 }
                 path.close();
-                if (filled) fill(softer); else paint.setPathEffect(softer);
+                if (filled) fill(new CornerPathEffect(1.9f)); else paint.setPathEffect(softer);
                 break;
             case IconView.SETTING:
                 for (int k = 0; k < 8; k++) {
@@ -126,10 +141,30 @@ public final class IconDrawable extends Drawable {
             case IconView.REFRESH:
                 arcArrow(canvas, 12, 12, 8.3f, 18, 300); break;
             case IconView.COMMENT:
-                path.moveTo(7.2f, 4); path.lineTo(16.8f, 4); path.quadTo(20.5f, 4, 20.5f, 7.7f);
-                path.lineTo(20.5f, 12.8f); path.quadTo(20.5f, 16.5f, 16.8f, 16.5f);
-                path.lineTo(11.2f, 16.5f); path.lineTo(7.2f, 20); path.lineTo(7.2f, 16.5f);
-                path.quadTo(3.5f, 16.5f, 3.5f, 12.8f); path.lineTo(3.5f, 7.7f); path.quadTo(3.5f, 4, 7.2f, 4); path.close(); break;
+                if (filled) {
+                    // 抖音原生圆润实心评论气泡 + 内部三颗镂空圆点
+                    Path bubble = new Path();
+                    bubble.addRoundRect(new RectF(2.8f, 3.6f, 21.2f, 17.8f), 7.2f, 7.2f, Path.Direction.CW);
+                    Path tail = new Path();
+                    tail.moveTo(6.6f, 16.2f);
+                    tail.lineTo(5.2f, 20.4f);
+                    tail.lineTo(10.6f, 17.2f);
+                    tail.close();
+                    bubble.op(tail, Path.Op.UNION);
+                    Path dots = new Path();
+                    dots.addCircle(8.4f, 10.7f, 1.3f, Path.Direction.CW);
+                    dots.addCircle(12.0f, 10.7f, 1.3f, Path.Direction.CW);
+                    dots.addCircle(15.6f, 10.7f, 1.3f, Path.Direction.CW);
+                    bubble.op(dots, Path.Op.DIFFERENCE);
+                    path.set(bubble);
+                    fill(null);
+                } else {
+                    path.moveTo(7.2f, 4); path.lineTo(16.8f, 4); path.quadTo(20.5f, 4, 20.5f, 7.7f);
+                    path.lineTo(20.5f, 12.8f); path.quadTo(20.5f, 16.5f, 16.8f, 16.5f);
+                    path.lineTo(11.2f, 16.5f); path.lineTo(7.2f, 20); path.lineTo(7.2f, 16.5f);
+                    path.quadTo(3.5f, 16.5f, 3.5f, 12.8f); path.lineTo(3.5f, 7.7f); path.quadTo(3.5f, 4, 7.2f, 4); path.close();
+                }
+                break;
             case IconView.PLAY:
                 path.moveTo(8.5f, 5.0f); path.lineTo(19.0f, 12.0f); path.lineTo(8.5f, 19.0f); path.close();
                 fill(soft); break;
@@ -187,10 +222,16 @@ public final class IconDrawable extends Drawable {
                 break;
             }
             case IconView.MORE:
-                path.addCircle(12, 12, 8.6f, Path.Direction.CW); flush(canvas);
-                fill(null);
-                for (int k = -1; k <= 1; k++) path.addCircle(12 + k * 3.6f, 12, 1.25f, Path.Direction.CW);
-                flush(canvas); stroke(); break;
+                if (filled) {
+                    fill(null);
+                    for (int k = -1; k <= 1; k++) path.addCircle(12 + k * 4.6f, 12, 1.75f, Path.Direction.CW);
+                } else {
+                    path.addCircle(12, 12, 8.6f, Path.Direction.CW); flush(canvas);
+                    fill(null);
+                    for (int k = -1; k <= 1; k++) path.addCircle(12 + k * 3.6f, 12, 1.25f, Path.Direction.CW);
+                    flush(canvas); stroke();
+                }
+                break;
             case IconView.LOGOUT:
                 path.moveTo(10.5f, 4f); path.lineTo(6.2f, 4f); path.quadTo(4f, 4f, 4f, 6.2f);
                 path.lineTo(4f, 17.8f); path.quadTo(4f, 20f, 6.2f, 20f); path.lineTo(10.5f, 20f);
@@ -245,11 +286,21 @@ public final class IconDrawable extends Drawable {
             case IconView.PLUS:
                 path.moveTo(12, 5); path.lineTo(12, 19); path.moveTo(5, 12); path.lineTo(19, 12); break;
             case IconView.HEART:
-                path.moveTo(12, 20.2f);
-                path.cubicTo(12, 20.2f, 3.6f, 15.3f, 3.6f, 9.3f); path.cubicTo(3.6f, 6.6f, 5.6f, 4.6f, 8.1f, 4.6f);
-                path.cubicTo(9.8f, 4.6f, 11.2f, 5.5f, 12, 6.9f); path.cubicTo(12.8f, 5.5f, 14.2f, 4.6f, 15.9f, 4.6f);
-                path.cubicTo(18.4f, 4.6f, 20.4f, 6.6f, 20.4f, 9.3f); path.cubicTo(20.4f, 15.3f, 12, 20.2f, 12, 20.2f); path.close();
-                if (filled) fill(null);
+                if (filled) {
+                    // 抖音原生饱满对称红心轮廓
+                    path.moveTo(12f, 20.3f);
+                    path.cubicTo(2.4f, 14.5f, 2.1f, 5.4f, 7.5f, 4.5f);
+                    path.cubicTo(9.8f, 4.1f, 11.3f, 5.5f, 12f, 7.0f);
+                    path.cubicTo(12.7f, 5.5f, 14.2f, 4.1f, 16.5f, 4.5f);
+                    path.cubicTo(21.9f, 5.4f, 21.6f, 14.5f, 12f, 20.3f);
+                    path.close();
+                    fill(new CornerPathEffect(1.0f));
+                } else {
+                    path.moveTo(12, 20.2f);
+                    path.cubicTo(12, 20.2f, 3.6f, 15.3f, 3.6f, 9.3f); path.cubicTo(3.6f, 6.6f, 5.6f, 4.6f, 8.1f, 4.6f);
+                    path.cubicTo(9.8f, 4.6f, 11.2f, 5.5f, 12, 6.9f); path.cubicTo(12.8f, 5.5f, 14.2f, 4.6f, 15.9f, 4.6f);
+                    path.cubicTo(18.4f, 4.6f, 20.4f, 6.6f, 20.4f, 9.3f); path.cubicTo(20.4f, 15.3f, 12, 20.2f, 12, 20.2f); path.close();
+                }
                 break;
             case IconView.TRASH:
                 path.moveTo(4, 6.8f); path.lineTo(20, 6.8f);
@@ -299,11 +350,23 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(17.0f, 14.8f); path.cubicTo(19.4f, 15.5f, 20.8f, 17.3f, 20.8f, 19.8f);
                 break;
             }
-            case IconView.SHARE: {   // 分享：向上箭头 + 开口托盘
-                path.moveTo(12, 15.2f); path.lineTo(12, 4.2f);
-                path.moveTo(8.2f, 8f); path.lineTo(12, 4.2f); path.lineTo(15.8f, 8f);
-                path.moveTo(5.6f, 12.4f); path.lineTo(5.6f, 17.4f); path.quadTo(5.6f, 19.6f, 7.8f, 19.6f);
-                path.lineTo(16.2f, 19.6f); path.quadTo(18.4f, 19.6f, 18.4f, 17.4f); path.lineTo(18.4f, 12.4f);
+            case IconView.SHARE: {
+                if (filled) {
+                    // 抖音原生向右弯折转发实心箭头
+                    path.moveTo(21.2f, 10.6f);
+                    path.lineTo(13.4f, 4.2f);
+                    path.lineTo(13.4f, 8.0f);
+                    path.cubicTo(7.2f, 8.2f, 3.8f, 12.0f, 3.2f, 18.8f);
+                    path.cubicTo(5.6f, 14.8f, 8.8f, 13.2f, 13.4f, 13.2f);
+                    path.lineTo(13.4f, 17.0f);
+                    path.close();
+                    fill(new CornerPathEffect(1.0f));
+                } else {
+                    path.moveTo(12, 15.2f); path.lineTo(12, 4.2f);
+                    path.moveTo(8.2f, 8f); path.lineTo(12, 4.2f); path.lineTo(15.8f, 8f);
+                    path.moveTo(5.6f, 12.4f); path.lineTo(5.6f, 17.4f); path.quadTo(5.6f, 19.6f, 7.8f, 19.6f);
+                    path.lineTo(16.2f, 19.6f); path.quadTo(18.4f, 19.6f, 18.4f, 17.4f); path.lineTo(18.4f, 12.4f);
+                }
                 break;
             }
             case IconView.FULLSCREEN:
@@ -321,6 +384,7 @@ public final class IconDrawable extends Drawable {
         }
         canvas.drawPath(path, paint);
         paint.setPathEffect(null);
+        paint.setShadowLayer(0f, 0f, 0f, 0);
         canvas.restoreToCount(save);
     }
 

@@ -107,8 +107,12 @@ public class Aweme {
     public String cover = "";
     public long diggCount;
     public long commentCount;
+    public long collectCount;
     public long shareCount;
     public int userDigged;
+    public int userCollected;
+    public String ipAttribution = "";
+    public String musicTitle = "";
     public boolean images;
     public boolean isAd;
     public String videoUri = "";
@@ -249,6 +253,44 @@ public class Aweme {
         return new ArrayList<>(out);
     }
 
+    public String resolutionBadge() {
+        int shortSide = Math.min(videoWidth, videoHeight);
+        int longSide = Math.max(videoWidth, videoHeight);
+        if (shortSide >= 2000 || longSide >= 3600) return "4K";
+        if (shortSide >= 1060 || longSide >= 1900) return "1080P";
+        return "";
+    }
+
+    public static String formatPublishDate(long createTimeRaw) {
+        if (createTimeRaw <= 0L) return "";
+        long ms = createTimeRaw < 10_000_000_000L ? createTimeRaw * 1000L : createTimeRaw;
+        java.text.SimpleDateFormat sdf =
+                new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+        String exact = sdf.format(new java.util.Date(ms));
+        long diff = System.currentTimeMillis() - ms;
+        if (diff >= 0L && diff < 60_000L) return exact + " · 刚刚";
+        if (diff >= 60_000L && diff < 3_600_000L) {
+            return exact + " · " + (diff / 60_000L) + "分钟前";
+        }
+        if (diff >= 3_600_000L && diff < 86_400_000L) {
+            return exact + " · " + (diff / 3_600_000L) + "小时前";
+        }
+        if (diff >= 86_400_000L && diff < 7L * 86_400_000L) {
+            return exact + " · " + (diff / 86_400_000L) + "天前";
+        }
+        return exact;
+    }
+
+    private static String parseRegion(JSONObject o) {
+        String ip = o.optString("ip_attribution", "").trim();
+        if (ip.startsWith("IP属地：")) ip = ip.substring(5).trim();
+        else if (ip.startsWith("IP属地:")) ip = ip.substring(5).trim();
+        if (!ip.isEmpty()) return ip;
+        String city = o.optString("city", "").trim();
+        if (!city.isEmpty() && !city.matches("[A-Za-z0-9_]+")) return city;
+        return "";
+    }
+
     public String shareUrl() {
         return "https://www.douyin.com/video/" + id;
     }
@@ -279,12 +321,22 @@ public class Aweme {
         a.desc = o.optString("desc", "");
         a.createTime = o.optLong("create_time");
         a.userDigged = o.optBoolean("user_digged", false) || o.optInt("user_digged", 0) == 1 ? 1 : 0;
+        a.userCollected = (o.optBoolean("collect_stat", false)
+                || o.optInt("collect_stat", 0) == 1
+                || o.optInt("is_collects_selected", 0) == 1) ? 1 : 0;
+        a.ipAttribution = parseRegion(o);
         a.isAd = looksLikeAd(o);
         JSONObject stats = o.optJSONObject("statistics");
         if (stats != null) {
             a.diggCount = stats.optLong("digg_count");
             a.commentCount = stats.optLong("comment_count");
+            a.collectCount = stats.optLong("collect_count");
             a.shareCount = stats.optLong("share_count");
+        }
+        JSONObject music = o.optJSONObject("music");
+        if (music != null) {
+            String mt = music.optString("title", "").trim();
+            if (!mt.isEmpty()) a.musicTitle = mt;
         }
         JSONObject author = o.optJSONObject("author");
         if (author != null) {

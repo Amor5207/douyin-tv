@@ -2,6 +2,8 @@ package ink.pengfei.douyin.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
@@ -35,8 +37,10 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.net.DouyinApi;
+import ink.pengfei.douyin.ui.widget.RoundFrame;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.Images;
 import ink.pengfei.douyin.util.PlayProbe;
 import ink.pengfei.douyin.util.PlayRoute;
 import ink.pengfei.douyin.util.PlaybackMemory;
@@ -59,6 +63,7 @@ public class VideoPage extends FrameLayout {
 
     public interface Actions {
         void onLike();
+        void onCollect();
         void onComments();
         void onShare();
         void onProfile();
@@ -76,7 +81,12 @@ public class VideoPage extends FrameLayout {
         void onChromeVisibilityChanged(boolean visible);
     }
 
+    /** 抖音原生标志点赞红与收藏金星色。 */
+    public static final int DOUYIN_RED = 0xFFFE2C55;
+    public static final int DOUYIN_GOLD = 0xFFFACE15;
+
     private static final long CHROME_TIMEOUT_MS = 4500L;
+    private static final long INFO_PREVIEW_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
     /** 起播首次零流量死链快检窗口；若完全无字节返回则立即切源，有数据增长则按 STARTUP_WATCHDOG_MS 续期。 */
     private static final long STARTUP_FAST_FAIL_MS = 4500L;
@@ -122,10 +132,15 @@ public class VideoPage extends FrameLayout {
     private boolean centerOkRepeated;
     private boolean chromeBackDown;
     private final TextView author;
+    private final TextView qualityBadge;
     private final TextView desc;
     private final TextView meta;
-    private final Ui.IconButton diggLabel;
-    private final Ui.IconButton commentLabel;
+    private final AvatarRailButton avatarButton;
+    private final DouyinRailButton diggLabel;
+    private final DouyinRailButton collectLabel;
+    private final DouyinRailButton commentLabel;
+    private final DouyinRailButton shareLabel;
+    private final DouyinRailButton moreLabel;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -135,6 +150,7 @@ public class VideoPage extends FrameLayout {
     private TextView errorTitle;
     private TextView errorHint;
     private final View bottomGrad;
+    private final View rightGrad;
     private final LinearLayout bottomText;
 
     private final SeekLine seek;
@@ -179,9 +195,11 @@ public class VideoPage extends FrameLayout {
     private long lastTickSec = -1;
     private boolean tickerRunning;
     private boolean chromeVisible = false;
+    private boolean infoPreviewVisible = false;
     private boolean topBarVisible = false;
     private boolean spinnerScheduled;
     public boolean liked;
+    public boolean collected;
 
     private Listener listener;
     private Actions actions;
@@ -190,6 +208,9 @@ public class VideoPage extends FrameLayout {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideChromeTask = () -> {
         if (chromeVisible && !userPaused && wantPlay) hideChrome();
+    };
+    private final Runnable hideInfoPreviewTask = () -> {
+        if (infoPreviewVisible && !chromeVisible && !userPaused) hideInfoPreview();
     };
     private final Runnable delayedSpinner = this::showDelayedSpinner;
 
@@ -368,9 +389,16 @@ public class VideoPage extends FrameLayout {
 
         bottomGrad = new View(c);
         bottomGrad.setBackground(Ui.scrimBottom(c));
-        LayoutParams bpGrad = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 170));
+        LayoutParams bpGrad = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 224));
         bpGrad.gravity = Gravity.BOTTOM;
         addView(bottomGrad, bpGrad);
+
+        rightGrad = new View(c);
+        rightGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
+                new int[]{0x99080A0C, 0x45080A0C, 0x00080A0C}));
+        LayoutParams rpGrad = new LayoutParams(Ui.dp(c, 138), LayoutParams.MATCH_PARENT);
+        rpGrad.gravity = Gravity.END;
+        addView(rightGrad, rpGrad);
 
         danmaku = new DanmakuView(c);
         danmaku.setTopInsetPx(Ui.dp(c, 6));
@@ -455,43 +483,81 @@ public class VideoPage extends FrameLayout {
 
         bottomText = Ui.column(c);
         bottomText.setClipChildren(false);
-        Ui.padding(bottomText, 20, 14, 140, 16);
+        Ui.padding(bottomText, 28, 16, 120, 18);
 
-        desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
-        desc.setMaxLines(1);
+        LinearLayout authorRow = Ui.row(c);
+        authorRow.setGravity(Gravity.CENTER_VERTICAL);
+        author = Ui.text(c, "", 17.5f, 0xFFFFFFFF, true);
+        author.setSingleLine(true);
+        author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        author.setShadowLayer(Ui.dp(c, 4), 0, Ui.dp(c, 1.5f), 0xB3000000);
+        author.setIncludeFontPadding(false);
+        authorRow.addView(author, Ui.lp(-2, -2));
+
+        qualityBadge = Ui.text(c, "", 10.5f, 0xF2FFFFFF, true);
+        qualityBadge.setIncludeFontPadding(false);
+        qualityBadge.setPadding(Ui.dp(c, 6), Ui.dp(c, 2), Ui.dp(c, 6), Ui.dp(c, 2));
+        qualityBadge.setBackground(Ui.roundStroke(c, 0x38000000, 5, 0x55FFFFFF, 0.8f));
+        qualityBadge.setVisibility(GONE);
+        authorRow.addView(qualityBadge, Ui.margin(-2, -2, Ui.dp(c, 9), 0, 0, 0));
+        bottomText.addView(authorRow, Ui.lp(-2, -2));
+
+        desc = Ui.text(c, "", 14.5f, 0xF0FFFFFF, false);
+        desc.setMaxLines(2);
+        desc.setLineSpacing(Ui.dp(c, 3), 1f);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
+        desc.setShadowLayer(Ui.dp(c, 3.5f), 0, Ui.dp(c, 1.2f), 0xA6000000);
         desc.setIncludeFontPadding(false);
-        bottomText.addView(desc, Ui.lp(-1, -2));
+        bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 7), 0, 0));
 
         LinearLayout details = Ui.row(c);
         details.setGravity(Gravity.CENTER_VERTICAL);
-        author = Ui.text(c, "", 11.5f, 0xB8FFFFFF, false);
-        author.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(author, Ui.lp(-2, -2));
-        meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
-        meta.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(meta, Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
-        time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
+        meta = Ui.text(c, "", 12f, 0xCCFFFFFF, false);
+        meta.setSingleLine(true);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        meta.setIncludeFontPadding(false);
+        meta.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x99000000);
+        details.addView(meta, new LinearLayout.LayoutParams(-2, -2));
+
+        time = Ui.text(c, "00:00 / 00:00", 12f, 0xE0FFFFFF, false);
+        time.setSingleLine(true);
+        time.setIncludeFontPadding(false);
         time.setFontFeatureSettings("tnum");
-        time.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
-        bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
+        time.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x99000000);
+        details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 14), 0, 0, 0));
+        bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
 
         rightRail = Ui.column(c);
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
         rightRail.setClipChildren(false);
         rightRail.setClipToPadding(false);
-        actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> actions.onProfile());
-        diggLabel = actionButton(rightRail, "喜欢", "点赞", IconView.HEART, true, () -> actions.onLike());
-        commentLabel = actionButton(rightRail, "评论", "查看评论", IconView.COMMENT, false, () -> actions.onComments());
-        actionButton(rightRail, "分享", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
-        actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
-        actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
+
+        avatarButton = new AvatarRailButton(c, () -> {
+            resetChromeTimeout();
+            if (actions != null) actions.onProfile();
+        });
+        avatarButton.setOnFocusChangeListener((v, has) -> {
+            avatarButton.repaint();
+            if (has) resetChromeTimeout();
+        });
+        controlButtons.add(avatarButton);
+        rightRail.addView(avatarButton, Ui.margin(-2, -2, 0, 0, 0, Ui.dp(c, 6)));
+
+        diggLabel = railButton(rightRail, "点赞", "点赞", IconView.HEART, 30, DOUYIN_RED,
+                () -> actions.onLike());
+        collectLabel = railButton(rightRail, "收藏", "收藏", IconView.STAR, 29, DOUYIN_GOLD,
+                () -> actions.onCollect());
+        commentLabel = railButton(rightRail, "评论", "查看评论", IconView.COMMENT, 28, 0,
+                () -> actions.onComments());
+        shareLabel = railButton(rightRail, "分享", "分享视频", IconView.SHARE, 28, 0,
+                () -> actions.onShare());
+        moreLabel = railButton(rightRail, "更多", "播放设置与画面旋转", IconView.MORE, 24, 0,
+                () -> actions.onControls());
+
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        railLp.rightMargin = Ui.dp(c, 26);
-        railLp.bottomMargin = Ui.dp(c, 16);
+        railLp.rightMargin = Ui.dp(c, 24);
+        railLp.bottomMargin = Ui.dp(c, 18);
         addView(rightRail, railLp);
 
         seek = new SeekLine(c);
@@ -523,10 +589,12 @@ public class VideoPage extends FrameLayout {
         btn.setScaleY(scale);
     }
 
-    private Ui.IconButton actionButton(LinearLayout col, String label, String description,
-                                       int icon, boolean likeStyle, Runnable action) {
+    private DouyinRailButton railButton(LinearLayout col, String fallbackText, String description,
+                                        int iconType, int iconDp, int activeColor, Runnable action) {
         Context context = getContext();
-        final Ui.IconButton button = Ui.iconAction(context, icon, label, description, true, likeStyle, false, () -> {
+        final DouyinRailButton button = new DouyinRailButton(context, iconType, iconDp,
+                fallbackText, description, activeColor);
+        button.setOnClickListener(v -> {
             resetChromeTimeout();
             if (actions != null) action.run();
         });
@@ -537,6 +605,157 @@ public class VideoPage extends FrameLayout {
         controlButtons.add(button);
         col.addView(button, Ui.margin(-2, -2, 0, Ui.dp(context, 7), 0, 0));
         return button;
+    }
+
+    /** 抖音原生顶部圆形作者头像入口（白边圆环 + 底部小徽标，聚焦亮环放大）。 */
+    private static final class AvatarRailButton extends FrameLayout {
+        private final RoundFrame ring;
+        private final TextView initialTv;
+        private final android.widget.ImageView avatarIv;
+
+        AvatarRailButton(Context c, Runnable onClick) {
+            super(c);
+            setFocusable(true);
+            setClickable(true);
+            setClipChildren(false);
+            setClipToPadding(false);
+            if (Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
+            setContentDescription("作者主页");
+
+            ring = RoundFrame.circle(c);
+            ring.setBackgroundColor(0xFF28302D);
+            initialTv = Ui.bold(c, "抖", 16, Color.WHITE);
+            initialTv.setGravity(Gravity.CENTER);
+            ring.addView(initialTv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+            avatarIv = new android.widget.ImageView(c);
+            avatarIv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            ring.addView(avatarIv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+            FrameLayout plusBadge = new FrameLayout(c);
+            plusBadge.setBackground(Ui.roundStroke(c, DOUYIN_RED, 9, 0xFFFFFFFF, 1.2f));
+            IconView plusIcon = new IconView(c, IconView.PLUS, 10);
+            plusIcon.setColor(Color.WHITE);
+            plusBadge.addView(plusIcon, new LayoutParams(Ui.dp(c, 10), Ui.dp(c, 10), Gravity.CENTER));
+            LayoutParams badgeLp = new LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17),
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            addView(plusBadge, badgeLp);
+
+            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 51)));
+            setOnClickListener(v -> { if (onClick != null) onClick.run(); });
+            repaint();
+        }
+
+        void bind(Aweme a) {
+            String name = (a == null || a.authorName == null || a.authorName.trim().isEmpty())
+                    ? "抖" : a.authorName.trim();
+            String first = name.substring(0, name.offsetByCodePoints(0, 1));
+            initialTv.setText(first);
+            avatarIv.setTag(null);
+            avatarIv.setImageDrawable(null);
+            if (a != null && a.authorAvatar != null && !a.authorAvatar.isEmpty()) {
+                Images.load(a.authorAvatar, avatarIv, Ui.dp(getContext(), 52), 0);
+            }
+            setContentDescription("作者主页：" + name);
+        }
+
+        void repaint() {
+            boolean f = hasFocus();
+            animate().cancel();
+            float s = f ? 1.12f : 1f;
+            animate().scaleX(s).scaleY(s).setDuration(120).setInterpolator(Ui.ease()).start();
+            ring.setRing(true, f ? 0xFFC6ED92 : 0xEBFFFFFF, f ? 2.6f : 1.8f);
+        }
+    }
+
+    /** 抖音原生右侧无底框实心立体图标 + 真实互动数字（点赞红心 #FE2C55 / 收藏黄星 #FACE15）。 */
+    private static final class DouyinRailButton extends LinearLayout {
+        private final FrameLayout iconBox;
+        private final IconView icon;
+        private final TextView label;
+        private final String fallbackText;
+        private final int activeColor;
+        private boolean active;
+
+        DouyinRailButton(Context c, int iconType, int iconDp,
+                         String fallbackText, String description, int activeColor) {
+            super(c);
+            this.fallbackText = fallbackText;
+            this.activeColor = activeColor;
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setFocusable(true);
+            setClickable(true);
+            setClipChildren(false);
+            setClipToPadding(false);
+            if (Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
+            setContentDescription(description);
+            setMinimumWidth(Ui.dp(c, 56));
+
+            iconBox = new FrameLayout(c);
+            iconBox.setClipChildren(false);
+            icon = new IconView(c, iconType, iconDp);
+            icon.setFilled(true);
+            icon.setShadow(Ui.dp(c, 3.5f), Ui.dp(c, 1.2f), 0x8C000000);
+            iconBox.addView(icon, new FrameLayout.LayoutParams(
+                    Ui.dp(c, iconDp), Ui.dp(c, iconDp), Gravity.CENTER));
+            addView(iconBox, Ui.lp(Ui.dp(c, 42), Ui.dp(c, 38)));
+
+            label = Ui.text(c, fallbackText, 12f, 0xF5FFFFFF, true);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+            label.setIncludeFontPadding(false);
+            label.setFontFeatureSettings("tnum");
+            label.setShadowLayer(Ui.dp(c, 3.5f), 0, Ui.dp(c, 1.2f), 0xB8000000);
+            addView(label, Ui.margin(-2, -2, 0, Ui.dp(c, 1), 0, 0));
+            repaint();
+        }
+
+        void setCountAndState(long count, boolean isActive, boolean popAnimate) {
+            this.active = isActive;
+            label.setText(count > 0 ? Ui.count(count) : fallbackText);
+            repaint();
+            if (popAnimate) animatePop();
+        }
+
+        void setCount(long count) {
+            label.setText(count > 0 ? Ui.count(count) : fallbackText);
+            repaint();
+        }
+
+        void animatePop() {
+            icon.animate().cancel();
+            icon.setScaleX(0.62f);
+            icon.setScaleY(0.62f);
+            icon.animate().scaleX(1.24f).scaleY(1.24f).setDuration(135)
+                    .withEndAction(() -> icon.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(115).setInterpolator(Ui.ease()).start())
+                    .start();
+        }
+
+        void repaint() {
+            Context c = getContext();
+            boolean f = hasFocus();
+            animate().cancel();
+            float scale = f ? 1.12f : 1f;
+            animate().scaleX(scale).scaleY(scale).setDuration(120).setInterpolator(Ui.ease()).start();
+
+            boolean colored = active && activeColor != 0;
+            int iconColor = colored ? activeColor : 0xF2FFFFFF;
+            icon.setColor(iconColor);
+
+            if (f) {
+                int ringColor = colored ? activeColor : 0xFFC6ED92;
+                int fillTint = colored ? Ui.alpha(activeColor, 0x3A) : 0x36FFFFFF;
+                iconBox.setBackground(Ui.roundStroke(c, fillTint, 21, ringColor, 2.2f));
+                label.setTextColor(colored ? 0xFFFFFFFF : 0xFFC6ED92);
+            } else {
+                iconBox.setBackground(null);
+                label.setTextColor(0xF5FFFFFF);
+            }
+            label.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
+        }
     }
 
     private View buildError() {
@@ -605,7 +824,7 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void setAweme(Aweme a, boolean autoPlay) {
-        if (a != null) App.get().api().applyKnownLike(a);
+        if (a != null) App.get().api().applyKnownInteractions(a);
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
         itemGeneration++;
@@ -627,6 +846,7 @@ public class VideoPage extends FrameLayout {
         if (initDur > 0L && savedPos >= initDur) savedPos = 0L;
         restorePosition = savedPos;
         liked = a != null && a.userDigged == 1;
+        collected = a != null && a.userCollected == 1;
         prepared = false;
         renderedFirstFrame = false;
         firstFrameReported = false;
@@ -635,14 +855,11 @@ public class VideoPage extends FrameLayout {
         urlIndex = 0;
         errorBox.setVisibility(GONE);
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
         fitMedia(videoW, videoH);
-        desc.setText(a == null ? "" : a.desc);
-        author.setText(a == null ? "" : "@" + (a.authorName == null ? "抖音作者" : a.authorName));
-        meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
-                + " · 分享 " + Ui.count(a.shareCount));
-        setDigg(a == null ? 0 : a.diggCount, liked);
+        bindAwemeMetadata(a);
         seek.setProgress(initDur > 0L && restorePosition > 0L
                 ? (int) Math.min(1000L, restorePosition * 1000L / initDur) : 0);
         time.setText(fmt(restorePosition) + " / " + fmt(initDur));
@@ -682,6 +899,7 @@ public class VideoPage extends FrameLayout {
         if (urls.size() > 1) urls = PlayRoute.sort(urls);
         paintCenterToggle();
         if (!autoPlay) return;
+        if (a != null) showInfoPreview();
         scheduleLoadingSpinner();
         if (!urls.isEmpty()) {
             probeThenOpen(itemGeneration);
@@ -907,6 +1125,10 @@ public class VideoPage extends FrameLayout {
                     }
                     hideLoadingSpinner();
                     restorePosition = 0;
+                    if (infoPreviewVisible && !chromeVisible) {
+                        handler.removeCallbacks(hideInfoPreviewTask);
+                        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
+                    }
                     if (!firstFrameReported) {
                         firstFrameReported = true;
                         long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
@@ -1116,22 +1338,103 @@ public class VideoPage extends FrameLayout {
         stopTicker();
     }
 
+    private void bindAwemeMetadata(Aweme a) {
+        String authorStr = (a == null || a.authorName == null || a.authorName.trim().isEmpty())
+                ? "抖音作者" : a.authorName.trim();
+        author.setText("@" + authorStr);
+
+        String badge = a == null ? "" : a.resolutionBadge();
+        if (badge.isEmpty()) {
+            qualityBadge.setVisibility(GONE);
+        } else {
+            qualityBadge.setText(badge);
+            qualityBadge.setVisibility(VISIBLE);
+        }
+
+        String rawDesc = (a == null || a.desc == null) ? "" : a.desc.trim();
+        if (rawDesc.isEmpty()) {
+            desc.setText("");
+            desc.setVisibility(GONE);
+        } else {
+            desc.setText(rawDesc);
+            desc.setVisibility(VISIBLE);
+        }
+
+        String metaLine = buildMetadataLine(a);
+        if (metaLine.isEmpty()) {
+            meta.setText("");
+            meta.setVisibility(GONE);
+        } else {
+            meta.setText(metaLine);
+            meta.setVisibility(VISIBLE);
+        }
+
+        avatarButton.bind(a);
+        liked = a != null && a.userDigged == 1;
+        collected = a != null && a.userCollected == 1;
+        diggLabel.setCountAndState(a == null ? 0 : a.diggCount, liked, false);
+        diggLabel.setContentDescription((liked ? "已点赞，" : "点赞，")
+                + Ui.count(a == null ? 0 : a.diggCount));
+        collectLabel.setCountAndState(a == null ? 0 : a.collectCount, collected, false);
+        collectLabel.setContentDescription((collected ? "已收藏，" : "收藏，")
+                + Ui.count(a == null ? 0 : a.collectCount));
+        commentLabel.setCount(a == null ? 0 : a.commentCount);
+        commentLabel.setContentDescription("查看评论，" + Ui.count(a == null ? 0 : a.commentCount) + " 条");
+        shareLabel.setCount(a == null ? 0 : a.shareCount);
+        shareLabel.setContentDescription("分享，" + Ui.count(a == null ? 0 : a.shareCount));
+    }
+
+    private static String buildMetadataLine(Aweme a) {
+        if (a == null) return "";
+        StringBuilder sb = new StringBuilder();
+        String pub = Aweme.formatPublishDate(a.createTime);
+        if (!pub.isEmpty()) {
+            sb.append(pub);
+        }
+        if (a.ipAttribution != null && !a.ipAttribution.isEmpty()) {
+            if (sb.length() > 0) sb.append("  ·  ");
+            sb.append("IP属地 ").append(a.ipAttribution);
+        }
+        if (a.musicTitle != null && !a.musicTitle.isEmpty()) {
+            String mt = a.musicTitle;
+            if (mt.length() > 18) mt = mt.substring(0, 18) + "…";
+            if (sb.length() > 0) sb.append("  ·  ");
+            sb.append("♪ ").append(mt);
+        }
+        return sb.toString();
+    }
+
     public void setLiked(boolean value) {
+        setLiked(value, false);
+    }
+
+    public void setLiked(boolean value, boolean animate) {
         liked = value;
-        diggLabel.setLabelText(value ? "已赞" : "喜欢");
-        diggLabel.setActive(value);
+        long cnt = item == null ? 0 : item.diggCount;
+        diggLabel.setCountAndState(cnt, value, animate);
+        diggLabel.setContentDescription((value ? "已点赞，" : "点赞，") + Ui.count(cnt));
     }
 
     public void setDigg(long count, boolean value) {
-        setLiked(value);
-        diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
+        setDigg(count, value, false);
+    }
+
+    public void setDigg(long count, boolean value, boolean animate) {
+        liked = value;
+        diggLabel.setCountAndState(count, value, animate);
+        diggLabel.setContentDescription((value ? "已点赞，" : "点赞，") + Ui.count(count));
         if (item != null) {
-            if (commentLabel != null) {
-                commentLabel.setContentDescription("查看评论，" + Ui.count(item.commentCount) + " 条");
-            }
-            meta.setText("赞 " + Ui.count(count) + " · 评论 " + Ui.count(item.commentCount)
-                    + " · 分享 " + Ui.count(item.shareCount));
+            commentLabel.setCount(item.commentCount);
+            commentLabel.setContentDescription("查看评论，" + Ui.count(item.commentCount) + " 条");
+            collectLabel.setCountAndState(item.collectCount, item.userCollected == 1, false);
+            shareLabel.setCount(item.shareCount);
         }
+    }
+
+    public void setCollect(long count, boolean value, boolean animate) {
+        collected = value;
+        collectLabel.setCountAndState(count, value, animate);
+        collectLabel.setContentDescription((value ? "已收藏，" : "收藏，") + Ui.count(count));
     }
 
     private void startTimelineDanmaku() {
@@ -1290,8 +1593,9 @@ public class VideoPage extends FrameLayout {
         userPaused = false;
         paintCenterToggle();
         if (item != null) {
-            App.get().api().applyKnownLike(item);
-            setDigg(item.diggCount, item.userDigged == 1);
+            App.get().api().applyKnownInteractions(item);
+            setDigg(item.diggCount, item.userDigged == 1, false);
+            setCollect(item.collectCount, item.userCollected == 1, false);
         }
         danmaku.setPaused(false);
         if (chromeVisible) resetChromeTimeout();
@@ -1392,6 +1696,7 @@ public class VideoPage extends FrameLayout {
         stopTicker();
         handler.removeCallbacks(danmakuPump);
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         danmaku.setPaused(true);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
@@ -1464,13 +1769,14 @@ public class VideoPage extends FrameLayout {
 
     private void applyChromeVisibilityNow(boolean visible, boolean notifyHost) {
         chromeVisible = visible;
+        if (!visible) infoPreviewVisible = false;
         chromeBackDown = false;
         centerOkDown = false;
         centerOkRepeated = false;
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -1479,25 +1785,85 @@ public class VideoPage extends FrameLayout {
         if (notifyHost && actions != null) actions.onChromeVisibilityChanged(visible);
     }
 
+    /** 切到新视频时默认自动展示几秒钟的抖音信息与右侧互动数据层（不遮挡画面中央、不抢方向键切视频焦点）。 */
+    public void showInfoPreview() {
+        if (released || standbyMode || item == null) return;
+        if (chromeVisible) {
+            resetChromeTimeout();
+            return;
+        }
+        boolean opening = !infoPreviewVisible;
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = true;
+        setControlsFocusable(false);
+        syncProgressUi();
+        centerControls.animate().cancel();
+        centerControls.setAlpha(0f);
+        centerControls.setVisibility(INVISIBLE);
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            if (opening && v.getVisibility() != VISIBLE) v.setAlpha(0f);
+            v.setVisibility(VISIBLE);
+            v.animate().alpha(1f).setDuration(180).setInterpolator(Ui.ease()).start();
+        }
+        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
+    }
+
+    public void hideInfoPreview() {
+        handler.removeCallbacks(hideInfoPreviewTask);
+        if (!infoPreviewVisible) return;
+        infoPreviewVisible = false;
+        if (chromeVisible) return;
+        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            v.animate().alpha(0f).setDuration(220).setInterpolator(Ui.ease())
+                    .withEndAction(() -> {
+                        if (!chromeVisible && !infoPreviewVisible) v.setVisibility(INVISIBLE);
+                    }).start();
+        }
+    }
+
+    public void hideInfoPreviewImmediately() {
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = false;
+        if (chromeVisible) return;
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            v.setAlpha(0f);
+            v.setVisibility(INVISIBLE);
+        }
+    }
+
+    public boolean isInfoPreviewVisible() {
+        return infoPreviewVisible && !chromeVisible;
+    }
+
     /** 显示播放控制层，autoHide=true 时无操作 4.5 秒后自动隐藏。 */
     public void showChrome() {
         showChrome(true);
     }
 
     public void showChrome(boolean autoHide) {
-        boolean opening = !chromeVisible;
+        boolean hudAlreadyVisible = chromeVisible || infoPreviewVisible;
+        boolean centerOpening = !chromeVisible;
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = false;
         chromeVisible = true;
         chromeBackDown = false;
         setControlsFocusable(true);
         syncProgressUi();
         paintCenterToggle();
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
             v.animate().cancel();
-            if (opening) v.setAlpha(0f);
+            if (!hudAlreadyVisible) v.setAlpha(0f);
             v.setVisibility(VISIBLE);
             v.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         }
+        centerControls.animate().cancel();
+        if (centerOpening) centerControls.setAlpha(0f);
+        centerControls.setVisibility(VISIBLE);
+        centerControls.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         if (actions != null) actions.onChromeVisibilityChanged(true);
         if (autoHide) resetChromeTimeout();
     }
@@ -1505,18 +1871,20 @@ public class VideoPage extends FrameLayout {
     /** 渐隐控制层并将焦点交回视频本体。 */
     public void hideChrome() {
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
         chromeVisible = false;
+        infoPreviewVisible = false;
         chromeBackDown = false;
         centerOkDown = false;
         centerOkRepeated = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{bottomGrad, bottomText, rightRail, centerControls}) {
+        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {
-                        if (!chromeVisible) v.setVisibility(INVISIBLE);
+                        if (!chromeVisible && !infoPreviewVisible) v.setVisibility(INVISIBLE);
                     }).start();
         }
         if (wasVisible && actions != null) actions.onChromeVisibilityChanged(false);
@@ -1529,6 +1897,7 @@ public class VideoPage extends FrameLayout {
 
     public void hideChromeImmediately(boolean restoreFocus) {
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
         applyChromeVisibilityNow(false, wasVisible);
@@ -1860,7 +2229,7 @@ public class VideoPage extends FrameLayout {
         if (cleanDur > 0) {
             seek.setProgress((int) Math.min(1000L, pos * 1000L / cleanDur));
         }
-        if (chromeVisible) {
+        if (chromeVisible || infoPreviewVisible) {
             long sec = Math.max(0L, pos / 1000L);
             if (sec != lastTickSec) {
                 lastTickSec = sec;

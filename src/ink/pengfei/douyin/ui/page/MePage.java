@@ -81,6 +81,7 @@ public class MePage extends ShellPage {
     private boolean profileLoading;
     private int accountGeneration;
     private long likesLoadedRevision = -1;
+    private long collectsLoadedRevision = -1;
 
     public MePage(Context c, ShellHost host) {
         super(c);
@@ -118,6 +119,7 @@ public class MePage extends ShellPage {
         }
         loadProfile();
         refreshLikesIfChanged();
+        refreshCollectsIfChanged();
         ensureTabLoaded(activeTab);
         View acctRow = settingRowMap.get("accounts");
         if (acctRow != null) refreshSettingsValue(acctRow, this::accountSummaryLabel);
@@ -177,6 +179,7 @@ public class MePage extends ShellPage {
         profile = null;
         secUid = null;
         likesLoadedRevision = -1;
+        collectsLoadedRevision = -1;
         works.clear();
         likes.clear();
         collects.clear();
@@ -850,6 +853,7 @@ public class MePage extends ShellPage {
         failed[index] = false;
         final int generation = accountGeneration;
         final long revision = App.get().api().likeRevision();
+        final long colRev = App.get().api().collectRevision();
         Async.run(() -> fetchPage(index, 0), new Async.Cb<DouyinApi.AwemePage>() {
             @Override public void done(DouyinApi.AwemePage value, Exception error) {
                 if (generation != accountGeneration || !logged()) return;
@@ -861,6 +865,7 @@ public class MePage extends ShellPage {
                     updateCursor(index, 0, value);
                     loaded[index] = true;
                     if (index == TAB_LIKES) likesLoadedRevision = revision;
+                    if (index == TAB_COLLECTS) collectsLoadedRevision = colRev;
                     if (index == TAB_WORKS && !works.isEmpty() && !works.get(0).authorAvatar.isEmpty()
                             && App.get().store().lastAccountAvatar().isEmpty()) {
                         App.get().store().setAccountAvatar(works.get(0).authorAvatar);
@@ -935,6 +940,11 @@ public class MePage extends ShellPage {
     private void refreshLikesIfChanged() {
         if (!loaded[TAB_LIKES] || likesLoadedRevision == App.get().api().likeRevision()) return;
         loaded[TAB_LIKES] = false;
+    }
+
+    private void refreshCollectsIfChanged() {
+        if (!loaded[TAB_COLLECTS] || collectsLoadedRevision == App.get().api().collectRevision()) return;
+        loaded[TAB_COLLECTS] = false;
     }
 
     private void loadProfile() {

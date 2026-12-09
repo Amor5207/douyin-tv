@@ -41,8 +41,13 @@ public final class DouyinApi {
     private final java.util.concurrent.atomic.AtomicLong likeRevision = new java.util.concurrent.atomic.AtomicLong();
     private final Map<String, Boolean> likedInSession =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong collectRevision = new java.util.concurrent.atomic.AtomicLong();
+    private final Map<String, Boolean> collectedInSession =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String lastLikeError = "";
     private volatile boolean lastLikeAuthError = false;
+    private volatile String lastCollectError = "";
+    private volatile boolean lastCollectAuthError = false;
     private final Set<String> reportedWatchIds = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Object watchReportLock = new Object();
     private volatile boolean watchReportDisabled = false;
@@ -1099,9 +1104,104 @@ public final class DouyinApi {
 
     public long likeRevision() { return likeRevision.get(); }
 
+    public long collectRevision() { return collectRevision.get(); }
+
+    public String lastCollectError() { return lastCollectError; }
+
+    public boolean lastCollectAuthError() { return lastCollectAuthError; }
+
+    public boolean collect(String awemeId, boolean collect) {
+        lastCollectError = "";
+        lastCollectAuthError = false;
+        if (!loggedIn()) {
+            lastCollectAuthError = true;
+            lastCollectError = "请先扫码登录";
+            return false;
+        }
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return false;
+        try {
+            boolean ok = commitCollect(awemeId, collect, 2);
+            if (ok) {
+                lastCollectError = "";
+                lastCollectAuthError = false;
+                collectedInSession.put(awemeId, collect);
+                collectRevision.incrementAndGet();
+            }
+            return ok;
+        } catch (Exception e) {
+            android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect") + " error " + e);
+            lastCollectError = e.getMessage() == null ? "网络异常" : e.getMessage();
+            return false;
+        }
+    }
+
+    private boolean commitCollect(String awemeId, boolean collect, int retriesLeft) throws IOException {
+        Map<String, String> p = base();
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        p.put("msToken", cookies.get("msToken"));
+        String form = Http.query(Http.map(
+                "action", collect ? "1" : "0",
+                "aweme_id", awemeId,
+                "aweme_type", "0"));
+        Http.Resp r = postSignedForm("/aweme/v1/web/aweme/collect/", p, form,
+                HOST + "/?recommend=1", true);
+        JSONObject o = json(r);
+        int code = o == null ? -1 : o.optInt("status_code", -1);
+        boolean ok = o != null && code == 0;
+        String bdt = r.header("X-Vc-Bdturing-Parameters");
+        String tgRes = r.header("Bd-Ticket-Guard-Result");
+        android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect")
+                + " HTTP " + r.status + ", code=" + code + ", bdt=" + (bdt != null)
+                + ", tg=" + tgRes
+                + ", body=" + (r.text == null ? "null" : r.text.substring(0, Math.min(200, r.text.length()))));
+        if (!ok && retriesLeft > 0 && bdt != null) {
+            cookies.put("s_v_web_id", verifyFp());
+            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
+            return commitCollect(awemeId, collect, retriesLeft - 1);
+        }
+        if (!ok && retriesLeft > 0 && code == 8) {
+            bootstrap(true);
+            return commitCollect(awemeId, collect, retriesLeft - 1);
+        }
+        if (!ok) {
+            if (code == 8) {
+                lastCollectAuthError = true;
+                lastCollectError = "登录会话已失效，请重新扫码";
+            } else if (bdt != null) {
+                lastCollectError = "触发安全验证，请稍后再试";
+            } else if (r.status == 403 || "1104".equals(tgRes)) {
+                lastCollectError = "请求签名校验未通过（" + r.status + "）";
+            } else if (o != null && !o.optString("status_msg").isEmpty()) {
+                lastCollectError = o.optString("status_msg");
+            }
+        }
+        return ok;
+    }
+
     public void applyKnownLike(Aweme item) {
+        applyKnownInteractions(item);
+    }
+
+    public void applyKnownInteractions(Aweme item) {
+        if (item == null || item.id == null) return;
         Boolean liked = likedInSession.get(item.id);
-        if (liked != null) item.userDigged = liked ? 1 : 0;
+        if (liked != null) {
+            boolean wasLiked = item.userDigged == 1;
+            item.userDigged = liked ? 1 : 0;
+            if (wasLiked != liked) {
+                item.diggCount = Math.max(0L, item.diggCount + (liked ? 1L : -1L));
+            }
+        }
+        Boolean collected = collectedInSession.get(item.id);
+        if (collected != null) {
+            boolean wasCollected = item.userCollected == 1;
+            item.userCollected = collected ? 1 : 0;
+            if (wasCollected != collected) {
+                item.collectCount = Math.max(0L, item.collectCount + (collected ? 1L : -1L));
+            }
+        }
     }
 
     private String webCsrf(String referer) {
@@ -1197,7 +1297,7 @@ public final class DouyinApi {
         h.put("Content-Type", "application/json");
         Http.Resp r = Http.postForm(url, h, "{}", cookies);
         JSONObject o = json(r);
-        return new AwemePage(o, "cursor", false);
+        return new AwemePage(o, "cursor", false, true);
     }
 
     public static final class AwemePage {
@@ -1206,6 +1306,10 @@ public final class DouyinApi {
         public final boolean hasMore;
 
         private AwemePage(JSONObject response, String cursorField, boolean liked) throws IOException {
+            this(response, cursorField, liked, false);
+        }
+
+        private AwemePage(JSONObject response, String cursorField, boolean liked, boolean collected) throws IOException {
             if (response == null || response.optInt("status_code", 0) != 0) {
                 throw new IOException("抖音未返回作品列表");
             }
@@ -1214,6 +1318,7 @@ public final class DouyinApi {
             for (Aweme item : Aweme.list(response.optJSONArray("aweme_list"))) {
                 if (item.images) continue;
                 if (liked) item.userDigged = 1;
+                if (collected) item.userCollected = 1;
                 items.add(item);
             }
         }
@@ -1862,6 +1967,8 @@ public final class DouyinApi {
         }
         likedInSession.clear();
         likeRevision.incrementAndGet();
+        collectedInSession.clear();
+        collectRevision.incrementAndGet();
         synchronized (recentGids) {
             recentGids.clear();
         }

@@ -27,6 +27,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     private final ShellHost host;
     private final LiveFeedView feed;
     private final FrameLayout loadingLayer;
+    private final android.widget.LinearLayout refreshPill;
     private final ProgressBar loadingBar;
     private final TextView loadingText;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -73,6 +74,21 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         bp.gravity = Gravity.CENTER;
         loadingLayer.addView(box, bp);
         addView(loadingLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        refreshPill = Ui.row(c);
+        refreshPill.setGravity(Gravity.CENTER_VERTICAL);
+        refreshPill.setBackground(Ui.roundStroke(c, 0xD9151B18, 22, 0x38FFFFFF, 1f));
+        Ui.padding(refreshPill, 18, 9, 20, 9);
+        ProgressBar pillSpin = new ProgressBar(c);
+        pillSpin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        refreshPill.addView(pillSpin, Ui.lp(Ui.dp(c, 18), Ui.dp(c, 18)));
+        refreshPill.addView(Ui.text(c, "正在刷新直播…", 13.5f, 0xFFF5F7F6, true),
+                Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
+        refreshPill.setVisibility(View.GONE);
+        LayoutParams rlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        rlp.topMargin = Ui.dp(c, 22);
+        addView(refreshPill, rlp);
 
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -142,6 +158,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         loaded = false;
         noMore = false;
         errorMessage = "";
+        if (refreshPill != null) refreshPill.setVisibility(View.GONE);
         feed.stop();
         feed.setRooms(new ArrayList<>(), false);
         if (active) {
@@ -162,18 +179,28 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     }
 
     private void loadFirst() {
+        loadFirst(false);
+    }
+
+    private void loadFirst(final boolean keepPlayingWhileLoading) {
+        final boolean seamless = keepPlayingWhileLoading && !feed.rooms().isEmpty();
         loading = true;
         loadingMore = false;
         noMore = false;
-        feed.setVisibility(View.INVISIBLE);
         errorMessage = "";
-        loadingLayer.setVisibility(View.VISIBLE);
-        loadingBar.setVisibility(View.GONE);
         handler.removeCallbacks(delayedLoadingBar);
-        handler.postDelayed(delayedLoadingBar, LONG_LOADING_DELAY_MS);
-        loadingText.setText("");
-        loadingText.setVisibility(View.GONE);
-        feed.setRooms(new ArrayList<>());
+        if (seamless) {
+            refreshPill.bringToFront();
+            Ui.fadeIn(refreshPill, 150);
+        } else {
+            feed.setVisibility(View.INVISIBLE);
+            loadingLayer.setVisibility(View.VISIBLE);
+            loadingBar.setVisibility(View.GONE);
+            handler.postDelayed(delayedLoadingBar, LONG_LOADING_DELAY_MS);
+            loadingText.setText("");
+            loadingText.setVisibility(View.GONE);
+            feed.setRooms(new ArrayList<>());
+        }
         App.get().api().resetLiveOffsets();
         Async.run(new Async.Fn<List<LiveRoom>>() {
             @Override public List<LiveRoom> run() throws Exception {
@@ -197,7 +224,12 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
                 loading = false;
                 loaded = true;
                 handler.removeCallbacks(delayedLoadingBar);
+                if (seamless) Ui.fadeOut(refreshPill, 160);
                 if (list == null || list.isEmpty()) {
+                    if (seamless && !feed.rooms().isEmpty()) {
+                        feed.flash("直播刷新失败，继续当前播放");
+                        return;
+                    }
                     loadingLayer.setVisibility(View.GONE);
                     errorMessage = error != null ? "直播加载失败，按 OK 重试" : "暂时没有正在直播的房间，按 OK 重试";
                     showError(errorMessage);
@@ -344,7 +376,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     }
 
     public void refreshRooms() {
-        if (!loading) loadFirst();
+        if (!loading) loadFirst(!feed.rooms().isEmpty());
     }
 
     public void refreshDanmakuSettings() {

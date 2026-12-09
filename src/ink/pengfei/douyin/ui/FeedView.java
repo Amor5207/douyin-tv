@@ -58,6 +58,7 @@ public class FeedView extends FrameLayout {
     private final VideoPage[] pages = new VideoPage[2];
     private final int[] slotIndex = {-1, -1};
     private final Set<String> pendingLikes = new HashSet<>();
+    private final Set<String> pendingCollects = new HashSet<>();
     private android.animation.ValueAnimator slideAnimator;
     private int switchToken;
     private int curSlot = 0;
@@ -65,6 +66,7 @@ public class FeedView extends FrameLayout {
     private boolean transitioning;
     private boolean playbackEnabled = true;
     private int waitingForNext = -1;
+    private boolean pendingManualAdvance;
     private String lastAppliedQuality = "";
     private Host host;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -139,6 +141,7 @@ public class FeedView extends FrameLayout {
             final VideoPage page = pages[i];
             page.setActions(new VideoPage.Actions() {
                 @Override public void onLike() { toggleLike(); }
+                @Override public void onCollect() { toggleCollect(); }
                 @Override public void onComments() { openComments(); }
                 @Override public void onShare() { shareCurrent(); }
                 @Override public void onControls() { openMenu(); }
@@ -232,6 +235,18 @@ public class FeedView extends FrameLayout {
         handler.postDelayed(pendingPreload, PRELOAD_DELAY_MS);
     }
 
+    private void preloadUpcomingCovers(int at) {
+        if (items.isEmpty()) return;
+        for (int k : new int[]{at, at + 1, at + 2}) {
+            if (k >= 0 && k < items.size()) {
+                Aweme a = items.get(k);
+                if (a != null && a.cover != null && !a.cover.isEmpty()) {
+                    ink.pengfei.douyin.util.Images.preload(a.cover, 1280);
+                }
+            }
+        }
+    }
+
     private void preloadAround(int at) {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
@@ -302,11 +317,11 @@ public class FeedView extends FrameLayout {
     public boolean hasVisibleUiMenu() {
         if (menu != null || commentDrawer != null) return true;
         VideoPage curPage = pages[curSlot];
-        if (curPage != null && curPage.isChromeVisible()) return true;
+        if (curPage != null && (curPage.isChromeVisible() || curPage.isInfoPreviewVisible())) return true;
         return seekHud != null && seekHud.getVisibility() == VISIBLE;
     }
 
-    /** 短按返回键时平滑隐藏已出现的 UI 菜单（评论抽屉、操作面板、播放控制层、快进浮层）。 */
+    /** 短按返回键时平滑隐藏已出现的 UI 菜单（评论抽屉、操作面板、播放控制层、信息预览、快进浮层）。 */
     public boolean dismissUiMenu() {
         if (commentDrawer != null) {
             commentDrawer.dismiss();
@@ -325,6 +340,10 @@ public class FeedView extends FrameLayout {
         VideoPage curPage = pages[curSlot];
         if (curPage != null && curPage.isChromeVisible()) {
             curPage.hideChrome();
+            requestFocus();
+            dismissed = true;
+        } else if (curPage != null && curPage.isInfoPreviewVisible()) {
+            curPage.hideInfoPreview();
             requestFocus();
             dismissed = true;
         }
@@ -356,6 +375,10 @@ public class FeedView extends FrameLayout {
             curPage.hideChromeImmediately(restoreFocus);
             if (restoreFocus) requestFocus();
             dismissed = true;
+        } else if (curPage != null && curPage.isInfoPreviewVisible()) {
+            curPage.hideInfoPreviewImmediately();
+            if (restoreFocus) requestFocus();
+            dismissed = true;
         }
         return dismissed;
     }
@@ -365,6 +388,14 @@ public class FeedView extends FrameLayout {
         VideoPage curPage = pages[curSlot];
         if (curPage != null && current() != null) {
             curPage.showChrome(autoHide);
+        }
+    }
+
+    public void showInfoPreview() {
+        if (commentDrawer != null || menu != null) return;
+        VideoPage curPage = pages[curSlot];
+        if (curPage != null && current() != null) {
+            curPage.showInfoPreview();
         }
     }
 
@@ -601,14 +632,17 @@ public class FeedView extends FrameLayout {
     private void navigate(int target, int dir) {
         if (transitioning || items.isEmpty()) return;
         if (target < 0) {
+            pendingManualAdvance = false;
             flash("已经是第一个视频");
             return;
         }
         if (target >= items.size()) {
+            pendingManualAdvance = true;
             if (host != null) host.onNearEnd();
-            flash("正在加载更多推荐…");
+            flash("正在加载下一条视频…");
             return;
         }
+        pendingManualAdvance = false;
         consecutiveErrors = 0;
         cancelErrorSkip();
         transitionTo(target, dir);
@@ -655,6 +689,7 @@ public class FeedView extends FrameLayout {
         }
         oldPage.animate().withEndAction(null).cancel();
         oldPage.hideChromeImmediately(false);
+        oldPage.hideInfoPreviewImmediately();
         oldPage.pauseSilently();
 
         final VideoPage targetPage = pages[newSlot];
@@ -681,9 +716,11 @@ public class FeedView extends FrameLayout {
             App.get().api().rememberRecentGid(nowCur.id);
         }
         if (host != null) host.onItemChanged(nowCur);
+        preloadUpcomingCovers(index);
 
-        // 立刻开播目标视频（若已预热首帧则 0ms 无感起播）
+        // 立刻开播目标视频（若已预热首帧则 0ms 无感起播），并默认展示几秒抖音信息与互动计数层
         targetPage.play();
+        targetPage.showInfoPreview();
 
         final float h = getHeight() > 0 ? getHeight() : Ui.dp(this, 720);
         final float offset = dir == 0 ? 0f : (dir > 0 ? h : -h);
@@ -758,12 +795,169 @@ public class FeedView extends FrameLayout {
             for (Aweme a : fallback) if (sessionIds.add(a.id)) items.add(a);
         }
         if (items.size() == previousSize) return;
-        if (index < 0 && !items.isEmpty()) showAt(0);
-        else if (!advanceWhenReady() && index >= 0 && App.get().store().preload()
+        preloadUpcomingCovers(Math.max(0, index));
+        if (index < 0 && !items.isEmpty()) {
+            pendingManualAdvance = false;
+            showAt(0);
+        } else if (pendingManualAdvance && !transitioning && !overlayOpen()
+                && playbackEnabled && index >= 0 && index + 1 < items.size()) {
+            pendingManualAdvance = false;
+            transitionTo(index + 1, 1);
+        } else if (!advanceWhenReady() && index >= 0 && App.get().store().preload()
                 && index + 1 < items.size()) {
             schedulePreloadAround(index);
         }
         if (index >= 0 && items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+    }
+
+    /**
+     * 无黑屏平滑替换推荐流：
+     * 网络请求期间保持当前视频继续播放，新列表到达后直接从当前画面向上滑入新推荐流第 1 条视频。
+     */
+    public boolean replaceItemsSmoothly(List<Aweme> fresh) {
+        return replaceItemsSmoothly(fresh, true);
+    }
+
+    public boolean replaceItemsSmoothly(List<Aweme> fresh, boolean saveOldToCurrentAccount) {
+        if (fresh == null || fresh.isEmpty()) return false;
+        final Aweme old = current();
+        final String oldId = old == null ? "" : old.id;
+        Set<String> seen = dedupWithStore ? App.get().store().seenFeedIds() : Collections.emptySet();
+        List<Aweme> nextItems = new ArrayList<>();
+        List<Aweme> fallback = new ArrayList<>();
+        Set<String> addedIds = new HashSet<>();
+        for (Aweme a : fresh) {
+            if (a == null || a.id == null || a.id.isEmpty() || a.id.equals(oldId)) continue;
+            if (!addedIds.add(a.id)) continue;
+            if (seen.contains(a.id)) fallback.add(a);
+            else nextItems.add(a);
+        }
+        if (nextItems.isEmpty()) nextItems.addAll(fallback);
+        if (nextItems.isEmpty()) {
+            for (Aweme a : fresh) {
+                if (a != null && a.id != null && !a.id.isEmpty() && addedIds.add(a.id)) {
+                    nextItems.add(a);
+                }
+            }
+        }
+        if (nextItems.isEmpty()) return false;
+
+        if (items.isEmpty() || index < 0 || pages[curSlot] == null) {
+            showItems(nextItems, 0);
+            return true;
+        }
+
+        if (commentDrawer != null) commentDrawer.dismissImmediately();
+        if (menu != null) closeMenu(false);
+        final boolean ended = waitingForNext == index;
+        waitingForNext = -1;
+        pendingManualAdvance = false;
+        transitioning = true;
+        consecutiveErrors = 0;
+        cancelErrorSkip();
+        cancelPendingPreload();
+        cancelPendingControls();
+        cancelSlideTransition();
+
+        final int token = ++switchToken;
+        final int oldSlot = curSlot;
+        final int newSlot = 1 - curSlot;
+        final VideoPage oldPage = pages[oldSlot];
+        if (old != null && saveOldToCurrentAccount) {
+            App.get().store().markFeedSeen(old.id);
+            App.get().api().rememberRecentGid(old.id);
+            long pos = oldPage.position();
+            boolean finished = ended || reachedEnd(old, oldPage, pos);
+            if (finished) {
+                PlaybackMemory.clear(old.id);
+            } else if (oldPage.isPrepared()) {
+                long dur = oldPage.duration();
+                if (dur <= 0) dur = old.durationMs;
+                PlaybackMemory.save(old.id, pos, dur);
+            }
+            if (pos >= 2000L || oldPage.hasRenderedFrame()) {
+                saveWatched(old, pos);
+            }
+            reportWatchAsync(old, Math.max(pos, oldPage.hasRenderedFrame() ? 1000L : 300L), finished);
+        }
+
+        oldPage.animate().withEndAction(null).cancel();
+        oldPage.hideChromeImmediately(false);
+        oldPage.hideInfoPreviewImmediately();
+        oldPage.pauseSilently();
+        if (!VideoPage.canUseStandbyDecoder()) {
+            oldPage.releasePlayer();
+        }
+
+        items.clear();
+        sessionIds.clear();
+        for (Aweme a : nextItems) {
+            items.add(a);
+            sessionIds.add(a.id);
+        }
+        preloadUpcomingCovers(0);
+
+        final VideoPage targetPage = pages[newSlot];
+        targetPage.animate().withEndAction(null).cancel();
+        targetPage.releasePlayer();
+        targetPage.setAweme(items.get(0), false);
+        slotIndex[newSlot] = 0;
+        slotIndex[oldSlot] = -1;
+        index = 0;
+        curSlot = newSlot;
+        playbackEnabled = true;
+        lastAppliedQuality = App.get().store().quality();
+
+        Aweme nowCur = current();
+        if (nowCur != null) {
+            App.get().store().markFeedSeen(nowCur.id);
+            App.get().api().rememberRecentGid(nowCur.id);
+        }
+        if (host != null) host.onItemChanged(nowCur);
+
+        targetPage.play();
+        targetPage.showInfoPreview();
+
+        final float h = getHeight() > 0 ? getHeight() : Ui.dp(this, 720);
+        targetPage.setTranslationY(h);
+        targetPage.setAlpha(1f);
+        targetPage.setVisibility(VISIBLE);
+        bringChildToFront(targetPage);
+
+        final boolean animateOld = oldPage.getVisibility() == VISIBLE;
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(220);
+        anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+        anim.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            float inY = h * (1f - f);
+            targetPage.setTranslationY(inY);
+            if (animateOld) oldPage.setTranslationY(inY - h);
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (slideAnimator == animation) slideAnimator = null;
+                targetPage.setTranslationY(0f);
+                oldPage.releasePlayer();
+                oldPage.setVisibility(GONE);
+                oldPage.setTranslationY(0f);
+                slotIndex[oldSlot] = -1;
+                transitioning = false;
+                if (advanceWhenReady()) return;
+                if (token == switchToken && App.get().store().preload() && index + 1 < items.size()) {
+                    schedulePreloadAround(index);
+                }
+            }
+
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                if (slideAnimator == animation) slideAnimator = null;
+                transitioning = false;
+            }
+        });
+        slideAnimator = anim;
+        anim.start();
+        if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+        return true;
     }
 
     public void showItems(List<Aweme> initial, int start) {
@@ -843,6 +1037,7 @@ public class FeedView extends FrameLayout {
             App.get().api().rememberRecentGid(shown.id);
         }
         pages[0].setAweme(shown, playbackEnabled);
+        preloadUpcomingCovers(i);
         if (host != null) host.onItemChanged(current());
         schedulePreloadAround(i);
     }
@@ -888,7 +1083,7 @@ public class FeedView extends FrameLayout {
         final long oldCount = a.diggCount;
         a.userDigged = target ? 1 : 0;
         a.diggCount = Math.max(0, a.diggCount + (target ? 1 : -1));
-        pages[curSlot].setDigg(a.diggCount, target);
+        pages[curSlot].setDigg(a.diggCount, target, true);
         Async.run(new Async.Fn<Boolean>() {
             @Override public Boolean run() {
                 return App.get().api().like(a.id, target);
@@ -913,6 +1108,48 @@ public class FeedView extends FrameLayout {
                 } else if (isAttachedToWindow() && current() == a) {
                     if (pages[curSlot].isChromeVisible()) pages[curSlot].resetChromeTimeout();
                     flash(target ? "已点赞" : "已取消点赞");
+                }
+            }
+        });
+    }
+
+    private void toggleCollect() {
+        final Aweme a = current();
+        if (a == null) return;
+        if (!App.get().api().loggedIn()) {
+            if (host != null) host.onLoginRequired();
+            return;
+        }
+        if (!pendingCollects.add(a.id)) return;
+        final boolean target = a.userCollected != 1;
+        final long oldCount = a.collectCount;
+        a.userCollected = target ? 1 : 0;
+        a.collectCount = Math.max(0L, a.collectCount + (target ? 1L : -1L));
+        pages[curSlot].setCollect(a.collectCount, target, true);
+        Async.run(new Async.Fn<Boolean>() {
+            @Override public Boolean run() {
+                return App.get().api().collect(a.id, target);
+            }
+        }, new Async.Cb<Boolean>() {
+            @Override public void done(Boolean value, Exception error) {
+                pendingCollects.remove(a.id);
+                if (!Boolean.TRUE.equals(value)) {
+                    a.userCollected = target ? 0 : 1;
+                    a.collectCount = oldCount;
+                    if (isAttachedToWindow() && current() == a) {
+                        pages[curSlot].setCollect(a.collectCount, a.userCollected == 1, false);
+                        String reason = App.get().api().lastCollectError();
+                        if (App.get().api().lastCollectAuthError()) {
+                            flash(reason.isEmpty() ? "登录状态已失效，请重新扫码登录" : reason);
+                        } else if (!reason.isEmpty()) {
+                            flash((target ? "收藏失败：" : "取消收藏失败：") + reason);
+                        } else {
+                            flash(target ? "收藏失败，请稍后重试" : "取消收藏失败，请稍后重试");
+                        }
+                    }
+                } else if (isAttachedToWindow() && current() == a) {
+                    if (pages[curSlot].isChromeVisible()) pages[curSlot].resetChromeTimeout();
+                    flash(target ? "已加入收藏" : "已取消收藏");
                 }
             }
         });
@@ -1028,10 +1265,19 @@ public class FeedView extends FrameLayout {
         panel.addView(sub);
 
         boolean liked = a.userDigged == 1;
-        String[] entries = new String[]{"作者主页", "查看评论", liked ? "取消点赞" : "点赞",
-                "分享给好友", "播放设置", "从头播放"};
-        int[] icons = new int[]{IconView.USER, IconView.COMMENT, IconView.HEART,
-                IconView.SHARE, IconView.SLIDERS, IconView.REFRESH};
+        boolean collected = a.userCollected == 1;
+        int curRot = pages[curSlot] == null ? 0 : pages[curSlot].getRotationDegrees();
+        String rotText = curRot == 0 ? "画面旋转" : ("旋转 (" + curRot + "°)");
+        String[] entries = new String[]{
+                "播放与弹幕设置", rotText, "从头播放",
+                liked ? "取消点赞" : "点赞",
+                collected ? "取消收藏" : "收藏",
+                "作者主页"
+        };
+        int[] icons = new int[]{
+                IconView.SLIDERS, IconView.REFRESH, IconView.PLAY_CIRCLE,
+                IconView.HEART, IconView.STAR, IconView.USER
+        };
 
         LinearLayout row = null;
         List<TextView> options = new ArrayList<>();
@@ -1043,7 +1289,8 @@ public class FeedView extends FrameLayout {
                 panel.addView(row, Ui.margin(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 0, i == 0 ? 0 : 10, 0, 0));
             }
-            final TextView b = menuOption(entries[i], icons[i], i == 2 && liked);
+            boolean marked = (i == 1 && curRot != 0) || (i == 3 && liked) || (i == 4 && collected);
+            final TextView b = menuOption(entries[i], icons[i], marked);
             b.setOnClickListener(v -> activateMenu(which));
             options.add(b);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(getContext(), 52), 1f);
@@ -1080,32 +1327,41 @@ public class FeedView extends FrameLayout {
         Aweme a = menuAweme;
         switch (which) {
             case 0:
-                closeMenu(false);
-                if (a != null && host != null) host.onOpenProfile(a);
-                break;
-            case 1:
-                closeMenu(true);
-                openComments();
-                break;
-            case 2:
-                closeMenu(true);
-                toggleLike();
-                break;
-            case 3:
-                closeMenu(true);
-                shareCurrent();
-                break;
-            case 4:
                 closeMenu(true);
                 openPlaybackSettings(0);
                 break;
-            case 5:
+            case 1: {
+                closeMenu(true);
+                VideoPage cur = pages[curSlot];
+                if (cur != null) {
+                    int deg = cur.rotateNext();
+                    flash(deg == 0 ? "画面已恢复默认方向" : "画面已旋转 " + deg + "°");
+                }
+                break;
+            }
+            case 2: {
                 closeMenu(false);
                 waitingForNext = -1;
                 if (a != null) PlaybackMemory.clear(a.id);
                 VideoPage page = pages[curSlot];
                 if (page.seekBy(-page.position()) < 0) page.setAweme(a, true);
-                else page.play();
+                else {
+                    page.play();
+                    page.showInfoPreview();
+                }
+                break;
+            }
+            case 3:
+                closeMenu(true);
+                toggleLike();
+                break;
+            case 4:
+                closeMenu(true);
+                toggleCollect();
+                break;
+            case 5:
+                closeMenu(false);
+                if (a != null && host != null) host.onOpenProfile(a);
                 break;
             default:
                 closeMenu(true);
@@ -1121,6 +1377,8 @@ public class FeedView extends FrameLayout {
         VideoPage curPage = pages[curSlot];
         if (curPage != null && curPage.isChromeVisible()) {
             curPage.hideChromeImmediately(false);
+        } else if (curPage != null && curPage.isInfoPreviewVisible()) {
+            curPage.hideInfoPreviewImmediately();
         }
         CommentDrawerView drawer = new CommentDrawerView(getContext(), a, new CommentDrawerView.Listener() {
             @Override public void onDismissed() {
@@ -1363,10 +1621,13 @@ public class FeedView extends FrameLayout {
         Aweme cur = current();
         if (cur != null && cur.id.equals(updated.id) && pages[curSlot] != null) {
             cur.userDigged = updated.userDigged;
+            cur.userCollected = updated.userCollected;
             cur.diggCount = updated.diggCount;
+            cur.collectCount = updated.collectCount;
             cur.commentCount = updated.commentCount;
             cur.shareCount = updated.shareCount;
             pages[curSlot].setDigg(cur.diggCount, cur.userDigged == 1);
+            pages[curSlot].setCollect(cur.collectCount, cur.userCollected == 1, false);
         }
     }
 
