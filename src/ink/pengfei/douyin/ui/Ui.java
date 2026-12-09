@@ -399,15 +399,15 @@ public final class Ui {
         v.animate().alpha(1f).setDuration(ms).setInterpolator(ease()).start();
     }
 
-    /** 白底圆角品牌图标（充足留白，深浅主题下均保持白底质感）。 */
+    /** 抖音官方深色圆角品牌图标（深浅主题下均保持经典黑底双色颤音音符质感）。 */
     public static android.widget.FrameLayout brandIcon(Context c, int sizeDp) {
         android.widget.FrameLayout box = new android.widget.FrameLayout(c);
-        float radius = Math.max(10f, Math.round(sizeDp * 0.28f));
-        box.setBackground(round(c, 0xFFFFFFFF, radius));
+        float radius = Math.max(10f, Math.round(sizeDp * 0.26f));
+        box.setBackground(roundStroke(c, 0xFF111218, radius, 0x26FFFFFF, 1f));
         android.widget.ImageView mark = new android.widget.ImageView(c);
         mark.setImageResource(ink.pengfei.douyin.R.drawable.brand_mark);
         mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        int pad = dp(c, Math.max(3, Math.round(sizeDp * 0.08f)));
+        int pad = dp(c, Math.max(4, Math.round(sizeDp * 0.12f)));
         box.setPadding(pad, pad, pad, pad);
         box.addView(mark, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
