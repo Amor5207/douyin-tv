@@ -112,10 +112,17 @@ public class SearchPage extends ShellPage {
             return false;
         });
         input.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ENTER) {
-                hideIme();
-                performSearch(input.getText().toString());
-                return true;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    hideIme();
+                    performSearch(input.getText().toString());
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && event.getRepeatCount() == 0) {
+                    hideIme();
+                    if (host != null) host.onTabStep(-1);
+                    return true;
+                }
             }
             return false;
         });
@@ -214,19 +221,23 @@ public class SearchPage extends ShellPage {
 
     private void refreshHistoryChips() {
         Context c = getContext();
+        boolean hadHistoryFocus = historyRow != null && historyRow.hasFocus();
         historyRow.removeAllViews();
         List<String> hist = App.get().store().searchHistory();
         if (hist.isEmpty()) {
             historyRow.setVisibility(GONE);
+            if (hadHistoryFocus && input != null) input.requestFocus();
             return;
         }
         historyRow.setVisibility(VISIBLE);
         TextView label = Ui.text(c, "最近：", 13, Ui.TEXT_3, false);
         historyRow.addView(label, Ui.margin(-2, -2, 0, 0, Ui.dp(c, 8), 0));
         int limit = Math.min(hist.size(), 7);
+        TextView firstChip = null;
         for (int i = 0; i < limit; i++) {
             final String kw = hist.get(i);
             TextView chip = makeChip(c, kw, false);
+            if (firstChip == null) firstChip = chip;
             chip.setOnClickListener(v -> {
                 input.setText(kw);
                 input.setSelection(kw.length());
@@ -240,6 +251,7 @@ public class SearchPage extends ShellPage {
             refreshHistoryChips();
         });
         historyRow.addView(clearBtn, Ui.margin(-2, Ui.dp(c, 34), Ui.dp(c, 4), 0, 0, 0));
+        if (hadHistoryFocus && firstChip != null) firstChip.requestFocus();
     }
 
     private TextView makeChip(Context c, String text, boolean subtle) {
@@ -303,11 +315,10 @@ public class SearchPage extends ShellPage {
             }
             results.addAll(res.items);
             grid.setData(toCards(results, 0));
-            statusText.setText("「" + kw + "」已加载 " + results.size() + " 条视频（选中直接 4K 播放）");
-            grid.post(() -> {
-                View first = firstFocusable(grid);
-                if (first != null) first.requestFocus();
-            });
+            statusText.setText("「" + kw + "」已加载 " + results.size() + " 条视频（选中即可全屏连播）");
+            if (isShown() && (hasFocus() || getRootView().findFocus() == null)) {
+                grid.focusFirst();
+            }
         });
     }
 

@@ -701,7 +701,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (!store.syncWatchHistory()) return;
         if (session == 0 || feedHistorySyncedSession == session) return;
         feedHistorySyncedSession = session;
-        Async.run(() -> {
+        Async.runBg(() -> {
             if (api.loginSessionVersion() != session) return null;
             List<Aweme> history = api.history();
             Set<String> ids = new LinkedHashSet<>();

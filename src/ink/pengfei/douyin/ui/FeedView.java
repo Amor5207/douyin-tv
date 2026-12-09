@@ -47,6 +47,7 @@ public class FeedView extends FrameLayout {
         void onToggleFullscreen();
         void onPlaybackError(Aweme a);
         default void onChromeVisibilityChanged(boolean visible) {}
+        default void onItemChanged(Aweme a) {}
     }
 
     private final List<Aweme> items = new ArrayList<>();
@@ -64,6 +65,7 @@ public class FeedView extends FrameLayout {
     private boolean transitioning;
     private boolean playbackEnabled = true;
     private int waitingForNext = -1;
+    private String lastAppliedQuality = "";
     private Host host;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingPreload;
@@ -653,6 +655,8 @@ public class FeedView extends FrameLayout {
         }
         index = target;
         curSlot = newSlot;
+        lastAppliedQuality = App.get().store().quality();
+        if (host != null) host.onItemChanged(current());
 
         // 立刻开播目标视频（若已预热首帧则 0ms 无感起播）
         targetPage.play();
@@ -784,6 +788,10 @@ public class FeedView extends FrameLayout {
 
     public void showAt(int i) {
         if (items.isEmpty()) return;
+        cancelPendingPreload();
+        cancelPendingControls();
+        cancelSlideTransition();
+        switchToken++;
         i = Math.max(0, Math.min(items.size() - 1, i));
         index = i;
         waitingForNext = -1;
@@ -801,7 +809,9 @@ public class FeedView extends FrameLayout {
         bringChildToFront(pages[0]);
         pages[0].setTranslationY(0);
         pages[0].setAlpha(1f);
+        lastAppliedQuality = App.get().store().quality();
         pages[0].setAweme(items.get(i), playbackEnabled);
+        if (host != null) host.onItemChanged(current());
         schedulePreloadAround(i);
     }
 
@@ -1132,7 +1142,9 @@ public class FeedView extends FrameLayout {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "清晰度", null,
                                 qLabels, curQ, curQ, null, k -> {
                                     if (k != curQ) {
+                                        Aweme.resetAuto4kCap();
                                         App.get().store().setQuality(qualities[k]);
+                                        lastAppliedQuality = qualities[k];
                                         pages[curSlot].reloadQuality();
                                         pages[1 - curSlot].releasePlayer();
                                         slotIndex[1 - curSlot] = -1;
@@ -1220,7 +1232,7 @@ public class FeedView extends FrameLayout {
         DouyinApi api = App.get().api();
         int session = api.loginSessionVersion();
         if (session == 0) return;
-        Async.run(() -> {
+        Async.runBg(() -> {
             if (api.loginSessionVersion() == session) api.reportWatch(a, posMs, prevId, prevSeen);
             return null;
         }, null);
@@ -1287,6 +1299,13 @@ public class FeedView extends FrameLayout {
         for (VideoPage p : pages) {
             p.applySpeedSetting();
             p.applyRepeatSetting();
+        }
+        String q = App.get().store().quality();
+        if (!lastAppliedQuality.isEmpty() && !lastAppliedQuality.equals(q) && index >= 0 && index < items.size()) {
+            lastAppliedQuality = q;
+            pages[curSlot].reloadQuality();
+            pages[1 - curSlot].releasePlayer();
+            slotIndex[1 - curSlot] = -1;
         }
     }
 

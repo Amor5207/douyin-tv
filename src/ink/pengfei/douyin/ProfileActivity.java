@@ -86,7 +86,7 @@ public class ProfileActivity extends Activity {
             }
         }, new Async.Cb<Object[]>() {
             @Override public void done(Object[] value, Exception error) {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
                 UserProfile p = value == null ? null : (UserProfile) value[0];
                 ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
                         : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
@@ -268,7 +268,7 @@ public class ProfileActivity extends Activity {
                 return true;
             }
             if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN
-                    && focus == backRef && gridRef != null && gridRef.getChildCount() > 0) {
+                    && focus == backRef && gridRef != null && !gridRef.items().isEmpty()) {
                 gridRef.focusFirst();
                 return true;
             }
@@ -282,7 +282,7 @@ public class ProfileActivity extends Activity {
         final long at = nextCursor;
         Async.run(() -> App.get().api().postPage(secUid, at), (page, error) -> {
             loadingMore = false;
-            if (isFinishing() || page == null) return;
+            if (isFinishing() || isDestroyed() || page == null) return;
             appendProfilePage(page, at, grid, title);
         });
     }

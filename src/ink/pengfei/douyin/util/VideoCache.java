@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 基于 Media3 SimpleCache 的分段视频缓存与双路并行预加载器。
@@ -58,26 +59,68 @@ public final class VideoCache {
         return instance;
     }
 
-    public static DefaultHttpDataSource.Factory httpFactory() {
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Origin", "https://www.douyin.com");
-        headers.put("Referer", "https://www.douyin.com/");
-        headers.put("Accept", "*/*");
-        String cookies = App.get().api().cookies().header();
-        if (!cookies.isEmpty()) headers.put("Cookie", cookies);
-        return new DefaultHttpDataSource.Factory()
+    public static DataSource.Factory httpFactory() {
+        final DefaultHttpDataSource.Factory base = new DefaultHttpDataSource.Factory()
                 .setUserAgent(ink.pengfei.douyin.net.Http.UA)
-                .setDefaultRequestProperties(headers)
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(10000)
-                .setReadTimeoutMs(15000);
+                .setConnectTimeoutMs(6000)
+                .setReadTimeoutMs(10000);
+        return () -> {
+            final DefaultHttpDataSource ds = base.createDataSource();
+            return new DataSource() {
+                @Override public void addTransferListener(androidx.media3.datasource.TransferListener l) {
+                    ds.addTransferListener(l);
+                }
+                @Override public long open(DataSpec dataSpec) throws java.io.IOException {
+                    ds.clearAllRequestProperties();
+                    ds.setRequestProperty("Origin", "https://www.douyin.com");
+                    ds.setRequestProperty("Referer", "https://www.douyin.com/");
+                    ds.setRequestProperty("Accept", "*/*");
+                    if (dataSpec.uri != null && App.get() != null) {
+                        String ck = App.get().api().cookies().headerFor(dataSpec.uri.toString());
+                        if (!ck.isEmpty()) ds.setRequestProperty("Cookie", ck);
+                    }
+                    return ds.open(dataSpec);
+                }
+                @Override public int read(byte[] buffer, int offset, int length) throws java.io.IOException {
+                    return ds.read(buffer, offset, length);
+                }
+                @Override public Uri getUri() { return ds.getUri(); }
+                @Override public Map<String, List<String>> getResponseHeaders() { return ds.getResponseHeaders(); }
+                @Override public void close() throws java.io.IOException { ds.close(); }
+            };
+        };
     }
 
     public static DataSource.Factory dataSourceFactory(Context c) {
-        return new CacheDataSource.Factory()
+        return dataSourceFactory(c, null);
+    }
+
+    public static DataSource.Factory dataSourceFactory(Context c, final AtomicLong byteCounter) {
+        final CacheDataSource.Factory base = new CacheDataSource.Factory()
                 .setCache(cache(c))
                 .setUpstreamDataSourceFactory(httpFactory())
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+        if (byteCounter == null) return base;
+        return () -> {
+            final DataSource ds = base.createDataSource();
+            return new DataSource() {
+                @Override public void addTransferListener(androidx.media3.datasource.TransferListener l) {
+                    ds.addTransferListener(l);
+                }
+                @Override public long open(DataSpec dataSpec) throws java.io.IOException {
+                    return ds.open(dataSpec);
+                }
+                @Override public int read(byte[] buffer, int offset, int length) throws java.io.IOException {
+                    int n = ds.read(buffer, offset, length);
+                    if (n > 0) byteCounter.addAndGet(n);
+                    return n;
+                }
+                @Override public Uri getUri() { return ds.getUri(); }
+                @Override public Map<String, List<String>> getResponseHeaders() { return ds.getResponseHeaders(); }
+                @Override public void close() throws java.io.IOException { ds.close(); }
+            };
+        };
     }
 
     public static void cancelPreload() {
@@ -113,7 +156,8 @@ public final class VideoCache {
 
     private static void submitPreload(Context c, Aweme item, final int token) {
         if (item == null) return;
-        final List<String> candidates = item.playCandidates(App.get().store().quality());
+        List<String> candidates = item.playCandidates(App.get().store().quality());
+        if (candidates.size() > 1) candidates = PlayRoute.sort(candidates);
         String chosen = null;
         for (String u : candidates) {
             if (u != null && u.startsWith("http") && !u.contains("-web-prime.")) {

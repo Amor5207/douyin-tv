@@ -54,6 +54,7 @@ public class CardGrid extends LinearLayout {
     private boolean autoBatch = true;
     private android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusWatcher;
     private boolean pendingRebuild;
+    private int pendingFocusIndex = -1;
 
     public CardGrid(Context c) {
         super(c);
@@ -143,6 +144,7 @@ public class CardGrid extends LinearLayout {
         data.clear();
         if (cards != null) data.addAll(cards);
         shown = 0;
+        pendingFocusIndex = -1;
         removeAllViews();
         if (lastWidth > 0) addBatch();
     }
@@ -156,6 +158,7 @@ public class CardGrid extends LinearLayout {
     public void clear() {
         data.clear();
         shown = 0;
+        pendingFocusIndex = -1;
         removeAllViews();
     }
 
@@ -212,6 +215,9 @@ public class CardGrid extends LinearLayout {
             boolean metricsChanged = m.cols != cols || m.cardW != cardW || m.colGap != columnGap;
             lastWidth = w;
             if (metricsChanged || (shown == 0 && !data.isEmpty())) {
+                View currentFocus = hasFocus() ? findFocus() : null;
+                int focusedIdx = currentFocus != null ? indexOfTaggedAncestor(currentFocus) : -1;
+                int restoreFocus = focusedIdx >= 0 ? focusedIdx : pendingFocusIndex;
                 cols = m.cols;
                 cardW = m.cardW;
                 cardH = m.cardH;
@@ -221,6 +227,10 @@ public class CardGrid extends LinearLayout {
                 removeAllViews();
                 addBatch();
                 while (shown < keep && shown < data.size()) addBatch();
+                if (restoreFocus >= 0 && restoreFocus < data.size()) {
+                    pendingFocusIndex = -1;
+                    focusIndex(restoreFocus);
+                }
             }
         });
     }
@@ -250,6 +260,11 @@ public class CardGrid extends LinearLayout {
             col = (col + 1) % cols;
         }
         shown = end;
+        if (pendingFocusIndex >= 0 && pendingFocusIndex < shown) {
+            int target = pendingFocusIndex;
+            pendingFocusIndex = -1;
+            focusIndex(target);
+        }
     }
 
     private LinearLayout.LayoutParams cardParams(int col) {
@@ -273,20 +288,28 @@ public class CardGrid extends LinearLayout {
     }
 
     public void focusFirst() {
-        if (getChildCount() == 0) return;
-        View row = getChildAt(0);
-        if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 0) {
-            ((LinearLayout) row).getChildAt(0).requestFocus();
-        }
+        focusIndex(0);
     }
 
     public void focusIndex(int index) {
-        if (index < 0 || index >= shown || cols <= 0) return;
-        int r = index / cols;
-        int c = index % cols;
-        if (r >= getChildCount()) return;
+        if (index < 0 || data.isEmpty()) return;
+        int clamped = Math.min(index, data.size() - 1);
+        if (shown == 0 || getChildCount() == 0 || cols <= 0) {
+            pendingFocusIndex = clamped;
+            return;
+        }
+        if (clamped >= shown) {
+            while (shown <= clamped && shown < data.size()) addBatch();
+        }
+        int r = clamped / cols;
+        int c = clamped % cols;
+        if (r >= getChildCount()) {
+            pendingFocusIndex = clamped;
+            return;
+        }
         View row = getChildAt(r);
         if (row instanceof LinearLayout && c < ((LinearLayout) row).getChildCount()) {
+            pendingFocusIndex = -1;
             ((LinearLayout) row).getChildAt(c).requestFocus();
         }
     }

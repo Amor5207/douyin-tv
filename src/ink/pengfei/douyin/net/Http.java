@@ -41,51 +41,100 @@ public final class Http {
 
     public static Resp request(String method, String url, Map<String, String> headers, byte[] body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setRequestMethod(method);
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(20000);
-        c.setInstanceFollowRedirects(follow);
-        c.setRequestProperty("User-Agent", UA);
-        c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-        c.setRequestProperty("Accept-Encoding", "identity");
-        if (cookies != null) {
-            String ck = cookies.headerFor(url);
-            if (!ck.isEmpty()) c.setRequestProperty("Cookie", ck);
-        }
-        if (headers != null) {
-            for (Map.Entry<String, String> e : headers.entrySet()) {
-                if (e.getKey() != null && e.getValue() != null) c.setRequestProperty(e.getKey(), e.getValue());
+        String currentUrl = url;
+        String currentMethod = method;
+        byte[] currentBody = body;
+        boolean manualFollow = follow && cookies != null;
+        int maxHops = manualFollow ? 5 : 0;
+
+        for (int hop = 0; ; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(currentUrl).openConnection();
+            c.setRequestMethod(currentMethod);
+            c.setConnectTimeout(7000);
+            c.setReadTimeout(12000);
+            c.setInstanceFollowRedirects(follow && !manualFollow);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            c.setRequestProperty("Accept-Encoding", binary ? "identity" : "gzip");
+            if (cookies != null) {
+                String ck = cookies.headerFor(currentUrl);
+                if (!ck.isEmpty()) c.setRequestProperty("Cookie", ck);
             }
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null) {
+                        if (hop > 0 && "Cookie".equalsIgnoreCase(e.getKey())) continue;
+                        c.setRequestProperty(e.getKey(), e.getValue());
+                    }
+                }
+            }
+            if (currentBody != null) {
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(currentBody.length);
+                try (OutputStream os = c.getOutputStream()) {
+                    os.write(currentBody);
+                } catch (IOException e) {
+                    c.disconnect();
+                    throw e;
+                }
+            }
+            Resp r = new Resp();
+            try {
+                r.status = c.getResponseCode();
+            } catch (IOException e) {
+                c.disconnect();
+                throw e;
+            }
+            r.url = c.getURL().toString();
+            r.headers = c.getHeaderFields();
+            if (cookies != null) cookies.mergeResponseHeaders(r.url, r.headers);
+
+            if (manualFollow && hop < maxHops
+                    && (r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308)) {
+                String loc = r.header("Location");
+                if (loc != null && !loc.isEmpty()) {
+                    drainQuietly(c, r.status);
+                    currentUrl = new URL(new URL(currentUrl), loc).toString();
+                    if (r.status == 303 || ((r.status == 301 || r.status == 302) && "POST".equalsIgnoreCase(currentMethod))) {
+                        currentMethod = "GET";
+                        currentBody = null;
+                    }
+                    continue;
+                }
+            }
+
+            InputStream is = null;
+            try {
+                try {
+                    is = r.status >= 400 ? c.getErrorStream() : c.getInputStream();
+                } catch (IOException e) {
+                    is = c.getErrorStream();
+                }
+                if (is != null && !binary) {
+                    String enc = c.getContentEncoding();
+                    if (enc != null && enc.toLowerCase(java.util.Locale.ROOT).contains("gzip")) {
+                        is = new java.util.zip.GZIPInputStream(is);
+                    }
+                }
+                byte[] data = readAll(is);
+                r.bytes = data;
+                if (!binary) r.text = new String(data, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                c.disconnect();
+                throw e;
+            }
+            return r;
         }
-        if (body != null) {
-            c.setDoOutput(true);
-            c.setFixedLengthStreamingMode(body.length);
-            OutputStream os = c.getOutputStream();
-            os.write(body);
-            os.close();
+    }
+
+    private static void drainQuietly(HttpURLConnection c, int status) {
+        try (InputStream is = status >= 400 ? c.getErrorStream() : c.getInputStream()) {
+            if (is != null) {
+                byte[] skip = new byte[1024];
+                while (is.read(skip) > 0) { /* drain for keep-alive reuse */ }
+            }
+        } catch (Exception ignored) {
         }
-        Resp r = new Resp();
-        try {
-            r.status = c.getResponseCode();
-        } catch (IOException e) {
-            c.disconnect();
-            throw e;
-        }
-        r.url = c.getURL().toString();
-        r.headers = c.getHeaderFields();
-        if (cookies != null) cookies.mergeResponseHeaders(r.url, r.headers);
-        InputStream is;
-        try {
-            is = r.status >= 400 ? c.getErrorStream() : c.getInputStream();
-        } catch (IOException e) {
-            is = c.getErrorStream();
-        }
-        byte[] data = readAll(is);
-        r.bytes = data;
-        if (!binary) r.text = new String(data, StandardCharsets.UTF_8);
-        c.disconnect();
-        return r;
     }
 
     public static Resp get(String url, Map<String, String> headers, CookieStore cookies) throws IOException {
@@ -116,12 +165,13 @@ public final class Http {
 
     private static byte[] readAll(InputStream is) throws IOException {
         if (is == null) return new byte[0];
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return bos.toByteArray();
+        try (InputStream in = is) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
     }
 
     /** JS encodeURIComponent equivalent for ASCII/UTF-8. */

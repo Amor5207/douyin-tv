@@ -725,7 +725,7 @@ public class LoginActivity extends Activity {
         if (pollCount == 90 && !scanned) {
             setSub("二维码可能已过期，可点击「重新获取二维码」");
         }
-        Async.run(new Async.Fn<JSONObject>() {
+        Async.runLogin(new Async.Fn<JSONObject>() {
             @Override public JSONObject run() throws Exception {
                 return App.get().api().checkQr(polledToken, ticket, verifyWay);
             }
@@ -1025,7 +1025,7 @@ public class LoginActivity extends Activity {
         handler.removeCallbacks(pollTask);
         setStatusText("登录成功，正在进入…", true);
         setSub("");
-        Async.run(new Async.Fn<String>() {
+        Async.runLogin(new Async.Fn<String>() {
             @Override public String run() {
                 return App.get().api().completeLogin(redirect) ? "已登录" : null;
             }
@@ -1117,7 +1117,7 @@ public class LoginActivity extends Activity {
                     ? "正在发送验证码…" : ("正在向 " + mobile + " 发送验证码…"));
         }
         setMfaError("");
-        Async.run(new Async.Fn<Void>() {
+        Async.runLogin(new Async.Fn<Void>() {
             @Override public Void run() throws Exception {
                 App.get().api().sendMfaCode(data);
                 return null;
@@ -1155,7 +1155,7 @@ public class LoginActivity extends Activity {
         setMfaError("");
         final JSONObject data = mfaData;
         if (mfaSub != null) mfaSub.setText("正在验证验证码…");
-        Async.run(new Async.Fn<String>() {
+        Async.runLogin(new Async.Fn<String>() {
             @Override public String run() throws Exception {
                 return App.get().api().validateMfaCode(data, code);
             }

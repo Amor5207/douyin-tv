@@ -55,6 +55,7 @@ public final class LiveDanmakuClient {
                 loop();
             }
         }, "live-danmaku");
+        thread.setDaemon(true);
         thread.start();
     }
 
@@ -227,14 +228,23 @@ public final class LiveDanmakuClient {
     }
 
     private static byte[] maybeInflate(byte[] data) {
-        if (data == null || data.length == 0) return new byte[0];
-        try {
-            return readAll(new GZIPInputStream(new ByteArrayInputStream(data)));
-        } catch (Exception ignored) {
+        if (data == null || data.length < 2) return data == null ? new byte[0] : data;
+        int b0 = data[0] & 0xff;
+        int b1 = data[1] & 0xff;
+        if (b0 == 0x1f && b1 == 0x8b) {
+            try {
+                return readAll(new GZIPInputStream(new ByteArrayInputStream(data)));
+            } catch (Exception ignored) {
+            }
         }
-        try {
-            return readAll(new InflaterInputStream(new ByteArrayInputStream(data), new Inflater()));
-        } catch (Exception ignored) {
+        if ((b0 & 0x0f) == 8 && (((b0 << 8) | b1) % 31 == 0)) {
+            Inflater inflater = new Inflater();
+            try {
+                return readAll(new InflaterInputStream(new ByteArrayInputStream(data), inflater));
+            } catch (Exception ignored) {
+            } finally {
+                inflater.end();
+            }
         }
         return data;
     }

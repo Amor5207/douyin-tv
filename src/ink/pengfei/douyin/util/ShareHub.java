@@ -314,22 +314,43 @@ public final class ShareHub {
 
     private static String idIn(String path) {
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("(?:/video/|[?&]modal_id=)(\\d{6,22})(?:[/?&#]|$)")
+                .compile("(?:/video/|/note/|[?&]modal_id=)(\\d{6,22})(?:[/?&#]|$)")
                 .matcher(path);
         return m.find() ? m.group(1) : "";
     }
 
     public static String lanIp() {
+        String bestPhysical = null;
+        String fallbackSiteLocal = null;
         try {
             Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            if (ifs == null) return "127.0.0.1";
             for (NetworkInterface ni : Collections.list(ifs)) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
+                if (!ni.isUp() || ni.isLoopback() || ni.isPointToPoint() || ni.isVirtual()) continue;
+                String name = ni.getName() == null ? "" : ni.getName().toLowerCase(java.util.Locale.ROOT);
+                if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("ppp")
+                        || name.startsWith("utun") || name.startsWith("vpn") || name.startsWith("dummy")
+                        || name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("docker")
+                        || name.startsWith("veth") || name.startsWith("lo")) {
+                    continue;
+                }
+                boolean preferredIf = name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en");
                 for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
-                    if (addr instanceof Inet4Address && addr.isSiteLocalAddress()) return addr.getHostAddress();
+                    if (!(addr instanceof Inet4Address) || !addr.isSiteLocalAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null || ip.isEmpty()) continue;
+                    if (preferredIf) {
+                        if (ip.startsWith("192.168.")) return ip;
+                        if (bestPhysical == null) bestPhysical = ip;
+                    } else if (fallbackSiteLocal == null) {
+                        fallbackSiteLocal = ip;
+                    }
                 }
             }
         } catch (Exception ignored) {
         }
+        if (bestPhysical != null) return bestPhysical;
+        if (fallbackSiteLocal != null) return fallbackSiteLocal;
         return "127.0.0.1";
     }
 }

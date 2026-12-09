@@ -21,6 +21,7 @@ import ink.pengfei.douyin.util.Theme;
 /** Standalone phone relay screen. */
 public class ShareActivity extends Activity {
     private TextView doneButton;
+    private boolean backDown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -33,6 +34,33 @@ public class ShareActivity extends Activity {
         Theme.applyWindow(this);
         setContentView(build());
         doneButton.post(doneButton::requestFocus);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        backDown = false;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int key = event.getKeyCode();
+        if (key == android.view.KeyEvent.KEYCODE_BACK
+                || key == android.view.KeyEvent.KEYCODE_ESCAPE
+                || key == android.view.KeyEvent.KEYCODE_BUTTON_B) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) backDown = true;
+                return true;
+            }
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                boolean fire = backDown && !event.isCanceled();
+                backDown = false;
+                if (fire) finish();
+                return true;
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private View build() {
@@ -75,19 +103,25 @@ public class ShareActivity extends Activity {
         tip.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         card.addView(tip);
         TextView done = Ui.action(this, "完成", IconView.CHECK, false);
+        done.setId(View.generateViewId());
         done.setOnClickListener(v -> finish());
         doneButton = done;
         LinearLayout side = Ui.column(this);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
         side.addView(card, Ui.lp(Ui.dp(this, 266), ViewGroup.LayoutParams.WRAP_CONTENT));
-        side.addView(done, Ui.margin(Ui.dp(this, 168), Ui.dp(this, 46), 0, 16, 0, 0));
+        side.addView(done, Ui.margin(Ui.dp(this, 168), Ui.dp(this, 46), 0, Ui.dp(this, 16), 0, 0));
         row.addView(side);
 
         root.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView backTop = Ui.action(this, "返回", IconView.BACK, false);
+        backTop.setId(View.generateViewId());
         backTop.setOnClickListener(v -> finish());
+        done.setNextFocusUpId(backTop.getId());
+        done.setNextFocusLeftId(backTop.getId());
+        backTop.setNextFocusDownId(done.getId());
+        backTop.setNextFocusRightId(done.getId());
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44));
         bp.leftMargin = Ui.dp(this, 40);

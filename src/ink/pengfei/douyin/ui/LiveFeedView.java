@@ -22,6 +22,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
         boolean isFullscreen();
         void onToggleFullscreen();
         default void onChromeVisibilityChanged(boolean visible) {}
+        default void onAllRoomsUnavailable() {}
     }
 
     private final List<LiveRoom> rooms = new ArrayList<>();
@@ -152,6 +153,10 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     public void setRooms(List<LiveRoom> list, boolean autoplay) {
         consecutiveErrors = 0;
+        swallowOkUp = false;
+        cancelSlideTransition();
+        clearOutgoingFrame();
+        switchToken++;
         if (pendingErrorSkip != null) {
             handler.removeCallbacks(pendingErrorSkip);
             pendingErrorSkip = null;
@@ -388,6 +393,12 @@ public class LiveFeedView extends android.widget.FrameLayout {
     }
 
     @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (!gainFocus) swallowOkUp = false;
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (swallowOkUp && (key == KeyEvent.KEYCODE_DPAD_CENTER
@@ -517,6 +528,9 @@ public class LiveFeedView extends android.widget.FrameLayout {
             if (!isAttachedToWindow()) return;
             int idx = rooms.indexOf(r);
             if (idx < 0 || idx != index) return;
+            cancelSlideTransition();
+            clearOutgoingFrame();
+            switchToken++;
             rooms.remove(idx);
             slotIndex[0] = slotIndex[1] = -1;
             transitioning = false;
@@ -539,9 +553,9 @@ public class LiveFeedView extends android.widget.FrameLayout {
                 index = -1;
                 pages[0].setRoom(null, false);
                 pages[1].setRoom(null, false);
-                if (host != null) host.onNearEnd();
+                if (host != null) host.onAllRoomsUnavailable();
             }
-            if (rooms.size() - 1 - Math.max(0, index) <= 2 && host != null) host.onNearEnd();
+            if (!rooms.isEmpty() && rooms.size() - 1 - Math.max(0, index) <= 2 && host != null) host.onNearEnd();
         };
         handler.postDelayed(pendingErrorSkip, 900);
     }

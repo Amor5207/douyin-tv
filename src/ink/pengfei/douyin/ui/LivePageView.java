@@ -55,9 +55,9 @@ public class LivePageView extends FrameLayout {
 
     private static final long INFO_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
-    // 3 秒对电视上的 HLS/FLV 首帧太紧，弱网或换台时会误判失败并跳过；放宽后仍在房间总超时内。
-    private static final long FIRST_FRAME_TIMEOUT_MS = 6000L;
-    private static final long ROOM_TIMEOUT_MS = 12000L;
+    // 单条流首帧超时 5 秒即切下一候选（如 HLS -> FLV），房间总超时放宽到 20 秒确保备用流有机会尝试。
+    private static final long FIRST_FRAME_TIMEOUT_MS = 5000L;
+    private static final long ROOM_TIMEOUT_MS = 20000L;
     private static final long BUFFER_STALL_TIMEOUT_MS = 8000L;
 
     private final android.widget.ImageView coverView;
@@ -89,7 +89,7 @@ public class LivePageView extends FrameLayout {
             if (released || renderedFirstFrame || !wantPlay || failed) return;
             android.util.Log.w("dytv-live", "First-frame timeout urlIdx=" + urlIndex
                     + " host=" + ink.pengfei.douyin.util.Diag.host(currentUrl()));
-            retryOrAdvance(prepareGeneration, "first-frame-timeout");
+            advanceStreamAsync(prepareGeneration);
         }
     };
     private final Runnable roomTimeout = new Runnable() {
@@ -123,11 +123,15 @@ public class LivePageView extends FrameLayout {
 
     private void markLiveUnavailable(String message) {
         if (failed || released) return;
+        boolean shouldShowError = wantPlay;
         failed = true;
+        wantPlay = false;
+        paintCenterToggle();
         cancelTimeouts();
+        stopDanmaku();
         releasePlayer();
         hideLoadingSpinner();
-        if (wantPlay) showError(message);
+        if (shouldShowError) showError(message);
         if (room != null && actions != null) {
             final LiveRoom bad = room;
             post(() -> { if (room == bad && actions != null) actions.onLiveUnavailable(bad); });
@@ -163,6 +167,7 @@ public class LivePageView extends FrameLayout {
     /** 同一路流原地重试次数与对应索引：弱网/握手抖动先重试一次再换源，避免直接跳过直播。 */
     private int streamRetries;
     private int retriedIndex = -1;
+    private VideoSize pendingVideoSize;
 
     private final Runnable delayedSpinner = this::showDelayedSpinner;
 
@@ -526,6 +531,8 @@ public class LivePageView extends FrameLayout {
                 resetInfoTimeout();
                 if (centerToggle.hasFocus()) {
                     settingsButton.requestFocus();
+                } else {
+                    hideInfoLayer();
                 }
             }
             return true;
@@ -620,6 +627,7 @@ public class LivePageView extends FrameLayout {
         nickView.setText(r.nick == null || r.nick.isEmpty() ? "抖音直播" : r.nick);
         titleView.setText(r.title == null || r.title.isEmpty() ? "正在直播" : r.title);
         viewersView.setText(r.viewers > 0 ? Ui.count(r.viewers) + " 人看" : "");
+        pendingVideoSize = null;
         resetSurface();
         urls = r.urlList(App.get().store().liveQuality(), App.get().store().liveProtocol() == 1);
         urlIndex = 0;
@@ -664,12 +672,12 @@ public class LivePageView extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(1500, 10000, 150, 600)
+                    .setBufferDurationsMs(4000, 15000, 800, 2000)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
             Map<String, String> headers = new HashMap<>();
             headers.put("Referer", "https://live.douyin.com/");
-            String cookies = App.get().api().cookies().header();
+            String cookies = App.get().api().cookies().headerFor(url);
             if (!cookies.isEmpty()) headers.put("Cookie", cookies);
 
             DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
@@ -685,7 +693,7 @@ public class LivePageView extends FrameLayout {
 
             final ExoPlayer exo = new ExoPlayer.Builder(getContext(), renderers)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory)
-                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(0)))
+                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(2)))
                     .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, true)
                     .build();
@@ -768,16 +776,17 @@ public class LivePageView extends FrameLayout {
                 streamRetries++;
                 android.util.Log.w("dytv-live", "retry idx=" + urlIndex + " host="
                         + ink.pengfei.douyin.util.Diag.host(currentUrl()) + " reason=" + reason);
+                releasePlayer();
+                final long retryGen = prepareGeneration;
                 handler.postDelayed(() -> {
-                    if (released || failed || !wantPlay || gen != prepareGeneration) return;
+                    if (released || failed || !wantPlay || retryGen != prepareGeneration) return;
                     prepare();
-                }, 900L);
+                }, 650L);
                 return;
             }
             releasePlayer();
             urlIndex++;
             if (urlIndex < urls.length) {
-                startRoomTimeout();
                 prepare();
             } else {
                 markLiveUnavailable("当前直播已中断或关闭");
@@ -790,8 +799,22 @@ public class LivePageView extends FrameLayout {
             if (released || failed || !wantPlay || gen != prepareGeneration) return;
             releasePlayer();
             urlIndex++;
-            prepare();
+            if (urlIndex < urls.length) {
+                prepare();
+            } else {
+                markLiveUnavailable("当前直播加载超时或已关闭");
+            }
         });
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && h > 0 && pendingVideoSize != null) {
+            VideoSize vs = pendingVideoSize;
+            pendingVideoSize = null;
+            fitVideo(vs);
+        }
     }
 
     private void fitVideo(VideoSize size) {
@@ -802,9 +825,10 @@ public class LivePageView extends FrameLayout {
         final int vh = size.height;
         int pw = getWidth(), ph = getHeight();
         if (pw <= 0 || ph <= 0) {
-            post(() -> fitVideo(size));
+            pendingVideoSize = size;
             return;
         }
+        pendingVideoSize = null;
         float scale = Math.min(pw / (float) vw, ph / (float) vh);
         int w = Math.round(vw * scale);
         int h = Math.round(vh * scale);
@@ -836,14 +860,11 @@ public class LivePageView extends FrameLayout {
         wantPlay = true;
         paintCenterToggle();
         if (infoVisible) resetInfoTimeout();
-        startDanmaku();
         if (failed) {
-            if (room != null && actions != null) {
-                final LiveRoom bad = room;
-                post(() -> { if (room == bad && actions != null) actions.onLiveUnavailable(bad); });
-            }
+            reloadStream();
             return;
         }
+        if (renderedFirstFrame) startDanmaku();
         if (player == null && urls.length > 0) {
             showCoverMask();
             scheduleLoadingSpinner();
@@ -876,7 +897,7 @@ public class LivePageView extends FrameLayout {
         paintCenterToggle();
         stopDanmaku();
         handler.removeCallbacks(hideInfo);
-        handler.removeCallbacks(prepareTimeout);
+        cancelTimeouts();
         hideLoadingSpinner();
         releasePlayer();
         if (silent) {

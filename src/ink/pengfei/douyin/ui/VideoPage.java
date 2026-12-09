@@ -44,6 +44,7 @@ import ink.pengfei.douyin.util.VideoCache;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** 全屏视频页：Media3 ExoPlayer (TextureView 无感切集预热 + SimpleCache) + 自动隐藏控制层。 */
 public class VideoPage extends FrameLayout {
@@ -71,14 +72,16 @@ public class VideoPage extends FrameLayout {
 
     private static final long CHROME_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
-    /** 起播无进展检查间隔；有数据增长则继续等，最长 STARTUP_MAX_WAIT_MS。 */
-    private static final long STARTUP_WATCHDOG_MS = 15000L;
-    private static final long STARTUP_MAX_WAIT_MS = 45000L;
-    /** 已起播后重新缓冲：缓冲位置持续不增长才换源。 */
-    private static final long REBUFFER_WATCHDOG_MS = 15000L;
+    /** 起播首次零流量死链快检窗口；若完全无字节返回则立即切源，有数据增长则按 STARTUP_WATCHDOG_MS 续期。 */
+    private static final long STARTUP_FAST_FAIL_MS = 4500L;
+    private static final long STARTUP_WATCHDOG_MS = 5500L;
+    private static final long STARTUP_MAX_WAIT_MS = 25000L;
+    /** 已起播后重新缓冲：真实字节与缓冲时长均无有效进展时才换源。 */
+    private static final long REBUFFER_WATCHDOG_MS = 8500L;
     /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。 */
     private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
-    private static final long BUFFER_PROGRESS_BYTES = 128L * 1024L;
+    private static final long MIN_BYTE_PROGRESS = 96L * 1024L;
+    private static final long MIN_BUFFER_MS_PROGRESS = 1500L;
 
     /** 双解码器预热自适应开关：若老电视仅支持单路硬解导致后台预热失败，自动降级为仅磁盘缓存预载。 */
     private static boolean standbyDecoderAllowed = true;
@@ -136,13 +139,14 @@ public class VideoPage extends FrameLayout {
     private int urlIndex = 0;
     private boolean prepared;
     private boolean renderedFirstFrame;
+    private boolean firstFrameReported;
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
-    private boolean rebufferPaused;
-    private long rebufferPausedAt;
     private boolean standbyMode;
     private boolean detailRefreshed;
+    private boolean auto4kDowngraded;
+    private int playbackRebuffers;
     private long itemGeneration;
     /** 播放地址预探测的代次：快速滑动时用来丢弃过期结果。 */
     private int probeGeneration;
@@ -151,7 +155,10 @@ public class VideoPage extends FrameLayout {
     private long restorePosition;
     private boolean released;
     private long attemptStarted;
+    private final AtomicLong transferredBytes = new AtomicLong();
+    private long lastStartupBytes;
     private long lastBufferedPosition;
+    private long rebufferStartBytes;
     private long rebufferStartPosition;
     private long lastTickSec = -1;
     private boolean tickerRunning;
@@ -206,27 +213,37 @@ public class VideoPage extends FrameLayout {
         if (player == null || released || standbyMode || !wantPlay || failed) return;
         if (prepared) return; // READY 后交给首帧 watchdog
         long now = SystemClock.elapsedRealtime();
+        long elapsed = now - attemptStarted;
         long buffered = safeBufferedPosition(player);
-        boolean progressing = buffered >= lastBufferedPosition + BUFFER_PROGRESS_BYTES;
-        if (progressing && now - attemptStarted < STARTUP_MAX_WAIT_MS) {
+        long bytes = transferredBytes.get();
+        boolean zeroTraffic = bytes == 0L && buffered == 0L;
+        boolean progressing = (bytes - lastStartupBytes >= MIN_BYTE_PROGRESS)
+                || (buffered - lastBufferedPosition >= MIN_BUFFER_MS_PROGRESS);
+        if (!zeroTraffic && progressing && elapsed < STARTUP_MAX_WAIT_MS) {
+            lastStartupBytes = bytes;
             lastBufferedPosition = buffered;
             scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
             return;
         }
-        Diag.w("player", "startup-watchdog buffered=" + buffered
-                + " idx=" + urlIndex + " elapsed=" + (now - attemptStarted));
+        Diag.w("player", "startup-watchdog buffered=" + buffered + "ms bytes=" + bytes
+                + " idx=" + urlIndex + " elapsed=" + elapsed);
+        PlayRoute.recordFailure(currentUrl());
         tryNextUrl();
     };
     private final Runnable bufferTimeout = () -> {
         if (player == null || !wantPlay || released || standbyMode || failed) return;
         if (player.getPlaybackState() != Player.STATE_BUFFERING) return;
         long buffered = safeBufferedPosition(player);
-        if (buffered >= rebufferStartPosition + BUFFER_PROGRESS_BYTES) {
+        long bytes = transferredBytes.get();
+        if ((bytes - rebufferStartBytes >= MIN_BYTE_PROGRESS)
+                || (buffered - rebufferStartPosition >= MIN_BUFFER_MS_PROGRESS)) {
+            rebufferStartBytes = bytes;
             rebufferStartPosition = buffered;
             scheduleRebufferWatchdog();
             return;
         }
-        Diag.w("player", "rebuffer-watchdog buffered=" + buffered + " idx=" + urlIndex);
+        Diag.w("player", "rebuffer-watchdog buffered=" + buffered + "ms bytes=" + bytes + " idx=" + urlIndex);
+        PlayRoute.recordFailure(currentUrl());
         restorePosition = Math.max(restorePosition, position());
         tryNextUrl();
     };
@@ -531,13 +548,19 @@ public class VideoPage extends FrameLayout {
 
     private void retryCurrent() {
         if (item == null) return;
+        failed = false;
         errorBox.setVisibility(GONE);
         hideLoadingSpinner();
         detailRefreshed = false;
         standbyMode = false;
         urlIndex = 0;
-        if (wantPlay) scheduleLoadingSpinner();
-        openUrl();
+        urls = item.playCandidates(App.get().store().quality());
+        if (urls.size() > 1) urls = PlayRoute.sort(urls);
+        if (wantPlay) {
+            scheduleLoadingSpinner();
+            if (!urls.isEmpty()) probeThenOpen(itemGeneration);
+            else refreshDetailOrFail();
+        }
     }
 
     public void setListener(Listener l) {
@@ -572,7 +595,10 @@ public class VideoPage extends FrameLayout {
         probeGeneration++;
         probePending = false;
         detailRefreshed = false;
-        if (!sameItem) rotationDegrees = 0;
+        if (!sameItem) {
+            rotationDegrees = 0;
+            auto4kDowngraded = false;
+        }
         videoW = a == null ? 0 : a.videoWidth;
         videoH = a == null ? 0 : a.videoHeight;
         wantPlay = autoPlay;
@@ -586,6 +612,8 @@ public class VideoPage extends FrameLayout {
         liked = a != null && a.userDigged == 1;
         prepared = false;
         renderedFirstFrame = false;
+        firstFrameReported = false;
+        playbackRebuffers = 0;
         failed = false;
         urlIndex = 0;
         errorBox.setVisibility(GONE);
@@ -650,7 +678,7 @@ public class VideoPage extends FrameLayout {
         final int pg = ++probeGeneration;
         probePending = true;
         final java.util.List<String> snapshot = new java.util.ArrayList<>(urls);
-        PlayProbe.probe(snapshot, App.get().api().cookies().header(), 900L, good -> handler.post(() -> {
+        PlayProbe.probe(snapshot, "", 900L, good -> handler.post(() -> {
             if (released || pg != probeGeneration || gen != itemGeneration) return;
             probePending = false;
             if (good != null && !good.isEmpty()) urls = PlayProbe.reorder(urls, good);
@@ -684,11 +712,17 @@ public class VideoPage extends FrameLayout {
         if (item == null || urlIndex >= urls.size() || released) return;
         final String url = urls.get(urlIndex);
         final long gen = itemGeneration;
-        VideoCache.cancelPreloadFor(url);
+        if (standbyMode) VideoCache.cancelPreloadFor(url);
+        else VideoCache.cancelPreload();
         releasePlayer();
         attemptStarted = SystemClock.elapsedRealtime();
-        lastBufferedPosition = 0;
-        rebufferStartPosition = 0;
+        transferredBytes.set(0L);
+        lastStartupBytes = 0L;
+        lastBufferedPosition = 0L;
+        rebufferStartBytes = 0L;
+        rebufferStartPosition = 0L;
+        firstFrameReported = false;
+        playbackRebuffers = 0;
         Diag.i("player", "open idx=" + urlIndex + "/" + urls.size()
                 + " host=" + Diag.host(url) + " standby=" + standbyMode
                 + " quality=" + App.get().store().quality());
@@ -697,9 +731,9 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(25000, 60000, 1500, 5000)
-                    .setTargetBufferBytes(64 * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .setBufferDurationsMs(15000, 30000, 1800, 4000)
+                    .setTargetBufferBytes(32 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(false)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -707,8 +741,9 @@ public class VideoPage extends FrameLayout {
                     .build();
 
             final ExoPlayer exo = new ExoPlayer.Builder(getContext(), renderers)
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(VideoCache.dataSourceFactory(getContext()))
-                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(2)))
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(
+                            VideoCache.dataSourceFactory(getContext(), transferredBytes))
+                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(1)))
                     .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, !standbyMode)
                     .build();
@@ -732,6 +767,16 @@ public class VideoPage extends FrameLayout {
                     if (droppedFrames >= 5) {
                         Diag.w("player", "dropped-frames=" + droppedFrames + " elapsed=" + elapsedMs + "ms");
                     }
+                    if (!standbyMode && wantPlay && droppedFrames >= 25 && !auto4kDowngraded
+                            && "auto".equals(App.get().store().quality())
+                            && (videoW >= 2560 || videoH >= 2560)) {
+                        auto4kDowngraded = true;
+                        Aweme.markAuto4kCongested();
+                        Diag.w("player", "auto-4k heavy frame drop -> downgrade to 1080p");
+                        handler.post(() -> {
+                            if (!released && player == exo) reloadQuality();
+                        });
+                    }
                 }
             });
             exo.addListener(new Player.Listener() {
@@ -741,13 +786,26 @@ public class VideoPage extends FrameLayout {
                         if (prepared && renderedFirstFrame) {
                             VideoCache.cancelPreload();
                             spinner.setVisibility(VISIBLE);
+                            playbackRebuffers++;
+                            if (playbackRebuffers >= 2 && !auto4kDowngraded
+                                    && "auto".equals(App.get().store().quality())
+                                    && (videoW >= 2560 || videoH >= 2560)) {
+                                auto4kDowngraded = true;
+                                Aweme.markAuto4kCongested();
+                                Diag.w("player", "auto-4k rebuffered twice -> downgrade to 1080p");
+                                handler.post(() -> {
+                                    if (!released && player == exo) reloadQuality();
+                                });
+                                return;
+                            }
                         } else {
                             scheduleLoadingSpinner();
                         }
                         rebufferStartPosition = safeBufferedPosition(exo);
+                        rebufferStartBytes = transferredBytes.get();
                         scheduleRebufferWatchdog();
                         Diag.i("player", "state=buffering buffered=" + rebufferStartPosition
-                                + " idx=" + urlIndex);
+                                + " bytes=" + rebufferStartBytes + " idx=" + urlIndex);
                     } else if (playbackState == Player.STATE_READY) {
                         prepared = true;
                         handler.removeCallbacks(startupTimeout);
@@ -764,7 +822,7 @@ public class VideoPage extends FrameLayout {
                             if (dur > 0 && dur != C.TIME_UNSET && target >= dur - 1000L) {
                                 if (item != null) PlaybackMemory.clear(item.id);
                                 exo.seekTo(0);
-                            } else if (Math.abs(exo.getCurrentPosition() - target) > 1500L) {
+                            } else if (exo.getCurrentPosition() + 5000L < target) {
                                 exo.seekTo(target);
                             }
                             if (!standbyMode && dur > 0 && dur != C.TIME_UNSET) {
@@ -787,10 +845,9 @@ public class VideoPage extends FrameLayout {
                 @Override public void onIsPlayingChanged(boolean isPlaying) {
                     if (player != exo || released) return;
                     if (isPlaying && !standbyMode) {
-                        rebufferPaused = false;
                         if (renderedFirstFrame) hideLoadingSpinner();
                         startTicker();
-                    } else if (!rebufferPaused) {
+                    } else {
                         stopTicker();
                     }
                 }
@@ -811,22 +868,23 @@ public class VideoPage extends FrameLayout {
                     renderedFirstFrame = true;
                     handler.removeCallbacks(firstFrameTimeout);
                     hideCoverMask();
-                    long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
-                    if (!standbyMode) {
-                        // 成功路径写回记忆；明显偏慢的样本按失败处理，下次重新探测。
-                        if (firstFrameMs <= 2200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
-                        else PlayRoute.recordFailure(currentUrl());
-                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
-                    }
                     if (standbyMode) {
                         standbyDecoderErrors = 0;
                         return;
                     }
                     hideLoadingSpinner();
-                    if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                        loadDanmaku(item);
+                    restorePosition = 0;
+                    if (!firstFrameReported) {
+                        firstFrameReported = true;
+                        long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
+                        if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
+                        else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
+                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
+                        if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                            loadDanmaku(item);
+                        }
+                        if (actions != null) actions.onVideoPlaying();
                     }
-                    if (actions != null) actions.onVideoPlaying();
                 }
 
                 @Override public void onPlayerError(PlaybackException error) {
@@ -860,7 +918,7 @@ public class VideoPage extends FrameLayout {
             }
             exo.setPlayWhenReady(!standbyMode && wantPlay);
             exo.prepare();
-            if (!standbyMode) scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+            if (!standbyMode) scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
         } catch (Throwable e) {
             Diag.e("player", "openUrl-failed " + e.getClass().getSimpleName()
                     + " host=" + Diag.host(url), e);
@@ -1000,8 +1058,14 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
-        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
-        textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        LayoutParams slp = (LayoutParams) surfaceView.getLayoutParams();
+        if (slp == null || slp.width != width || slp.height != height) {
+            surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        }
+        LayoutParams tlp = (LayoutParams) textureView.getLayoutParams();
+        if (tlp == null || tlp.width != width || tlp.height != height) {
+            textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        }
     }
 
     public boolean hasRenderedFrame() {
@@ -1036,7 +1100,7 @@ public class VideoPage extends FrameLayout {
 
     private void loadDanmaku(final Aweme a) {
         final long gen = ++danmakuGeneration;
-        Async.run(() -> App.get().api().comments(a.id, 40), (value, error) -> {
+        Async.runBg(() -> App.get().api().comments(a.id, 40), (value, error) -> {
             if (gen != danmakuGeneration) return;
             List<String> list = value;
             if ((list == null || list.isEmpty()) && a.desc != null && !a.desc.isEmpty()) {
@@ -1087,7 +1151,6 @@ public class VideoPage extends FrameLayout {
     public void play() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
-        rebufferPaused = false;
         wantPlay = true;
         userPaused = false;
         paintCenterToggle();
@@ -1107,8 +1170,9 @@ public class VideoPage extends FrameLayout {
             if (probePending) return;
             if (!urls.isEmpty()) {
                 urlIndex = 0;
+                failed = false;
                 errorBox.setVisibility(GONE);
-                openUrl();
+                probeThenOpen(itemGeneration);
             } else if (item != null) {
                 refreshDetailOrFail();
             }
@@ -1130,12 +1194,20 @@ public class VideoPage extends FrameLayout {
                     handler.removeCallbacks(danmakuPump);
                     handler.postDelayed(danmakuPump, 450);
                 }
-                if (wasStandby && actions != null) actions.onVideoPlaying();
+                if (!firstFrameReported) {
+                    firstFrameReported = true;
+                    if (actions != null) actions.onVideoPlaying();
+                } else if (wasStandby && actions != null) {
+                    actions.onVideoPlaying();
+                }
                 startTicker();
             } else {
                 showCoverMask();
                 scheduleLoadingSpinner();
-                scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+                attemptStarted = SystemClock.elapsedRealtime();
+                lastStartupBytes = transferredBytes.get();
+                lastBufferedPosition = safeBufferedPosition(player);
+                scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
                 if (prepared) scheduleFirstFrameWatchdog();
             }
         } catch (Exception ignored) {}
@@ -1151,20 +1223,20 @@ public class VideoPage extends FrameLayout {
 
     private void pause(boolean silent) {
         wantPlay = false;
-        rebufferPaused = false;
         userPaused = !silent;
         stopTicker();
         paintCenterToggle();
         danmaku.setPaused(true);
         handler.removeCallbacks(danmakuPump);
         hideLoadingSpinner();
+        handler.removeCallbacks(startupTimeout);
+        handler.removeCallbacks(bufferTimeout);
+        handler.removeCallbacks(firstFrameTimeout);
         if (player != null) {
             try {
                 player.setPlayWhenReady(false);
                 player.pause();
             } catch (Exception ignored) {}
-            handler.removeCallbacks(bufferTimeout);
-            handler.removeCallbacks(firstFrameTimeout);
         }
         handler.removeCallbacks(hideChromeTask);
         if (!silent) {
@@ -1571,7 +1643,19 @@ public class VideoPage extends FrameLayout {
     }
 
     public long seekBy(long deltaMs) {
-        if (player == null || !prepared) return -1;
+        if (player == null || !prepared) {
+            if (item == null || item.durationMs <= 0 || released || failed) return -1;
+            long dur = item.durationMs;
+            long maxPos = deltaMs > 0 ? Math.max(0L, dur - 500L) : Math.max(0L, dur - 1L);
+            long pos = Math.max(0L, Math.min(maxPos, restorePosition + deltaMs));
+            restorePosition = pos;
+            if (player != null) {
+                try { player.seekTo(pos); } catch (Exception ignored) {}
+            }
+            lastTickSec = -1;
+            updateProgress(pos, dur);
+            return pos;
+        }
         try {
             long dur = player.getDuration();
             if (dur <= 0 || dur == C.TIME_UNSET) return -1;
@@ -1609,12 +1693,12 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void releasePlayer() {
-        rebufferPaused = false;
         stopTicker();
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(firstFrameTimeout);
         renderedFirstFrame = false;
+        firstFrameReported = false;
         showCoverMask();
         if (player != null) {
             try { player.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
@@ -1674,50 +1758,11 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             try {
-                long pos = Math.max(0, player.getCurrentPosition());
-                long dur = player.getDuration();
-                long buf = safeBufferedPosition(player);
-                long ahead = buf - pos;
-
-                if (rebufferPaused) {
-                    if (!wantPlay || userPaused || standbyMode
-                            || player.getPlaybackState() == Player.STATE_ENDED) {
-                        rebufferPaused = false;
-                        rebufferPausedAt = 0L;
-                        tickerRunning = false;
-                        return;
-                    }
-                    boolean reachedEof = dur > 0 && buf >= dur - 1500L;
-                    boolean loadingDone = !player.isLoading() && ahead > 0;
-                    boolean waitedTooLong = rebufferPausedAt > 0L
-                            && SystemClock.elapsedRealtime() - rebufferPausedAt >= 6000L;
-                    if (ahead >= 5000L || reachedEof || loadingDone || waitedTooLong) {
-                        rebufferPaused = false;
-                        rebufferPausedAt = 0L;
-                        hideLoadingSpinner();
-                        player.setPlayWhenReady(true);
-                        Diag.i("player", "low-buffer-resume pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 500);
-                    } else {
-                        handler.postDelayed(this, 250);
-                    }
-                    return;
-                }
-
                 if (player.isPlaying()) {
-                    if (prepared && renderedFirstFrame && wantPlay && !userPaused && !standbyMode
-                            && dur > 8000L && (dur - pos) > 6000L && ahead < 500L) {
-                        rebufferPaused = true;
-                        rebufferPausedAt = SystemClock.elapsedRealtime();
-                        VideoCache.cancelPreload();
-                        player.setPlayWhenReady(false);
-                        spinner.setVisibility(VISIBLE);
-                        Diag.i("player", "low-buffer-pause pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 250);
-                        return;
-                    }
+                    long pos = Math.max(0, player.getCurrentPosition());
+                    long dur = player.getDuration();
                     updateProgress(pos, dur);
-                    handler.postDelayed(this, ahead < 2000L ? 250 : 500);
+                    handler.postDelayed(this, 500);
                 } else {
                     tickerRunning = false;
                 }

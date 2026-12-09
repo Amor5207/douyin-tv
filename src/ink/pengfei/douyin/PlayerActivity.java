@@ -46,6 +46,7 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     private int startIndex;
     private boolean loading;
     private long cursor;
+    private boolean hasMorePosts;
     private Pager pager;
     private boolean sharedSource;
     private boolean backDown;
@@ -181,20 +182,33 @@ public class PlayerActivity extends Activity implements FeedView.Host {
             return;
         }
         loading = true;
-        Async.run(new Async.Fn<List<Aweme>>() {
-            @Override public List<Aweme> run() throws Exception {
+        Async.run(new Async.Fn<Object>() {
+            @Override public Object run() throws Exception {
                 if ("posts".equals(mode)) {
-                    return App.get().api().posts(secUid, 0);
+                    return App.get().api().postPage(secUid, 0);
                 } else if ("history".equals(mode)) {
                     return App.get().api().history();
                 } else {
                     return App.get().store().recent();
                 }
             }
-        }, new Async.Cb<List<Aweme>>() {
-            @Override public void done(List<Aweme> list, Exception error) {
+        }, new Async.Cb<Object>() {
+            @SuppressWarnings("unchecked")
+            @Override public void done(Object raw, Exception error) {
                 loading = false;
+                if (isFinishing() || isDestroyed()) return;
                 hideHint();
+                List<Aweme> list = null;
+                if ("posts".equals(mode) && raw instanceof ink.pengfei.douyin.net.DouyinApi.AwemePage) {
+                    ink.pengfei.douyin.net.DouyinApi.AwemePage page =
+                            (ink.pengfei.douyin.net.DouyinApi.AwemePage) raw;
+                    list = page.items;
+                    cursor = page.nextCursor;
+                    hasMorePosts = page.hasMore && page.nextCursor > 0;
+                } else if (raw instanceof List) {
+                    list = (List<Aweme>) raw;
+                    hasMorePosts = false;
+                }
                 if (list == null || list.isEmpty()) {
                     if ("history".equals(mode)) {
                         List<Aweme> local = App.get().store().recent();
@@ -206,16 +220,9 @@ public class PlayerActivity extends Activity implements FeedView.Host {
                     finishWithError("没有可播放的视频");
                     return;
                 }
-                if (!list.isEmpty()) {
-                    Aweme last = list.get(list.size() - 1);
-                    cursor = last.createTime > 0 ? last.createTime * 1000 : 0;
-                }
-                int start = Math.min(startIndex, list.size() - 1);
+                int start = Math.max(0, Math.min(startIndex, list.size() - 1));
                 feed.showItems(list, start);
                 feed.requestFocus();
-                if ("recent".equals(mode) || "history".equals(mode)) {
-                    refreshCurrentDetail(list.get(start));
-                }
             }
         });
     }
@@ -223,7 +230,7 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     /** 刷新历史记录条目的最新服务端点赞状态，避免展示本地旧缓存。 */
     private void refreshCurrentDetail(final Aweme target) {
         if (target == null || target.id == null || target.id.isEmpty()) return;
-        Async.run(() -> App.get().api().detail(target.id), (fresh, err) -> {
+        Async.runBg(() -> App.get().api().detail(target.id), (fresh, err) -> {
             if (isFinishing() || isDestroyed() || fresh == null) return;
             target.userDigged = fresh.userDigged;
             target.diggCount = fresh.diggCount;
@@ -234,25 +241,19 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     }
 
     private void loadMorePosts() {
-        if (!"posts".equals(mode) || loading || cursor <= 0) return;
+        if (!"posts".equals(mode) || loading || !hasMorePosts || cursor <= 0) return;
         loading = true;
         final long at = cursor;
-        Async.run(new Async.Fn<List<Aweme>>() {
-            @Override public List<Aweme> run() throws Exception {
-                return App.get().api().posts(secUid, at);
-            }
-        }, new Async.Cb<List<Aweme>>() {
-            @Override public void done(List<Aweme> list, Exception error) {
-                loading = false;
-                if (list != null && !list.isEmpty()) {
-                    Aweme last = list.get(list.size() - 1);
-                    long next = last.createTime > 0 ? last.createTime * 1000 : 0;
-                    if (next >= cursor) cursor = next - 1000;
-                    else cursor = next;
-                    feed.addItems(list);
-                } else {
-                    cursor = 0;
-                }
+        Async.run(() -> App.get().api().postPage(secUid, at), (page, error) -> {
+            loading = false;
+            if (isFinishing() || isDestroyed()) return;
+            if (page != null && !page.items.isEmpty()) {
+                hasMorePosts = page.hasMore && page.nextCursor != at && page.nextCursor > 0;
+                cursor = page.nextCursor;
+                feed.addItems(page.items);
+            } else {
+                hasMorePosts = false;
+                cursor = 0;
             }
         });
     }
@@ -313,6 +314,16 @@ public class PlayerActivity extends Activity implements FeedView.Host {
 
     @Override
     public void onTabStep(int dir) {
+        if (dir < 0 && feed != null) {
+            feed.dismissUiMenu();
+        }
+    }
+
+    @Override
+    public void onItemChanged(Aweme a) {
+        if (a != null && ("recent".equals(mode) || "history".equals(mode))) {
+            refreshCurrentDetail(a);
+        }
     }
 
     @Override
@@ -382,6 +393,12 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (isFinishing()) {
+            handoff = null;
+            handoffList = null;
+            handoffPager = null;
+            handoffShared = false;
+        }
         if (feed != null) feed.destroy();
     }
 }

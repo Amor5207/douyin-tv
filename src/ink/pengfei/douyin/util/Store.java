@@ -57,7 +57,8 @@ public final class Store {
         prefs = c.getSharedPreferences("data", Context.MODE_PRIVATE);
     }
 
-    public void addRecent(Aweme a) {        if (a == null) return;
+    public synchronized void addRecent(Aweme a) {
+        if (a == null) return;
         try {
             JSONArray arr = recentJson();
             JSONArray out = new JSONArray();
@@ -386,6 +387,14 @@ public final class Store {
     }
 
     private String feedAccountKey() {
+        try {
+            ink.pengfei.douyin.App app = ink.pengfei.douyin.App.get();
+            if (app != null && app.api() != null) {
+                String uid = app.api().cookies().get("uid_tt");
+                if (uid == null || uid.isEmpty()) uid = app.api().cookies().get("uid_tt_ss");
+                if (uid != null && !uid.isEmpty()) return uid;
+            }
+        } catch (Throwable ignored) {}
         String name = lastAccountName();
         return name == null || name.isEmpty() ? "anon" : name;
     }

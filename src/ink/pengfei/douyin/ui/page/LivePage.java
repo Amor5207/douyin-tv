@@ -148,6 +148,8 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
 
     private void loadFirst() {
         loading = true;
+        loadingMore = false;
+        noMore = false;
         feed.setVisibility(View.INVISIBLE);
         errorMessage = "";
         loadingLayer.setVisibility(View.VISIBLE);
@@ -161,16 +163,18 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         Async.run(new Async.Fn<List<LiveRoom>>() {
             @Override public List<LiveRoom> run() throws Exception {
                 List<LiveRoom> out = new ArrayList<>();
-                try {
-                    out.addAll(App.get().api().liveFeed(12));
-                } catch (Exception e) {
-                    if (!App.get().api().loggedIn()) throw e;
-                }
-                if (out.isEmpty() && App.get().api().loggedIn()) {
+                Exception feedErr = null;
+                if (App.get().api().loggedIn()) {
                     try {
                         out.addAll(App.get().api().liveFollowing(10));
                     } catch (Exception ignored) {}
                 }
+                try {
+                    out.addAll(App.get().api().liveFeed(12));
+                } catch (Exception e) {
+                    feedErr = e;
+                }
+                if (out.isEmpty() && feedErr != null) throw feedErr;
                 return dedupe(out);
             }
         }, new Async.Cb<List<LiveRoom>>() {
@@ -212,10 +216,21 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
                 loadingMore = false;
                 if (list == null || list.isEmpty()) {
                     noMore = true;
-                    feed.flash("没有更多直播了");
+                    if (feed.rooms().isEmpty()) {
+                        showError("暂时没有正在直播的房间，按 OK 重试");
+                    } else {
+                        feed.flash("没有更多直播了");
+                    }
                     return;
                 }
-                feed.addRooms(list);
+                if (feed.rooms().isEmpty()) {
+                    loadingLayer.setVisibility(View.GONE);
+                    feed.setVisibility(View.VISIBLE);
+                    feed.setRooms(dedupe(list), active);
+                    if (active && hasFocus()) feed.requestFocus();
+                } else {
+                    feed.addRooms(list);
+                }
             }
         });
     }
@@ -255,11 +270,17 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         if (control && !feed.rooms().isEmpty()) {
             return feed.dispatchKeyEvent(event);
         }
-        if (event.getAction() == KeyEvent.ACTION_DOWN
-                && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) {
-            if (feed.rooms().isEmpty() && !loading) {
-                loadFirst();
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (key == KeyEvent.KEYCODE_DPAD_UP && event.getRepeatCount() == 0) {
+                if (host != null) host.onTabStep(-1);
                 return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (feed.rooms().isEmpty() && !loading) {
+                    loadFirst();
+                    return true;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
@@ -268,6 +289,15 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     @Override
     public void onNearEnd() {
         loadMore();
+    }
+
+    @Override
+    public void onAllRoomsUnavailable() {
+        if (!noMore && !loading && !loadingMore) {
+            loadMore();
+        } else if (feed.rooms().isEmpty()) {
+            showError("当前没有可用的直播间，按 OK 重试");
+        }
     }
 
     @Override

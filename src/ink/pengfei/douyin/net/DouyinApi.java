@@ -49,8 +49,12 @@ public final class DouyinApi {
     private String watchReportSessionId;
     private int watchReportSessionVersion;
     private int refreshIndex = 1;
+    private final Object liveOffsetLock = new Object();
     private int liveFeedOffset = 0;
     private int liveFollowOffset = 0;
+    private volatile String cachedCsrfToken = "";
+    private volatile long cachedCsrfAt = 0L;
+    private volatile int cachedCsrfSession = -1;
     private volatile long initializedAt;
     private final java.util.concurrent.locks.ReentrantLock bootstrapLock =
             new java.util.concurrent.locks.ReentrantLock();
@@ -322,6 +326,7 @@ public final class DouyinApi {
         bootstrap();
 
         final String cacheKey = kw + "|" + offset + "|" + (searchId == null ? "" : searchId);
+        long waitMs;
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
             if (now < searchBlockedUntil) {
@@ -332,15 +337,16 @@ public final class DouyinApi {
             }
             CachedSearch cached = SEARCH_CACHE.get(cacheKey);
             if (cached != null && now - cached.at < SEARCH_CACHE_MS) return cached.result;
-            long wait = searchLastAt + SEARCH_MIN_GAP_MS - now;
-            if (wait > 0) {
-                try {
-                    Thread.sleep(wait);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
+            long scheduledAt = Math.max(now, searchLastAt + SEARCH_MIN_GAP_MS);
+            searchLastAt = scheduledAt;
+            waitMs = scheduledAt - now;
+        }
+        if (waitMs > 0) {
+            try {
+                Thread.sleep(waitMs);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
             }
-            searchLastAt = System.currentTimeMillis();
         }
 
         // Primary: general/search/single with aweme_video_web, ticket-guard headers like the web client.
@@ -543,11 +549,17 @@ public final class DouyinApi {
     }
 
     public void resetLiveOffsets() {
-        liveFeedOffset = 0;
-        liveFollowOffset = 0;
+        synchronized (liveOffsetLock) {
+            liveFeedOffset = 0;
+            liveFollowOffset = 0;
+        }
     }
 
     private List<LiveRoom> liveList(String path, int count, boolean recommend) throws IOException {
+        int currentOffset;
+        synchronized (liveOffsetLock) {
+            currentOffset = recommend ? liveFeedOffset : liveFollowOffset;
+        }
         Map<String, String> p = new LinkedHashMap<>();
         p.put("aid", "6383");
         p.put("app_name", "douyin_web");
@@ -564,15 +576,17 @@ public final class DouyinApi {
         p.put("browser_version", "131.0.0.0");
         p.put("webcast_sdk_version", "1.0.14");
         p.put("count", String.valueOf(count));
-        p.put("offset", String.valueOf(recommend ? liveFeedOffset : liveFollowOffset));
+        p.put("offset", String.valueOf(currentOffset));
         p.put("msToken", cookies.get("msToken"));
         Http.Resp r = getJson(LIVE_HOST, path, p, LIVE_HOST + "/", false);
         JSONObject o = json(r);
         if (o == null) return new ArrayList<>();
         List<LiveRoom> list = LiveRoom.list(o.optJSONArray("data"));
         if (!list.isEmpty()) {
-            if (recommend) liveFeedOffset += list.size();
-            else liveFollowOffset += list.size();
+            synchronized (liveOffsetLock) {
+                if (recommend) liveFeedOffset += list.size();
+                else liveFollowOffset += list.size();
+            }
         }
         return list;
     }
@@ -856,6 +870,12 @@ public final class DouyinApi {
     }
 
     private String webCsrf(String referer) {
+        int curSession = loginSessionVersion();
+        long now = System.currentTimeMillis();
+        String cached = cachedCsrfToken;
+        if (!cached.isEmpty() && cachedCsrfSession == curSession && now - cachedCsrfAt < 10 * 60 * 1000L) {
+            return cached;
+        }
         try {
             Http.Resp response = Http.request("HEAD", HOST + "/service/2/abtest_config/",
                     Http.map("Referer", referer, "x-secsdk-csrf-request", "1", "x-secsdk-csrf-version", "1.2.22"),
@@ -863,7 +883,15 @@ public final class DouyinApi {
             String raw = response.header("X-Ware-Csrf-Token");
             if (raw != null) {
                 String[] parts = raw.split(",", -1);
-                if (parts.length > 1) return parts[1].trim();
+                if (parts.length > 1) {
+                    String token = parts[1].trim();
+                    if (!token.isEmpty()) {
+                        cachedCsrfToken = token;
+                        cachedCsrfAt = now;
+                        cachedCsrfSession = curSession;
+                        return token;
+                    }
+                }
             }
         } catch (IOException ignored) {
         }

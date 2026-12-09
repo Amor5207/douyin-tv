@@ -41,8 +41,8 @@ public class MePage extends ShellPage {
     private static final String[] TAB_NAMES = {"作品", "喜欢", "收藏", "最近观看", "设置"};
     private static final int TAB_WORKS = 0, TAB_LIKES = 1, TAB_COLLECTS = 2, TAB_RECENT = 3, TAB_ABOUT = 4;
 
-    private static final String[] QUALITY_LABELS = {"自动", "1080P 超清", "720P 高清", "540P 标清"};
-    private static final String[] QUALITY_VALUES = {"auto", "1080p", "720p", "540p"};
+    private static final String[] QUALITY_LABELS = {"自动", "原画 / 4K", "1080P 超清", "720P 高清", "540P 标清"};
+    private static final String[] QUALITY_VALUES = {"auto", "4k", "1080p", "720p", "540p"};
     private static final String[] LIVE_Q_KEYS = {"auto", "FULL_HD1", "HD1", "SD1", "SD2"};
     private static final String[] LIVE_Q_LABELS = {"自动", "原画", "超清", "高清", "标清"};
     private static final String[] LIVE_PROTOS = {"HLS 优先", "FLV 优先"};
@@ -317,7 +317,7 @@ public class MePage extends ShellPage {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (activeGrid != null && activeGrid.getChildCount() > 0) {
+                if (activeGrid != null && !activeGrid.items().isEmpty()) {
                     activeGrid.focusFirst();
                     return true;
                 }
@@ -353,7 +353,7 @@ public class MePage extends ShellPage {
                 }
             }
             if (key == KeyEvent.KEYCODE_DPAD_DOWN && focus == tabViews[activeTab]) {
-                if (activeGrid != null && activeGrid.getChildCount() > 0) {
+                if (activeGrid != null && !activeGrid.items().isEmpty()) {
                     activeGrid.focusFirst();
                     return true;
                 }
@@ -649,7 +649,9 @@ public class MePage extends ShellPage {
         addSettingRow(list, "quality", "默认清晰度", this::qualityLabel, false, row ->
                 TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退",
                         QUALITY_LABELS, qualityIndex(), row, idx -> {
+                            Aweme.resetAuto4kCap();
                             App.get().store().setQuality(QUALITY_VALUES[idx]);
+                            host.refreshPlaybackSettings();
                             refreshSettingsValue(row, this::qualityLabel);
                         }));
         addSettingRow(list, "speed", "播放倍速", VideoPage::speedLabel, false, row ->
