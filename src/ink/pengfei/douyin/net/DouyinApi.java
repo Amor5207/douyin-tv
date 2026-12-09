@@ -527,16 +527,39 @@ public final class DouyinApi {
         }
     }
 
+    private static long normalizeCreateTimeMs(long raw) {
+        if (raw <= 0L) return 0L;
+        return raw < 10_000_000_000L ? raw * 1000L : raw;
+    }
+
+    private static boolean isOlderThanCutoff(Aweme a, long minCreateMs) {
+        if (minCreateMs <= 0L || a == null || a.createTime <= 0L) return false;
+        return normalizeCreateTimeMs(a.createTime) < minCreateMs;
+    }
+
     public List<Aweme> feed(int count, Set<String> excludeIds, boolean firstPage,
                             FeedRefreshIndex refreshIndices) throws IOException {
         bootstrap();
         List<Aweme> out = new ArrayList<>();
+        List<Aweme> unseenOlderFallback = new ArrayList<>();
         List<Aweme> lastPlayableFallback = Collections.emptyList();
         Set<String> batchSeen = new HashSet<>();
         int reqCount = Math.max(count, 18);
         int targetMin = Math.min(count, 6);
-        for (int attempt = 0; attempt < 8 && out.size() < targetMin; attempt++) {
-            if (!firstPage && attempt >= 6 && !out.isEmpty()) break;
+        int maxAgeDays = 0;
+        if (ink.pengfei.douyin.App.get() != null && ink.pengfei.douyin.App.get().store() != null) {
+            maxAgeDays = ink.pengfei.douyin.App.get().store().feedMaxAgeDays();
+        }
+        long minCreateMs = maxAgeDays > 0
+                ? (System.currentTimeMillis() - maxAgeDays * 86_400_000L) : 0L;
+        int maxAttempts = minCreateMs > 0L ? 6 : 8;
+
+        for (int attempt = 0; attempt < maxAttempts && out.size() < targetMin; attempt++) {
+            if (!firstPage && attempt >= 5 && !out.isEmpty()) break;
+            if (minCreateMs > 0L && attempt >= 3 && out.size() >= 3) break;
+            if (attempt >= 3) {
+                android.os.SystemClock.sleep(100L);
+            }
             int refreshIdx = refreshIndices.next();
             String pullType = firstPage && attempt == 0 ? "0" : "2";
             Map<String, String> p = base();
@@ -553,7 +576,7 @@ public final class DouyinApi {
             p.put("music_id", "");
             p.put("aweme_pc_rec_raw_data",
                     "{\"is_client\":false,\"ff_danmaku_status\":1,\"danmaku_switch_status\":1,\"is_auto_play\":1,\"is_full_screen\":1}");
-            String gids = formatRecentGids(18);
+            String gids = formatRecentGids(20);
             if (!gids.isEmpty()) p.put("recent_gid", gids);
             String svid = ensureVerifyFp();
             p.put("verifyFp", svid);
@@ -561,21 +584,37 @@ public final class DouyinApi {
             p.put("msToken", cookies.get("msToken"));
             String attemptInfo = "attempt=" + (attempt + 1) + " pullType=" + pullType
                     + " refreshIdx=" + refreshIdx;
-            JSONObject o;
+            JSONObject o = null;
+            boolean usedAuthed = false;
             try {
-                o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1", true));
+                if (loggedIn()) {
+                    o = json(getAuthedJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1"));
+                    if (o != null && o.optJSONArray("aweme_list") != null
+                            && o.optJSONArray("aweme_list").length() > 0) {
+                        usedAuthed = true;
+                    } else {
+                        o = null;
+                    }
+                }
+                if (o == null) {
+                    o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1", true));
+                }
                 if (o == null) {
                     o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
                 }
             } catch (IOException e) {
-                Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 fresh=0 error="
+                Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 filteredOld=0 fresh=0 error="
                         + e.getClass().getSimpleName());
-                if (out.isEmpty() && (!firstPage || lastPlayableFallback.isEmpty())) throw e;
+                if (out.isEmpty() && unseenOlderFallback.isEmpty()
+                        && (!firstPage || lastPlayableFallback.isEmpty())) {
+                    throw e;
+                }
                 break;
             }
             JSONArray arr = o == null ? null : o.optJSONArray("aweme_list");
             int raw = arr == null ? 0 : arr.length();
             int filteredDup = 0;
+            int filteredOld = 0;
             int before = out.size();
             List<Aweme> playable = new ArrayList<>();
             Set<String> responseIds = new HashSet<>();
@@ -585,18 +624,30 @@ public final class DouyinApi {
                 rememberRecentGid(a.id);
                 if (!batchSeen.add(a.id) || (excludeIds != null && excludeIds.contains(a.id))) {
                     filteredDup++;
+                } else if (isOlderThanCutoff(a, minCreateMs)) {
+                    filteredOld++;
+                    unseenOlderFallback.add(a);
                 } else {
                     out.add(a);
                 }
             }
             if (!playable.isEmpty()) lastPlayableFallback = playable;
-            Diag.i("feed", attemptInfo + " raw=" + raw + " filteredDup=" + filteredDup
+            Diag.i("feed", attemptInfo + " authed=" + usedAuthed + " raw=" + raw
+                    + " filteredDup=" + filteredDup + " filteredOld=" + filteredOld
                     + " fresh=" + (out.size() - before));
             if (raw == 0) break;
         }
+        if (out.isEmpty() && !unseenOlderFallback.isEmpty()) {
+            Collections.sort(unseenOlderFallback, (a, b) ->
+                    Long.compare(normalizeCreateTimeMs(b.createTime), normalizeCreateTimeMs(a.createTime)));
+            int take = Math.min(3, unseenOlderFallback.size());
+            Diag.w("feed", "no items within " + maxAgeDays + "d across attempts, taking "
+                    + take + " newest unseen fallback items");
+            return new ArrayList<>(unseenOlderFallback.subList(0, take));
+        }
         if (firstPage && out.isEmpty() && !lastPlayableFallback.isEmpty()) {
-            // 极端兜底：8 轮全部命中已看时只取 1 条垫底并立刻触发后续续页，绝不再把整批重复旧视频塞进列表
-            Diag.w("feed", "all 8 attempts filtered by seen cache, single fallback from raw=" + lastPlayableFallback.size());
+            // 极端兜底：全部命中已看时只取 1 条垫底并立刻触发后续续页，绝不再把整批重复旧视频塞进列表
+            Diag.w("feed", "all attempts filtered by seen cache, single fallback from raw=" + lastPlayableFallback.size());
             return Collections.singletonList(lastPlayableFallback.get(0));
         }
         return out;
@@ -1461,9 +1512,12 @@ public final class DouyinApi {
     public java.util.LinkedHashSet<String> historyIds(int maxPages) {
         List<String> newestFirst = new ArrayList<>();
         long cursor = 0L;
-        int pages = Math.max(1, Math.min(8, maxPages));
+        int pages = Math.max(1, Math.min(18, maxPages));
         for (int page = 0; page < pages; page++) {
             try {
+                if (page >= 3) {
+                    android.os.SystemClock.sleep(110L);
+                }
                 JSONObject o = fetchHistoryPage(cursor);
                 int code = o == null ? -1 : o.optInt("status_code", -1);
                 if (o == null || code != 0) {

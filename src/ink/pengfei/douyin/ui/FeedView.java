@@ -960,6 +960,42 @@ public class FeedView extends FrameLayout {
         return true;
     }
 
+    /**
+     * 当后台云端历史同步完成、或用户修改了「推荐视频时效」后，
+     * 实时清理当前播放位置之后尚未播放的已看视频与超期旧视频，确保下一条直接是新鲜未看内容。
+     */
+    public void pruneQueuedSeenAndOld() {
+        if (!dedupWithStore || items.isEmpty() || index < 0 || transitioning) return;
+        ink.pengfei.douyin.util.Store store = App.get().store();
+        Set<String> seen = store.seenFeedIds();
+        int maxAgeDays = store.feedMaxAgeDays();
+        long minCreateMs = maxAgeDays > 0 ? (System.currentTimeMillis() - maxAgeDays * 86_400_000L) : 0L;
+        int removed = 0;
+        for (int i = items.size() - 1; i > index; i--) {
+            Aweme a = items.get(i);
+            if (a == null) continue;
+            long createMs = a.createTime <= 0L ? 0L
+                    : (a.createTime < 10_000_000_000L ? a.createTime * 1000L : a.createTime);
+            boolean tooOld = minCreateMs > 0L && createMs > 0L && createMs < minCreateMs;
+            if (seen.contains(a.id) || tooOld) {
+                items.remove(i);
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            int standby = 1 - curSlot;
+            slotIndex[standby] = -1;
+            pages[standby].setStandby(true);
+            pages[standby].setVisibility(GONE);
+            if (playbackEnabled && App.get().store().preload() && index + 1 < items.size()) {
+                schedulePreloadAround(index);
+            }
+            if (items.size() - 1 - index <= 4 && host != null) {
+                host.onNearEnd();
+            }
+        }
+    }
+
     public void showItems(List<Aweme> initial, int start) {
         clearItems();
         playbackEnabled = true;
@@ -1442,7 +1478,10 @@ public class FeedView extends FrameLayout {
         final boolean dmOn = DanmakuView.enabled();
         final String[] dmAlphas = new String[DanmakuView.ALPHAS.length];
         for (int i = 0; i < DanmakuView.ALPHAS.length; i++) dmAlphas[i] = DanmakuView.ALPHAS[i] + "%";
+        final ink.pengfei.douyin.util.Store st = App.get().store();
+        final int curAgeIdx = st.feedMaxAgeIndex();
         String[] rows = {
+                "推荐视频时效\t" + st.feedMaxAgeLabel(),
                 "自动连播\t" + (auto ? "开启" : "关闭"),
                 "播放倍速\t" + VideoPage.speedLabel(),
                 "清晰度\t" + qLabels[curQ],
@@ -1455,23 +1494,31 @@ public class FeedView extends FrameLayout {
         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放与弹幕设置", null, rows, -1, focusIndex,
                 null, idx -> {
                     if (idx == 0) {
+                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "推荐视频时效",
+                                "自动过滤抖音网页端夹带的早期考古旧视频",
+                                ink.pengfei.douyin.util.Store.FEED_MAX_AGE_LABELS, curAgeIdx, curAgeIdx, null, k -> {
+                                    st.setFeedMaxAgeDays(ink.pengfei.douyin.util.Store.FEED_MAX_AGE_DAYS[k]);
+                                    pruneQueuedSeenAndOld();
+                                    openPlaybackSettings(0);
+                                }, () -> openPlaybackSettings(0));
+                    } else if (idx == 1) {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "自动连播", null,
                                 new String[]{"开启", "关闭"}, auto ? 0 : 1, auto ? 0 : 1, null, k -> {
                                     boolean nextAuto = k == 0;
                                     App.get().store().setAutoNext(nextAuto);
                                     if (!nextAuto) waitingForNext = -1;
                                     for (VideoPage p : pages) p.applyRepeatSetting();
-                                    openPlaybackSettings(0);
-                                }, () -> openPlaybackSettings(0));
-                    } else if (idx == 1) {
+                                    openPlaybackSettings(1);
+                                }, () -> openPlaybackSettings(1));
+                    } else if (idx == 2) {
                         int cur = VideoPage.speedIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放倍速", null,
                                 VideoPage.SPEED_LABELS, cur, cur, null, k -> {
                                     App.get().store().setSpeedIndex(k);
                                     refreshPlaybackSettings();
-                                    openPlaybackSettings(1);
-                                }, () -> openPlaybackSettings(1));
-                    } else if (idx == 2) {
+                                    openPlaybackSettings(2);
+                                }, () -> openPlaybackSettings(2));
+                    } else if (idx == 3) {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "清晰度", null,
                                 qLabels, curQ, curQ, null, k -> {
                                     if (k != curQ) {
@@ -1482,47 +1529,47 @@ public class FeedView extends FrameLayout {
                                         pages[1 - curSlot].releasePlayer();
                                         slotIndex[1 - curSlot] = -1;
                                     }
-                                    openPlaybackSettings(2);
-                                }, () -> openPlaybackSettings(2));
-                    } else if (idx == 3) {
+                                    openPlaybackSettings(3);
+                                }, () -> openPlaybackSettings(3));
+                    } else if (idx == 4) {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "画面旋转", null,
                                 VideoPage.ROTATION_LABELS, curRotIdx, curRotIdx, null, k -> {
                                     if (pages[curSlot] != null) {
                                         pages[curSlot].setRotationDegrees(VideoPage.ROTATIONS[k]);
                                     }
-                                    openPlaybackSettings(3);
-                                }, () -> openPlaybackSettings(3));
-                    } else if (idx == 4) {
+                                    openPlaybackSettings(4);
+                                }, () -> openPlaybackSettings(4));
+                    } else if (idx == 5) {
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕开关", null,
                                 new String[]{"开启", "关闭"}, dmOn ? 0 : 1, dmOn ? 0 : 1, null, k -> {
                                     App.get().store().setDanmakuOn(k == 0);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(4);
-                                }, () -> openPlaybackSettings(4));
-                    } else if (idx == 5) {
+                                    openPlaybackSettings(5);
+                                }, () -> openPlaybackSettings(5));
+                    } else if (idx == 6) {
                         int cur = DanmakuView.speedIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕速度", null,
                                 DanmakuView.SPEED_LABELS, cur, cur, null, k -> {
                                     App.get().store().setDanmakuSpeed(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(5);
-                                }, () -> openPlaybackSettings(5));
-                    } else if (idx == 6) {
+                                    openPlaybackSettings(6);
+                                }, () -> openPlaybackSettings(6));
+                    } else if (idx == 7) {
                         int cur = DanmakuView.sizeIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕字号", null,
                                 DanmakuView.SIZE_LABELS, cur, cur, null, k -> {
                                     App.get().store().setDanmakuSize(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(6);
-                                }, () -> openPlaybackSettings(6));
+                                    openPlaybackSettings(7);
+                                }, () -> openPlaybackSettings(7));
                     } else {
                         int cur = DanmakuView.alphaIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕不透明度", null,
                                 dmAlphas, cur, cur, null, k -> {
                                     App.get().store().setDanmakuAlpha(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(7);
-                                }, () -> openPlaybackSettings(7));
+                                    openPlaybackSettings(8);
+                                }, () -> openPlaybackSettings(8));
                     }
                 }, this::requestFocus);
     }

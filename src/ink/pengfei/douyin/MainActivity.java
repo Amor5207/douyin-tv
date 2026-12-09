@@ -822,15 +822,16 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (selected == TAB_FEED && !tabViews[TAB_FEED].hasFocus()) retryBtn.requestFocus();
     }
 
-    private static void syncFeedHistory(DouyinApi api, Store store, int session, boolean incremental) {
-        if (!store.syncWatchHistory() || session == 0 || historySyncInFlight) return;
+    private void syncFeedHistory(DouyinApi api, Store store, int session, boolean incremental) {
+        if (!store.pullCloudHistory() || session == 0 || historySyncInFlight) return;
         long now = android.os.SystemClock.elapsedRealtime();
         boolean firstForSession = feedHistorySyncedSession != session;
         if (!firstForSession) {
             if (!incremental || now - lastHistorySyncAt < 90_000L) return;
         }
         historySyncInFlight = true;
-        final int pages = firstForSession ? 6 : 2;
+        final int pages = firstForSession ? 15 : 3;
+        final FeedView targetFeed = this.feed;
         Async.runBg(() -> {
             try {
                 if (api.loginSessionVersion() != session) return null;
@@ -841,11 +842,16 @@ public class MainActivity extends Activity implements FeedView.Host {
                     lastHistorySyncAt = android.os.SystemClock.elapsedRealtime();
                     Diag.i("feed", "synced cloud history ids=" + ids.size() + " pages=" + pages);
                 }
+                return ids;
             } finally {
                 historySyncInFlight = false;
             }
-            return null;
-        }, null);
+        }, (ids, err) -> {
+            if (ids != null && !ids.isEmpty() && targetFeed != null
+                    && !isFinishing() && !isDestroyed() && api.loginSessionVersion() == session) {
+                targetFeed.pruneQueuedSeenAndOld();
+            }
+        });
     }
 
     // ---------------------------------------------------------------- host
@@ -883,6 +889,7 @@ public class MainActivity extends Activity implements FeedView.Host {
 
             @Override public void refreshPlaybackSettings() {
                 feed.refreshPlaybackSettings();
+                feed.pruneQueuedSeenAndOld();
             }
 
             @Override public void onTabStep(int dir) {

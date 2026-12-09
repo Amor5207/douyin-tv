@@ -376,12 +376,47 @@ public final class Store {
         prefs.edit().putBoolean("auto_next", value).apply();
     }
 
+    public static final int[] FEED_MAX_AGE_DAYS = {0, 60, 30, 14, 7};
+    public static final String[] FEED_MAX_AGE_LABELS = {
+            "不限时间", "仅看近 60 天", "仅看近 30 天", "仅看近 14 天", "仅看近 7 天"
+    };
+
+    public int feedMaxAgeDays() {
+        return prefs.getInt("feed_max_age_days", 30);
+    }
+
+    public void setFeedMaxAgeDays(int days) {
+        prefs.edit().putInt("feed_max_age_days", Math.max(0, days)).apply();
+    }
+
+    public int feedMaxAgeIndex() {
+        int cur = feedMaxAgeDays();
+        for (int i = 0; i < FEED_MAX_AGE_DAYS.length; i++) {
+            if (FEED_MAX_AGE_DAYS[i] == cur) return i;
+        }
+        return 2; // 默认近 30 天
+    }
+
+    public String feedMaxAgeLabel() {
+        return FEED_MAX_AGE_LABELS[feedMaxAgeIndex()];
+    }
+
+    /** 只读拉取云端观看历史用于本机推荐流去重（不向手机写入任何记录）。 */
+    public boolean pullCloudHistory() {
+        return prefs.getBoolean("pull_cloud_history_dedup", true);
+    }
+
+    public void setPullCloudHistory(boolean value) {
+        prefs.edit().putBoolean("pull_cloud_history_dedup", value).apply();
+    }
+
+    /** 将本机刷过的视频回传给抖音服务端（帮助推荐算法收敛、不再反复推同批旧视频）。 */
     public boolean syncWatchHistory() {
-        return prefs.getBoolean("sync_watch_history", true);
+        return prefs.getBoolean("sync_watch_history_v2", true);
     }
 
     public void setSyncWatchHistory(boolean value) {
-        prefs.edit().putBoolean("sync_watch_history", value).apply();
+        prefs.edit().putBoolean("sync_watch_history_v2", value).apply();
     }
 
     public String liveQuality() {

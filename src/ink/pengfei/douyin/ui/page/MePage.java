@@ -714,10 +714,32 @@ public class MePage extends ShellPage {
                         refreshSettingsValue(row, () -> App.get().store().autoNext() ? "开启" : "关闭");
                     });
         });
-        addSettingRow(list, "sync_history", "跨设备同步观看记录",
+        addSettingRow(list, "feed_age", "推荐视频时效",
+                () -> App.get().store().feedMaxAgeLabel(), false, row ->
+                TvDialog.choose(act, "推荐视频时效",
+                        "自动过滤抖音网页版推荐流中夹带的早期考古旧视频（搜索与收藏页不受限）",
+                        ink.pengfei.douyin.util.Store.FEED_MAX_AGE_LABELS,
+                        App.get().store().feedMaxAgeIndex(), row, idx -> {
+                            App.get().store().setFeedMaxAgeDays(
+                                    ink.pengfei.douyin.util.Store.FEED_MAX_AGE_DAYS[idx]);
+                            host.refreshPlaybackSettings();
+                            refreshSettingsValue(row, () -> App.get().store().feedMaxAgeLabel());
+                        }));
+        addSettingRow(list, "pull_history", "拉取跨端已看记录去重",
+                () -> App.get().store().pullCloudHistory() ? "开启" : "关闭", false, row -> {
+            boolean on = App.get().store().pullCloudHistory();
+            TvDialog.choose(act, "拉取跨端已看记录去重",
+                    "只读拉取手机与其他设备观看历史用于本机去重（不改写手机端历史列表）",
+                    new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                        App.get().store().setPullCloudHistory(idx == 0);
+                        refreshSettingsValue(row, () -> App.get().store().pullCloudHistory() ? "开启" : "关闭");
+                    });
+        });
+        addSettingRow(list, "sync_history", "上报已看记录给抖音",
                 () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
             boolean on = App.get().store().syncWatchHistory();
-            TvDialog.choose(act, "跨设备同步观看记录", "开启后将观看记录同步至抖音云端账号并跨设备去重",
+            TvDialog.choose(act, "上报已看记录给抖音",
+                    "将电视端刷过的视频反馈给抖音推荐引擎，大幅减少同题材与已看视频反复推送",
                     new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
                         App.get().store().setSyncWatchHistory(idx == 0);
                         refreshSettingsValue(row, () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
