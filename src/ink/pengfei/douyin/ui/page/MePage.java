@@ -199,6 +199,8 @@ public class MePage extends ShellPage {
         Ui.padding(header, 4, 8, 4, 8);
 
         RoundFrame portrait = new RoundFrame(c, 20);
+        // 4.4 的硬件层对 clipPath 支持不完整，头像这种小图强制走软件层，圆角才一定生效
+        portrait.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null);
         portrait.setBackgroundColor(Ui.PRIMARY);
         nameInitial = Ui.bold(c, "", 28, Ui.ON_ACCENT);
         nameInitial.setGravity(Gravity.CENTER);

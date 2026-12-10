@@ -22,6 +22,9 @@ public class RoundFrame extends FrameLayout {
     private final RectF ringRect = new RectF();
     private final RectF ringHole = new RectF();
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** 填充色：必须画在裁切之后，否则方角会露在圆角外面（4.4 上尤其明显）。 */
+    private int fillColor;
     private boolean ringOn;
     private float ringWidth;
 
@@ -29,6 +32,16 @@ public class RoundFrame extends FrameLayout {
         super(c);
         this.circle = radiusDp < 0;
         this.fixedRadius = circle ? 0f : Ui.dp(c, radiusDp);
+    }
+
+    /**
+     * 背景色不能在 View 自带的 background 上画：那一层在 dispatchDraw 之前绘制，不受圆角裁剪，
+     * 圆角外面会露出直角色块，看起来就像头像/封面还是方的。
+     */
+    @Override public void setBackgroundColor(int color) {
+        fillColor = color;
+        super.setBackgroundColor(0);
+        invalidate();
     }
 
     public static RoundFrame circle(Context c) {
@@ -56,6 +69,10 @@ public class RoundFrame extends FrameLayout {
         try {
             canvas.clipPath(clip);
         } catch (Throwable ignored) {
+        }
+        if ((fillColor >>> 24) != 0) {
+            fillPaint.setColor(fillColor);
+            canvas.drawPath(clip, fillPaint);
         }
         super.dispatchDraw(canvas);
         drawRing(canvas);
