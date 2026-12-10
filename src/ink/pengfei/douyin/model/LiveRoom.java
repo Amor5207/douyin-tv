@@ -14,6 +14,8 @@ public class LiveRoom {
     public String cover = "";
     public String nick = "";
     public String avatar = "";
+    /** 主播 sec_uid：进主播主页用，直播接口的 owner 里可能没有，缺失时页面只提示。 */
+    public String ownerSecUid = "";
     public String webRid = "";
     public String hlsUrl = "";
     public String flvUrl = "";
@@ -48,6 +50,9 @@ public class LiveRoom {
             r.nick = owner.optString("nickname", "");
             r.webRid = owner.optString("web_rid", "");
             r.avatar = Aweme.firstUrl(owner.optJSONObject("avatar_thumb"));
+            r.ownerSecUid = owner.optString("sec_uid", "");
+            if (r.ownerSecUid.isEmpty()) r.ownerSecUid = owner.optString("secure_id", "");
+            if (r.ownerSecUid.isEmpty()) r.ownerSecUid = owner.optString("sec_uid_str", "");
         }
         JSONObject stats = o.optJSONObject("stats");
         if (stats != null) r.viewers = stats.optLong("user_count");

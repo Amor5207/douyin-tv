@@ -534,7 +534,8 @@ public class VideoPage extends FrameLayout {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
             String avatar = a == null || a.authorAvatar == null ? "" : a.authorAvatar;
             authorLabel.setAvatarUrl(avatar);
-            authorLabel.setLabelText("");
+            // 头像下保留创作者名（过长截断，避免把播放区挤窄）
+            authorLabel.setLabelText(authorName.length() > 6 ? authorName.substring(0, 6) + "…" : authorName);
             authorLabel.setContentDescription(authorName.isEmpty() ? "作者主页" : "作者主页：" + authorName);
         }
         if (shareLabel != null) {

@@ -21,6 +21,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
         void onTabStep(int dir);
         boolean isFullscreen();
         void onToggleFullscreen();
+        default void onOpenProfile(LiveRoom room) {}
         default void onChromeVisibilityChanged(boolean visible) {}
     }
 
@@ -76,6 +77,9 @@ public class LiveFeedView extends android.widget.FrameLayout {
                 }
                 @Override public void onLivePlaying() {
                     consecutiveErrors = 0;
+                }
+                @Override public void onProfile() {
+                    if (host != null) host.onOpenProfile(current());
                 }
                 @Override public void onChromeHidden() {
                     requestFocus();

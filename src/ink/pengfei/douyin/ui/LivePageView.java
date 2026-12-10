@@ -45,6 +45,7 @@ public class LivePageView extends FrameLayout {
         void onExitToNavigation();
         void onLiveUnavailable(LiveRoom room);
         default void onLivePlaying() {}
+        default void onProfile() {}
         void onChromeHidden();
         default void onChromeVisibilityChanged(boolean visible) {}
     }
@@ -74,6 +75,7 @@ public class LivePageView extends FrameLayout {
     private final TextView viewersView;
     private final Ui.IconButton settingsButton;
     private final Ui.IconButton fullscreenButton;
+    private final Ui.IconButton authorButton;
     private final List<Ui.IconButton> controlButtons = new ArrayList<>();
     private final View bottomShade;
     private Actions actions;
@@ -291,6 +293,10 @@ public class LivePageView extends FrameLayout {
         LinearLayout controls = Ui.row(c);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setClipChildren(false);
+        // 主播位：圆形头像 + 昵称，点了进主播主页（和点播页右栏的作者位一致）
+        authorButton = liveButton(controls, "", "主播主页", IconView.USER, () -> {
+            if (actions != null) actions.onProfile();
+        });
         settingsButton = liveButton(controls, "设置", "播放与弹幕设置", IconView.SLIDERS, () -> actions.onPlaybackSettings());
         fullscreenButton = liveButton(controls, "重连", "重连当前直播", IconView.REFRESH,
                 () -> {
@@ -602,6 +608,13 @@ public class LivePageView extends FrameLayout {
             ink.pengfei.douyin.util.Images.load(coverUrl, coverView, 1280, 0);
         }
         nickView.setText(r.nick == null || r.nick.isEmpty() ? "抖音直播" : r.nick);
+        if (authorButton != null) {
+            String name = r.nick == null || r.nick.trim().isEmpty() ? "主播" : r.nick.trim();
+            String shown = name.length() > 5 ? name.substring(0, 5) + "…" : name;
+            authorButton.setAvatarUrl(r.avatar);
+            authorButton.setLabelText(shown);
+            authorButton.setContentDescription("主播主页：" + name);
+        }
         titleView.setText(r.title == null || r.title.isEmpty() ? "正在直播" : r.title);
         viewersView.setText(r.viewers > 0 ? Ui.count(r.viewers) + " 人看" : "");
         resetSurface();

@@ -136,6 +136,23 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     }
 
     @Override
+    public void onOpenProfile(ink.pengfei.douyin.model.LiveRoom room) {
+        if (room == null || room.ownerSecUid == null || room.ownerSecUid.isEmpty()) {
+            if (host != null) host.toast("这个直播间拿不到主播主页信息");
+            return;
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(getContext(),
+                    ink.pengfei.douyin.ProfileActivity.class);
+            i.putExtra("secUid", room.ownerSecUid);
+            i.putExtra("name", room.nick);
+            getContext().startActivity(i);
+        } catch (Throwable t) {
+            if (host != null) host.toast("打开主播主页失败");
+        }
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         handler.removeCallbacks(delayedLoadingBar);
