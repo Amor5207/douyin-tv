@@ -638,13 +638,6 @@ public class MePage extends ShellPage {
         final Activity act = (Activity) c;
         LinearLayout list = Ui.column(c);
 
-        addSectionTitle(list, "关于与更新");
-        addSettingRow(list, "update", "检查更新", UpdateManager::statusLabel, true, row -> {
-            UpdateManager.onItemClick(act);
-            syncUpdateState();
-        });
-        addSettingRow(list, "version", "应用版本", () -> UpdateManager.versionLabel(c), false, null);
-
         addSectionTitle(list, "播放与弹幕");
         addSettingRow(list, "quality", "默认清晰度", this::qualityLabel, false, row ->
                 TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退",
@@ -743,6 +736,14 @@ public class MePage extends ShellPage {
                     host.toast("最近观看记录已清空");
                     refreshSettingsValue(row, () -> App.get().store().recent().size() + " 条");
                 }));
+
+        // 关于与更新放在最后：设置里最不常用的部分，不占前排
+        addSectionTitle(list, "关于与更新");
+        addSettingRow(list, "update", "检查更新", UpdateManager::statusLabel, true, row -> {
+            UpdateManager.onItemClick(act);
+            syncUpdateState();
+        });
+        addSettingRow(list, "version", "应用版本", () -> UpdateManager.versionLabel(c), false, null);
 
         contentHost.addView(list, Ui.lp(-1, -2));
         Ui.enter(list, 0, 10, 180);

@@ -80,8 +80,8 @@ public final class Ui {
     public static final int[] CARD_SIZE_W = {104, 156, 208, 260, 312};
     public static final String[] CARD_SIZE_LABELS = {"最小", "小", "中", "大", "最大"};
 
-    /** 界面字号档位：小 / 标准 / 大 / 特大 / 超大；默认 2（大），比改动前默认大一档。 */
-    public static final String[] TEXT_SCALE_LABELS = {"小", "标准", "大", "特大", "超大"};
+    /** 界面字号档位：最小 / 小 / 中 / 大 / 最大；默认 2（中，比最初默认大一档）。 */
+    public static final String[] TEXT_SCALE_LABELS = {"最小", "小", "中", "大", "最大"};
     private static final float[] TEXT_SCALE_FACTORS = {0.90f, 1.00f, 1.12f, 1.24f, 1.36f};
 
     public static int textScaleIndex() {

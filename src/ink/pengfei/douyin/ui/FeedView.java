@@ -373,9 +373,8 @@ public class FeedView extends FrameLayout {
             if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
                     || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                 if (!event.isCanceled() && !longMenuOpened && curPage != null) {
-                    // 短按确认键 = 直接暂停/继续，不再"先弹控制层、再按一次才暂停"。
-                    // 想看菜单：长按确认键，或按遥控器菜单键；左右方向键也能唤出右侧操作栏。
-                    curPage.togglePlayPauseQuiet();
+                    // 短按确认键：弹控制层 + 立刻暂停/继续，一次按键两步都到位。
+                    curPage.togglePlayPauseAndReveal();
                 }
                 longMenuOpened = false;
                 return true;

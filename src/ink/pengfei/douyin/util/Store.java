@@ -318,9 +318,16 @@ public final class Store {
     }
 
     public boolean danmakuOn() {
-        return prefs.getBoolean("dm_on", true);
-    }    public void setDanmakuOn(boolean value) {
-        prefs.edit().putBoolean("dm_on", value).apply();
+        // 抖音作品本身没有滚动弹幕，这里滚的是评论区内容，默认关闭，由用户自行打开。
+        if (!prefs.getBoolean("dm_seeded", false)) {
+            prefs.edit().putBoolean("dm_on", false).putBoolean("dm_seeded", true).apply();
+            return false;
+        }
+        return prefs.getBoolean("dm_on", false);
+    }
+
+    public void setDanmakuOn(boolean value) {
+        prefs.edit().putBoolean("dm_on", value).putBoolean("dm_seeded", true).apply();
     }
 
     public int danmakuSpeed() {
