@@ -48,7 +48,6 @@ public class SearchPage extends ShellPage {
     private CardGrid grid;
     private LinearLayout hotSection;
     private LinearLayout hotList;
-    private TextView hotTitle;
     private boolean hotLoaded;
 
     private final List<Aweme> results = new ArrayList<>();
@@ -168,10 +167,8 @@ public class SearchPage extends ShellPage {
         statusRow.addView(statusText, new LinearLayout.LayoutParams(-2, -2));
         col.addView(statusRow, Ui.margin(-1, -2, 0, Ui.dp(c, 12), 0, Ui.dp(c, 12)));
 
-        // 抖音热榜（无结果时占据下方空间，点词条直接搜索）
+        // 抖音热榜（不写标题，无结果时占据下方空间，点词条直接搜索）
         hotSection = Ui.column(c);
-        hotTitle = Ui.bold(c, "抖音热榜", 18, Ui.TEXT);
-        hotSection.addView(hotTitle, Ui.margin(-2, -2, 0, Ui.dp(c, 12), 0, 0));
         hotList = Ui.column(c);
         hotSection.addView(hotList, new LinearLayout.LayoutParams(-1, -2));
         col.addView(hotSection, Ui.margin(-1, -2, 0, Ui.dp(c, 6), 0, Ui.dp(c, 18)));

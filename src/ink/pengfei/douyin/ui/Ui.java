@@ -741,9 +741,9 @@ public final class Ui {
                 animate().scaleX(scale).scaleY(scale).setDuration(120).setInterpolator(ease()).start();
 
                 if (avatarBox != null && avatarBox.getVisibility() == VISIBLE) {
-                    // 头像态：不加底色胶囊，只描一圈白边
+                    // 头像态：不加底色胶囊，只描一圈白边（常驻，和下面按钮的圆环一致）
                     iconBadge.setBackground(null);
-                    avatarBox.setRing(focused, focused ? 0xFFFFFFFF : 0x66FFFFFF, focused ? 2.5f : 1.5f);
+                    avatarBox.setRing(true, focused ? 0xFFFFFFFF : 0x55FFFFFF, focused ? 2f : 1f);
                     return;
                 }
 
