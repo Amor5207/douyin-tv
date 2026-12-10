@@ -690,6 +690,47 @@ public final class DouyinApi {
         return out;
     }
 
+    /** 评论列表（结构化：昵称、头像、正文、点赞），供播放页评论面板用。 */
+    public List<ink.pengfei.douyin.model.CommentItem> commentList(String awemeId, int count) {
+        List<ink.pengfei.douyin.model.CommentItem> out = new ArrayList<>();
+        if (awemeId == null || awemeId.isEmpty()) return out;
+        try {
+            Map<String, String> p = base();
+            p.put("aweme_id", awemeId);
+            p.put("cursor", "0");
+            p.put("count", String.valueOf(Math.max(10, Math.min(50, count))));
+            p.put("item_type", "0");
+            p.put("insert_ids", "");
+            p.put("whale_cut_token", "");
+            p.put("cut_version", "1");
+            p.put("msToken", cookies.get("msToken"));
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/comment/list/", p, HOST + "/video/" + awemeId, false));
+            if (o != null) {
+                JSONArray arr = o.optJSONArray("comments");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject c = arr.optJSONObject(i);
+                        if (c == null) continue;
+                        String text = c.optString("text", "");
+                        if (text == null || text.trim().isEmpty()) continue;
+                        ink.pengfei.douyin.model.CommentItem item = new ink.pengfei.douyin.model.CommentItem();
+                        item.text = text.trim();
+                        item.digg = c.optLong("digg_count", 0L);
+                        item.replies = c.optInt("reply_comment_total", 0);
+                        JSONObject user = c.optJSONObject("user");
+                        if (user != null) {
+                            item.nick = user.optString("nickname", "");
+                            item.avatar = ink.pengfei.douyin.model.Aweme.firstUrl(user.optJSONObject("avatar_thumb"));
+                        }
+                        out.add(item);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     public List<String> comments(String awemeId, int count) {
         List<String> out = new ArrayList<>();
         if (awemeId == null || awemeId.isEmpty()) return out;

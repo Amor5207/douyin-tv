@@ -334,6 +334,16 @@ public class FeedView extends FrameLayout {
         }
         VideoPage curPage = pages[curSlot];
         int key = event.getKeyCode();
+        // 评论面板打开时，按键全部交给面板内部处理，只接管返回键
+        if (curPage != null && curPage.isCommentsOpen()) {
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    curPage.closeComments();
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
             return handleHorizontalKey(event, curPage, key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
         }
