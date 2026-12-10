@@ -531,8 +531,10 @@ public class VideoPage extends FrameLayout {
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
         danmakuGeneration++;
         danmakuTimeline.clear();
+        danmakuSeen.clear();
         danmakuPos = 0;
         danmakuLastPos = -1L;
+        danmakuPageOffset = 0;
         danmaku.clear();
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
@@ -961,27 +963,54 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    /** 弹幕单页约 10 条，最多翻这么多页（≈120 条），避免热门视频把请求打爆。 */
+    private static final int DANMAKU_MAX_PAGES = 12;
+    private static final int DANMAKU_MAX_ITEMS = 160;
+    private int danmakuPageOffset;
+    /** 去重键（时间+文本）：服务端万一对 offset 不认，翻页会重复返回同一批，这里兜住。 */
+    private final java.util.HashSet<String> danmakuSeen = new java.util.HashSet<>();
+
     private void loadDanmaku(final Aweme a) {
         final long gen = ++danmakuGeneration;
         final long dur = a.durationMs > 0 ? a.durationMs : duration();
-        Async.run(() -> App.get().api().danmaku(a.id, dur),
+        danmakuTimeline.clear();
+        danmakuSeen.clear();
+        danmakuPos = 0;
+        danmakuLastPos = -1L;
+        danmakuPageOffset = 0;
+        loadDanmakuPage(a, dur, gen, 0);
+    }
+
+    /**
+     * 一页页把弹幕拉全：服务端只按 offset 分页、每页约 10 条，
+     * 第一页先让弹幕滚起来，后面的页到了再往后追加。
+     */
+    private void loadDanmakuPage(final Aweme a, final long dur, final long gen, final int page) {
+        if (gen != danmakuGeneration) return;
+        final int offset = danmakuPageOffset;
+        Async.run(() -> App.get().api().danmakuPage(a.id, dur, offset),
                 (value, error) -> {
             if (gen != danmakuGeneration) return;
-            danmakuTimeline.clear();
-            danmakuLastPos = -1L;
-            if (value != null) {
-                String title = a.desc == null ? "" : a.desc.trim();
-                for (ink.pengfei.douyin.model.DanmakuItem d : value) {
-                    if (d == null || d.text.isEmpty()) continue;
-                    // 与视频标题完全相同的一般是作者置顶文案，不是弹幕
-                    if (!title.isEmpty() && d.text.equals(title)) continue;
-                    danmakuTimeline.add(d);
-                }
+            if (value == null || value.isEmpty()) return;
+            String title = a.desc == null ? "" : a.desc.trim();
+            int added = 0;
+            for (ink.pengfei.douyin.model.DanmakuItem d : value) {
+                if (d == null || d.text.isEmpty()) continue;
+                // 与视频标题完全相同的一般是作者置顶文案，不是弹幕
+                if (!title.isEmpty() && d.text.equals(title)) continue;
+                if (!danmakuSeen.add(d.offsetMs + "|" + d.text)) continue;
+                danmakuTimeline.add(d);
+                added++;
             }
-            danmakuPos = 0;
+            java.util.Collections.sort(danmakuTimeline);
+            danmakuPageOffset += value.size();
             handler.removeCallbacks(danmakuPump);
             if (!danmakuTimeline.isEmpty() && App.get().store().danmakuOn() && wantPlay) {
-                handler.postDelayed(danmakuPump, 400);
+                handler.postDelayed(danmakuPump, 200);
+            }
+            // added == 0 说明这一页全是重复的，服务端可能已经翻到头，停手
+            if (added > 0 && page + 1 < DANMAKU_MAX_PAGES && danmakuTimeline.size() < DANMAKU_MAX_ITEMS) {
+                loadDanmakuPage(a, dur, gen, page + 1);
             }
         });
     }
