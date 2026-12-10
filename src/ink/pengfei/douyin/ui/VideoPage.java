@@ -1767,7 +1767,8 @@ public class VideoPage extends FrameLayout {
             } catch (Throwable ignored) {}
             if (keep) return;
             seek.animate().cancel();
-            seek.animate().alpha(0f).setDuration(200).start();
+            seek.animate().alpha(0f).setDuration(200)
+                    .withEndAction(() -> restoreSeekLayout()).start();
         }
     };
 
@@ -1784,8 +1785,30 @@ public class VideoPage extends FrameLayout {
         seek.animate().cancel();
         seek.setVisibility(VISIBLE);
         seek.setAlpha(1f);
+        // 贴底 3dp 的细线在电视上很容易被 overscan 吃掉，快进时抬起来并画粗，落点才看得见
+        LayoutParams p = (LayoutParams) seek.getLayoutParams();
+        if (p != null) {
+            p.height = Ui.dp(getContext(), 8);
+            p.bottomMargin = Ui.dp(getContext(), 36);
+            seek.setLayoutParams(p);
+        }
+        seek.setEdgeToEdge(false);
+        seek.setTrackDp(5f);
+        seek.invalidate();
         handler.removeCallbacks(hideSeekFlash);
         handler.postDelayed(hideSeekFlash, 1800);
+    }
+
+    private void restoreSeekLayout() {
+        LayoutParams p = (LayoutParams) seek.getLayoutParams();
+        if (p != null) {
+            p.height = Ui.dp(getContext(), 3);
+            p.bottomMargin = 0;
+            seek.setLayoutParams(p);
+        }
+        seek.setEdgeToEdge(true);
+        seek.setTrackDp(3f);
+        seek.invalidate();
     }
 
     public long seekBy(long deltaMs) {

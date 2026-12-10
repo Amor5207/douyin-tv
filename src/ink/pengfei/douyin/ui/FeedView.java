@@ -880,7 +880,7 @@ public class FeedView extends FrameLayout {
                     Ui.dp(getContext(), 22), Ui.dp(getContext(), 11));
             LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            p.bottomMargin = Ui.dp(getContext(), 48);
+            p.bottomMargin = Ui.dp(getContext(), 64);
             addView(seekHud, p);
         }
         seekHud.setText((dir < 0 ? "« 快退" : "快进 »") + "   " + VideoPage.fmt(pos));

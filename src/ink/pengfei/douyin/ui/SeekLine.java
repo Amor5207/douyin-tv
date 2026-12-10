@@ -10,7 +10,7 @@ public class SeekLine extends View {
     private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final float trackH;
+    private float trackH;
     private final float dotR;
     private final float inset;
     private int max = 1000;
@@ -35,6 +35,12 @@ public class SeekLine extends View {
     public void setEdgeToEdge(boolean value) {
         edgeToEdge = value;
         requestLayout();
+        invalidate();
+    }
+
+    /** 快进/快退时把进度条画粗一点，远距离看电视也能看清落点。 */
+    public void setTrackDp(float dp) {
+        trackH = Ui.dp(getContext(), dp);
         invalidate();
     }
 
