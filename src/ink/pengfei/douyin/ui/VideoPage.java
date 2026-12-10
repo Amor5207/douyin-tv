@@ -1608,11 +1608,20 @@ public class VideoPage extends FrameLayout {
 
     public void focusRightRail() {
         if (!chromeVisible) showChrome();
-        diggLabel.requestFocus();
-        diggLabel.post(() -> {
-            if (chromeVisible && !isRightRailFocused()) diggLabel.requestFocus();
+        // 进入右侧时始终从最上面的作者头像开始
+        View first = firstRailButton();
+        first.requestFocus();
+        first.post(() -> {
+            if (chromeVisible && !isRightRailFocused()) first.requestFocus();
         });
         resetChromeTimeout();
+    }
+
+    private View firstRailButton() {
+        for (View b : controlButtons) {
+            if (b.getVisibility() == VISIBLE) return b;
+        }
+        return diggLabel;
     }
 
     public void resetChromeTimeout() {
@@ -1722,7 +1731,7 @@ public class VideoPage extends FrameLayout {
         View focused = findFocusedRightControl();
         int idx = visible.indexOf(focused);
         if (idx < 0) {
-            diggLabel.requestFocus();
+            firstRailButton().requestFocus();
             return;
         }
         if (key == KeyEvent.KEYCODE_DPAD_UP) {

@@ -289,10 +289,12 @@ public final class DouyinApi {
     }
 
     private static final Object SEARCH_LOCK = new Object();
-    /** 搜索是风控最敏感的接口：两次请求至少间隔 2.5 秒，触发 verify_check 后本轮静默 90 秒。 */
-    private static final long SEARCH_MIN_GAP_MS = 2500L;
+    /** 搜索是风控最敏感的接口：两次请求至少间隔 4 秒，触发 verify_check 后按倍数退避。 */
+    private static final long SEARCH_MIN_GAP_MS = 4000L;
     private static final long SEARCH_BLOCK_MS = 90_000L;
-    private static final long SEARCH_CACHE_MS = 120_000L;
+    private static final long SEARCH_BLOCK_MAX_MS = 900_000L;
+    private static final long SEARCH_CACHE_MS = 600_000L;
+    private static int searchBlockStreak;
     private static long searchLastAt;
     private static long searchBlockedUntil;
 
@@ -344,15 +346,32 @@ public final class DouyinApi {
         }
 
         // Primary: general/search/single with aweme_video_web, ticket-guard headers like the web client.
-        if (querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
-                kw, offset, searchId, backtrace, HOST + "/search", true, res)) {
+        boolean ok = querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
+                kw, offset, searchId, backtrace, HOST + "/search", true, false, res);
+        // 匿名会话被打上 verify_check 时，用登录态的 ticket-guard 头再打一次，成功率明显高一些
+        if (!ok && res.verificationRequired && loggedIn()) {
+            res.verificationRequired = false;
+            res.items.clear();
+            ok = querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
+                    kw, offset, searchId, backtrace, HOST + "/search", true, true, res);
+        }
+        if (ok) {
             rememberSearchResult(cacheKey, res);
             return res;
         }
-        // Fallback: search/item endpoint if not blocked by verify_check
-        if (offset == 0 && res.items.isEmpty() && !res.verificationRequired) {
-            querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
-                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, res);
+        // Fallback: search/item 端点的风控判定和 general/search 不完全同步，一个被拦另一个常能出结果
+        if (offset == 0 && res.items.isEmpty()) {
+            boolean verifyBefore = res.verificationRequired;
+            res.verificationRequired = false;
+            boolean ok2 = querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
+                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, false, res);
+            // 备用端点也吃 verify_check 时，一次登录态重试
+            if (!ok2 && res.verificationRequired && loggedIn()) {
+                res.verificationRequired = false;
+                ok2 = querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
+                        kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, true, res);
+            }
+            if (!ok2 && !res.verificationRequired && verifyBefore) res.verificationRequired = true;
         }
         rememberSearchResult(cacheKey, res);
         return res;
@@ -362,18 +381,32 @@ public final class DouyinApi {
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
             if (res.verificationRequired) {
-                searchBlockedUntil = now + SEARCH_BLOCK_MS;
+                // 连续被风控就按倍数拉长静默期，避免越刷越黑
+                long block = SEARCH_BLOCK_MS << Math.min(searchBlockStreak, 4);
+                if (block > SEARCH_BLOCK_MAX_MS) block = SEARCH_BLOCK_MAX_MS;
+                searchBlockStreak++;
+                searchBlockedUntil = now + block;
                 SEARCH_CACHE.clear();
-                Diag.w("search", "verify_check, cooldown " + (SEARCH_BLOCK_MS / 1000) + "s");
+                Diag.w("search", "verify_check, cooldown " + (block / 1000) + "s");
             } else if (!res.items.isEmpty()) {
+                searchBlockStreak = 0;
                 SEARCH_CACHE.put(cacheKey, new CachedSearch(res));
             }
         }
     }
 
+    /** 还剩多少秒才能再搜（0 表示现在可以）。 */
+    public long searchCooldownSeconds() {
+        synchronized (SEARCH_LOCK) {
+            long left = searchBlockedUntil - System.currentTimeMillis();
+            return left <= 0 ? 0 : (left + 999) / 1000;
+        }
+    }
+
     private boolean querySearchEndpoint(String path, String channel, String source,
                                         String keyword, int offset, String searchId, String backtrace,
-                                        String referer, boolean argus, SearchPageResult out) throws IOException {
+                                        String referer, boolean argus, boolean authed,
+                                        SearchPageResult out) throws IOException {
         Map<String, String> p = base();
         p.put("search_channel", channel);
         p.put("enable_history", "1");
@@ -392,7 +425,7 @@ public final class DouyinApi {
         String ms = cookies.get("msToken");
         if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
 
-        Http.Resp r = getJson(HOST, path, p, referer, argus);
+        Http.Resp r = authed ? getAuthedJson(HOST, path, p, referer) : getJson(HOST, path, p, referer, argus);
         out.httpStatus = r == null ? -1 : r.status;
         JSONObject o = json(r);
         if (o == null) {

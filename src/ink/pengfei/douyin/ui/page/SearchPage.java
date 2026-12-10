@@ -315,6 +315,12 @@ public class SearchPage extends ShellPage {
             return;
         }
         activeKeyword = kw;
+        // 冷却期内直接给提示，不要再打接口把风控期限拉长
+        long cool = App.get().api().searchCooldownSeconds();
+        if (cool > 0) {
+            statusText.setText(cooldownHint("搜索正在冷却"));
+            return;
+        }
         activeSearchId = "";
         activeBacktrace = "";
         nextOffset = 0;
@@ -345,7 +351,7 @@ public class SearchPage extends ShellPage {
             hasMore = res.hasMore;
             if (res.items.isEmpty()) {
                 if (res.verificationRequired) {
-                    statusText.setText("搜索暂时被抖音风控限制（verify_check），已暂停 90 秒，稍后再试或改用手机分享链接投送");
+                    statusText.setText(cooldownHint("搜索暂时被抖音风控限制"));
                 } else {
                     statusText.setText("未找到「" + kw + "」相关视频（可换词重试）");
                 }
@@ -360,6 +366,15 @@ public class SearchPage extends ShellPage {
                 if (first != null) first.requestFocus();
             });
         });
+    }
+
+    /** 风控提示：带上真实剩余冷却秒数，并给出可行的绕行办法。 */
+    private String cooldownHint(String head) {
+        long left = App.get().api().searchCooldownSeconds();
+        StringBuilder sb = new StringBuilder(head);
+        if (left > 0) sb.append("，约 ").append(left).append(" 秒后可再试");
+        sb.append("；可先点下方热榜，或在「我的」登录后再搜，成功率更高");
+        return sb.toString();
     }
 
     private void loadMore() {
@@ -378,7 +393,7 @@ public class SearchPage extends ShellPage {
             if (err != null || res == null || res.items.isEmpty()) {
                 hasMore = false;
                 if (res != null && res.verificationRequired) {
-                    statusText.setText("搜索被风控限制，已停止加载，稍后再试");
+                    statusText.setText(cooldownHint("搜索被抖音风控限制，已停止加载"));
                 }
                 return;
             }
