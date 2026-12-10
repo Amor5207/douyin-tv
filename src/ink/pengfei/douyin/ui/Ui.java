@@ -77,7 +77,7 @@ public final class Ui {
     public static final int CARD_W = 208;
     public static final int CARD_H = 260;
     /** 视频卡片尺寸档位宽度（宽高比例沿用 CARD_H / CARD_W）。 */
-    public static final int[] CARD_SIZE_W = {104, 156, 208, 260, 312};
+    public static final int[] CARD_SIZE_W = {92, 134, 178, 222, 270};
     public static final String[] CARD_SIZE_LABELS = {"最小", "小", "中", "大", "最大"};
 
     /** 界面字号档位：最小 / 小 / 中 / 大 / 最大；默认 2（中，比最初默认大一档）。 */

@@ -996,7 +996,7 @@ public class FeedView extends FrameLayout {
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         final boolean auto = App.get().store().autoNext();
         final String[] qualities = {"auto", "4k", "1080p", "720p", "540p"};
-        final String[] qLabels = {"自动（最高画质）", "原画 / 4K", "1080p", "720p", "540p"};
+        final String[] qLabels = {"最高画质", "原画 / 4K", "1080p", "720p", "540p"};
         final int curQ = Math.max(0, java.util.Arrays.asList(qualities).indexOf(App.get().store().quality()));
         final int curRot = pages[curSlot] == null ? 0 : pages[curSlot].getRotationDegrees();
         int rotIdx = 0;

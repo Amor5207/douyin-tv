@@ -41,7 +41,7 @@ public class MePage extends ShellPage {
     private static final String[] TAB_NAMES = {"作品", "喜欢", "收藏", "最近观看", "设置"};
     private static final int TAB_WORKS = 0, TAB_LIKES = 1, TAB_COLLECTS = 2, TAB_RECENT = 3, TAB_ABOUT = 4;
 
-    private static final String[] QUALITY_LABELS = {"自动", "1080P 超清", "720P 高清", "540P 标清"};
+    private static final String[] QUALITY_LABELS = {"最高画质", "1080P 超清", "720P 高清", "540P 标清"};
     private static final String[] QUALITY_VALUES = {"auto", "1080p", "720p", "540p"};
     private static final String[] LIVE_Q_KEYS = {"auto", "FULL_HD1", "HD1", "SD1", "SD2"};
     private static final String[] LIVE_Q_LABELS = {"自动", "原画", "超清", "高清", "标清"};
@@ -198,7 +198,7 @@ public class MePage extends ShellPage {
         header.setClipChildren(false);
         Ui.padding(header, 4, 8, 4, 8);
 
-        RoundFrame portrait = RoundFrame.circle(c);
+        RoundFrame portrait = new RoundFrame(c, 20);
         portrait.setBackgroundColor(Ui.PRIMARY);
         nameInitial = Ui.bold(c, "", 28, Ui.ON_ACCENT);
         nameInitial.setGravity(Gravity.CENTER);

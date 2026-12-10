@@ -63,7 +63,7 @@ public class PosterCard extends LinearLayout {
         badge = makeCornerBadge(c, Gravity.BOTTOM | Gravity.RIGHT);
         frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.RIGHT));
 
-        titleView = Ui.text(c, "", 17, Ui.TEXT_2, false);
+        titleView = Ui.text(c, "", 15, Ui.TEXT_2, false);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = Ui.lp(cardW, -2);
@@ -136,7 +136,7 @@ public class PosterCard extends LinearLayout {
     public void setSubtitle(String text) {
         sub = text == null ? "" : text;
         if (subtitle == null) {
-            subtitle = Ui.text(getContext(), "", 14, Ui.TEXT_3, false);
+            subtitle = Ui.text(getContext(), "", 12, Ui.TEXT_3, false);
             subtitle.setSingleLine(true);
             subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sp = Ui.lp(cardW, -2);

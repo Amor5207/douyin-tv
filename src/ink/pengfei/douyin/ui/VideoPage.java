@@ -531,9 +531,11 @@ public class VideoPage extends FrameLayout {
                 + " · 分享 " + Ui.count(a.shareCount));
         setDigg(a == null ? 0 : a.diggCount, liked);
         if (authorLabel != null) {
-            authorLabel.setLabelText(Ui.count(a == null ? 0 : a.authorFollowerCount));
-            authorLabel.setContentDescription("作者主页，粉丝 "
-                    + Ui.count(a == null ? 0 : a.authorFollowerCount));
+            String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
+            if (authorName.isEmpty()) authorName = "作者";
+            String shownName = authorName.length() > 5 ? authorName.substring(0, 5) + "…" : authorName;
+            authorLabel.setLabelText(shownName);
+            authorLabel.setContentDescription("作者主页：" + authorName);
         }
         if (shareLabel != null) {
             shareLabel.setLabelText(Ui.count(a == null ? 0 : a.shareCount));
