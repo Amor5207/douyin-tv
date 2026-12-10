@@ -46,6 +46,10 @@ public class SearchPage extends ShellPage {
     private TextView statusText;
     private ProgressBar spinner;
     private CardGrid grid;
+    private LinearLayout hotSection;
+    private LinearLayout hotList;
+    private TextView hotTitle;
+    private boolean hotLoaded;
 
     private final List<Aweme> results = new ArrayList<>();
     private String activeKeyword = "";
@@ -164,6 +168,15 @@ public class SearchPage extends ShellPage {
         statusRow.addView(statusText, new LinearLayout.LayoutParams(-2, -2));
         col.addView(statusRow, Ui.margin(-1, -2, 0, Ui.dp(c, 12), 0, Ui.dp(c, 12)));
 
+        // 抖音热榜（无结果时占据下方空间，点词条直接搜索）
+        hotSection = Ui.column(c);
+        hotTitle = Ui.bold(c, "抖音热榜", 18, Ui.TEXT);
+        hotSection.addView(hotTitle, Ui.margin(-2, -2, 0, Ui.dp(c, 12), 0, 0));
+        hotList = Ui.column(c);
+        hotSection.addView(hotList, new LinearLayout.LayoutParams(-1, -2));
+        col.addView(hotSection, Ui.margin(-1, -2, 0, Ui.dp(c, 6), 0, Ui.dp(c, 18)));
+        loadHotList();
+
         // 视频结果网格
         grid = new CardGrid(c);
         grid.setOnPick(card -> {
@@ -210,6 +223,46 @@ public class SearchPage extends ShellPage {
     private void updateQrPanel() {
         qrPanel.setVisibility(qrExpanded ? VISIBLE : GONE);
         qrToggleBtn.setText(qrExpanded ? "收起扫码" : "手机扫码输入");
+    }
+
+    private void loadHotList() {
+        if (hotLoaded) return;
+        hotLoaded = true;
+        Async.run(() -> App.get().api().hotSearch(10), (words, err) -> {
+            if (words == null || words.isEmpty()) {
+                hotSection.setVisibility(GONE);
+                return;
+            }
+            renderHotList(words);
+        });
+    }
+
+    private void renderHotList(List<String> words) {
+        Context c = getContext();
+        hotList.removeAllViews();
+        for (int i = 0; i < words.size(); i++) {
+            final String word = words.get(i);
+            final boolean top3 = i < 3;
+            TextView row = Ui.text(c, (i + 1) + "   " + word, 15, top3 ? Ui.TEXT : Ui.TEXT_2, false);
+            row.setSingleLine(true);
+            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setFocusable(true);
+            row.setClickable(true);
+            ink.pengfei.douyin.compat.Compat.noFocusHighlight(row);
+            Ui.padding(row, 20, 0, 20, 0);
+            row.setBackground(Ui.round(c, Ui.SURFACE, 12));
+            row.setOnFocusChangeListener((v, has) -> {
+                v.setBackground(Ui.round(c, has ? Ui.FOCUS_FILL : Ui.SURFACE, 12));
+                ((TextView) v).setTextColor(has ? Ui.ON_FOCUS : (top3 ? Ui.TEXT : Ui.TEXT_2));
+            });
+            row.setOnClickListener(v -> {
+                input.setText(word);
+                input.setSelection(word.length());
+                performSearch(word);
+            });
+            hotList.addView(row, Ui.margin(-1, Ui.dp(c, 44), 0, Ui.dp(c, 6), 0, 0));
+        }
     }
 
     private void refreshHistoryChips() {
@@ -302,6 +355,7 @@ public class SearchPage extends ShellPage {
                 return;
             }
             results.addAll(res.items);
+            if (hotSection != null) hotSection.setVisibility(GONE);
             grid.setData(toCards(results, 0));
             statusText.setText("「" + kw + "」已加载 " + results.size() + " 条视频（选中直接 4K 播放）");
             grid.post(() -> {

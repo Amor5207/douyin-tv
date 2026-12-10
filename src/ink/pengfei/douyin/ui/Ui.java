@@ -630,6 +630,8 @@ public final class Ui {
         private final TextView label;
         private final boolean overlay;
         private final boolean likeStyle;
+        private ink.pengfei.douyin.ui.widget.RoundFrame avatarBox;
+        private android.widget.ImageView avatarView;
         private boolean active;
         private int focusColorOverride;
 
@@ -662,6 +664,14 @@ public final class Ui {
                 android.widget.FrameLayout.LayoutParams iconLp =
                         new android.widget.FrameLayout.LayoutParams(dp(c, iconDp), dp(c, iconDp), Gravity.CENTER);
                 iconBadge.addView(icon, iconLp);
+                // 作者位可以换成创作者头像：圆形裁切，盖在图标上面
+                avatarBox = new ink.pengfei.douyin.ui.widget.RoundFrame(c, -1f);
+                avatarView = new android.widget.ImageView(c);
+                avatarView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                avatarBox.addView(avatarView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                iconBadge.addView(avatarBox, new android.widget.FrameLayout.LayoutParams(
+                        dp(c, 42), dp(c, 42), Gravity.CENTER));
+                avatarBox.setVisibility(GONE);
                 addView(iconBadge, lp(badgePx, badgePx));
             } else {
                 iconBadge = null;
@@ -692,6 +702,18 @@ public final class Ui {
             repaint();
         }
 
+        /** 用创作者头像替换图标；url 为空则退回默认图标。 */
+        public void setAvatarUrl(String url) {
+            if (avatarBox == null || avatarView == null) return;
+            boolean has = url != null && !url.isEmpty();
+            avatarBox.setVisibility(has ? VISIBLE : GONE);
+            icon.setVisibility(has ? GONE : VISIBLE);
+            if (has) {
+                ink.pengfei.douyin.util.Images.load(url, avatarView, dp(getContext(), 42), 0);
+            }
+            repaint();
+        }
+
         public void setActive(boolean value) {
             active = value;
             if (likeStyle) icon.setFilled(value);
@@ -717,6 +739,13 @@ public final class Ui {
                 float scale = focused ? 1.08f : 1f;
                 animate().cancel();
                 animate().scaleX(scale).scaleY(scale).setDuration(120).setInterpolator(ease()).start();
+
+                if (avatarBox != null && avatarBox.getVisibility() == VISIBLE) {
+                    // 头像态：不加底色胶囊，只描一圈白边
+                    iconBadge.setBackground(null);
+                    avatarBox.setRing(focused, focused ? 0xFFFFFFFF : 0x66FFFFFF, focused ? 2.5f : 1.5f);
+                    return;
+                }
 
                 if (likeStyle && active) {
                     if (focused) {

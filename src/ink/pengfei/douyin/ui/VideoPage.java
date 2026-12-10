@@ -395,7 +395,7 @@ public class VideoPage extends FrameLayout {
         rightRail.setClipChildren(false);
         rightRail.setClipToPadding(false);
         // 右栏三个按钮只显示数字（抖音手机版的观感），数字取自作品统计，见 setAweme
-        authorLabel = actionButton(rightRail, "0", "作者主页", IconView.USER, false, () -> actions.onProfile());
+        authorLabel = actionButton(rightRail, "", "作者主页", IconView.USER, false, () -> actions.onProfile());
         diggLabel = actionButton(rightRail, "0", "点赞", IconView.HEART, true, () -> actions.onLike());
         shareLabel = actionButton(rightRail, "0", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
         actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
@@ -532,10 +532,10 @@ public class VideoPage extends FrameLayout {
         setDigg(a == null ? 0 : a.diggCount, liked);
         if (authorLabel != null) {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
-            if (authorName.isEmpty()) authorName = "作者";
-            String shownName = authorName.length() > 5 ? authorName.substring(0, 5) + "…" : authorName;
-            authorLabel.setLabelText(shownName);
-            authorLabel.setContentDescription("作者主页：" + authorName);
+            String avatar = a == null || a.authorAvatar == null ? "" : a.authorAvatar;
+            authorLabel.setAvatarUrl(avatar);
+            authorLabel.setLabelText("");
+            authorLabel.setContentDescription(authorName.isEmpty() ? "作者主页" : "作者主页：" + authorName);
         }
         if (shareLabel != null) {
             shareLabel.setLabelText(Ui.count(a == null ? 0 : a.shareCount));

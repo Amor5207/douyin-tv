@@ -623,6 +623,33 @@ public final class DouyinApi {
     }
 
     /**
+     * 抖音热榜（/aweme/v1/web/hot/search/list/），匿名可取，返回 data.word_list。
+     * 拿词条给搜索页做「点一下直接搜」。
+     */
+    public List<String> hotSearch(int limit) {
+        List<String> out = new ArrayList<>();
+        try {
+            Map<String, String> p = base();
+            p.put("detail_list", "1");
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/hot/search/list/", p, HOST + "/", false));
+            if (o != null) {
+                JSONObject data = o.optJSONObject("data");
+                JSONArray arr = data == null ? null : data.optJSONArray("word_list");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length() && out.size() < limit; i++) {
+                        JSONObject w = arr.optJSONObject(i);
+                        if (w == null) continue;
+                        String word = w.optString("word", "");
+                        if (word != null && !word.trim().isEmpty()) out.add(word.trim());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /**
      * 视频弹幕（创作者开启弹幕后观众发的滚动评论），与评论区是两套数据。
      *
      * 服务端按条数分页：一次约 10 条，`count` 参数被忽略，只有 `offset` 有效，
