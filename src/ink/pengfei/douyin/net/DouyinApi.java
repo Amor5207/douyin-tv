@@ -714,6 +714,48 @@ public final class DouyinApi {
                         String text = c.optString("text", "");
                         if (text == null || text.trim().isEmpty()) continue;
                         ink.pengfei.douyin.model.CommentItem item = new ink.pengfei.douyin.model.CommentItem();
+                        item.id = c.optString("cid", "");
+                        item.text = text.trim();
+                        item.digg = c.optLong("digg_count", 0L);
+                        item.replies = c.optInt("reply_comment_total", 0);
+                        JSONObject user = c.optJSONObject("user");
+                        if (user != null) {
+                            item.nick = user.optString("nickname", "");
+                            item.avatar = ink.pengfei.douyin.model.Aweme.firstUrl(user.optJSONObject("avatar_thumb"));
+                        }
+                        out.add(item);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** 某条评论下的回复列表（点开二级评论用）。 */
+    public List<ink.pengfei.douyin.model.CommentItem> commentReplies(String awemeId, String commentId, int count) {
+        List<ink.pengfei.douyin.model.CommentItem> out = new ArrayList<>();
+        if (awemeId == null || awemeId.isEmpty() || commentId == null || commentId.isEmpty()) return out;
+        try {
+            Map<String, String> p = base();
+            p.put("item_id", awemeId);
+            p.put("comment_id", commentId);
+            p.put("cursor", "0");
+            p.put("count", String.valueOf(Math.max(10, Math.min(50, count))));
+            p.put("item_type", "0");
+            p.put("msToken", cookies.get("msToken"));
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/comment/list/reply/", p,
+                    HOST + "/video/" + awemeId, false));
+            if (o != null) {
+                JSONArray arr = o.optJSONArray("comments");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject c = arr.optJSONObject(i);
+                        if (c == null) continue;
+                        String text = c.optString("text", "");
+                        if (text == null || text.trim().isEmpty()) continue;
+                        ink.pengfei.douyin.model.CommentItem item = new ink.pengfei.douyin.model.CommentItem();
+                        item.id = c.optString("cid", "");
                         item.text = text.trim();
                         item.digg = c.optLong("digg_count", 0L);
                         item.replies = c.optInt("reply_comment_total", 0);

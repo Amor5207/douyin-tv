@@ -338,10 +338,11 @@ public class FeedView extends FrameLayout {
         if (curPage != null && curPage.isCommentsOpen()) {
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    curPage.closeComments();
+                    if (!curPage.commentBack()) curPage.closeComments();
                 }
                 return true;
             }
+            if (curPage.handleCommentKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
         if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {

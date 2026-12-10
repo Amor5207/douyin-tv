@@ -116,6 +116,10 @@ public class VideoPage extends FrameLayout {
     private boolean commentsOpen;
     private int commentGeneration;
     private String commentLoadedId = "";
+    /** 一级评论缓存，用于从二级回复里退回。 */
+    private final List<ink.pengfei.douyin.model.CommentItem> rootComments = new ArrayList<>();
+    private final List<ink.pengfei.douyin.model.CommentItem> replyComments = new ArrayList<>();
+    private int activeRow = 0;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -480,11 +484,13 @@ public class VideoPage extends FrameLayout {
         if (item != null && !item.id.equals(commentLoadedId)) {
             commentLoadedId = item.id;
             commentListBox.removeAllViews();
+            rootComments.clear();
+            replyComments.clear();
             commentSpinner.setVisibility(VISIBLE);
             commentTitle.setText("评论 " + Ui.count(item.commentCount));
             loadComments(item, ++commentGeneration);
         } else if (commentListBox.getChildCount() > 0) {
-            focusFirstComment();
+            focusCommentRow(activeRow);
         }
     }
 
@@ -493,30 +499,114 @@ public class VideoPage extends FrameLayout {
         commentsOpen = false;
         commentGeneration++;
         commentPanel.setVisibility(GONE);
-        requestFocus();
+        if (!requestFocus()) {
+            android.view.ViewParent p = getParent();
+            if (p instanceof View) ((View) p).requestFocus();
+        }
     }
 
     private void loadComments(final Aweme a, final int gen) {
         Async.run(() -> App.get().api().commentList(a.id, 30), (list, err) -> {
             if (gen != commentGeneration || !commentsOpen) return;
             commentSpinner.setVisibility(GONE);
-            commentListBox.removeAllViews();
-            if (list == null || list.isEmpty()) {
-                TextView empty = Ui.text(getContext(), "这条视频还没有评论", 14, Ui.TEXT_3, false);
-                empty.setGravity(Gravity.CENTER);
-                empty.setPadding(0, Ui.dp(getContext(), 24), 0, 0);
-                commentListBox.addView(empty, Ui.lp(-1, -2));
-                return;
-            }
-            for (ink.pengfei.douyin.model.CommentItem ci : list) commentListBox.addView(commentRow(ci), Ui.lp(-1, -2));
-            focusFirstComment();
+            rootComments.clear();
+            if (list != null) rootComments.addAll(list);
+            renderCommentList(rootComments, false);
         });
     }
 
-    private void focusFirstComment() {
-        commentScroll.post(() -> {
-            if (commentListBox.getChildCount() > 0) commentListBox.getChildAt(0).requestFocus();
+    private void renderCommentList(List<ink.pengfei.douyin.model.CommentItem> list, boolean replies) {
+        commentListBox.removeAllViews();
+        if (list.isEmpty()) {
+            TextView empty = Ui.text(getContext(), replies ? "没有更多回复" : "这条视频还没有评论",
+                    14, Ui.TEXT_3, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, Ui.dp(getContext(), 24), 0, 0);
+            commentListBox.addView(empty, Ui.lp(-1, -2));
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            View row = commentRow(list.get(i));
+            row.setTag(replies ? "reply" : null);
+            row.setOnClickListener(v -> {
+                activeRow = idx;
+                openFocusedReply();
+            });
+            commentListBox.addView(row, Ui.lp(-1, -2));
+        }
+        activeRow = 0;
+        focusCommentRow(0);
+    }
+
+    private void focusCommentRow(int index) {
+        if (commentListBox.getChildCount() == 0) return;
+        activeRow = Math.max(0, Math.min(commentListBox.getChildCount() - 1, index));
+        final View row = commentListBox.getChildAt(activeRow);
+        row.post(() -> row.requestFocus());
+    }
+
+    /** 面板内遥控器上下移动焦点、确认键展开回复。 */
+    public boolean handleCommentKey(KeyEvent event) {
+        if (!commentsOpen) return false;
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                focusCommentRow(activeRow + (key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1));
+            }
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) return true;
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                openFocusedReply();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void openFocusedReply() {
+        if (activeRow < 0) return;
+        boolean inReplyView = commentListBox.getChildCount() > 0
+                && commentListBox.getChildAt(0).getTag() instanceof String;
+        // 二级里不再往更深处钻，避免层级越叠越乱
+        if (inReplyView) return;
+        List<ink.pengfei.douyin.model.CommentItem> list = rootComments;
+        if (activeRow >= list.size()) return;
+        ink.pengfei.douyin.model.CommentItem ci = list.get(activeRow);
+        if (ci.replies <= 0 || ci.id == null || ci.id.isEmpty()) return;
+        loadReplies(ci);
+    }
+
+    private void loadReplies(final ink.pengfei.douyin.model.CommentItem parent) {
+        final Aweme a = item;
+        if (a == null) return;
+        final int gen = ++commentGeneration;
+        commentSpinner.setVisibility(VISIBLE);
+        commentTitle.setText("回复 · " + (parent.nick == null || parent.nick.isEmpty() ? "评论" : parent.nick));
+        Async.run(() -> App.get().api().commentReplies(a.id, parent.id, 30), (list, err) -> {
+            if (gen != commentGeneration || !commentsOpen) return;
+            commentSpinner.setVisibility(GONE);
+            replyComments.clear();
+            if (list != null) replyComments.addAll(list);
+            renderCommentList(replyComments, true);
         });
+    }
+
+    /** 返回键：二级回复先退回一级。返回 true 表示还留在面板内。 */
+    public boolean commentBack() {
+        boolean inReplyView = commentListBox.getChildCount() > 0
+                && commentListBox.getChildAt(0).getTag() instanceof String;
+        if (inReplyView) {
+            commentGeneration++;
+            commentSpinner.setVisibility(GONE);
+            commentTitle.setText("评论 " + Ui.count(item == null ? 0 : item.commentCount));
+            renderCommentList(rootComments, false);
+            return true;
+        }
+        return false;
     }
 
     private View commentRow(ink.pengfei.douyin.model.CommentItem ci) {
