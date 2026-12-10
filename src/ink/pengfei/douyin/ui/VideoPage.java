@@ -118,8 +118,10 @@ public class VideoPage extends FrameLayout {
     private final SeekLine seek;
     private final View errorBox;
     private final DanmakuView danmaku;
-    private final List<String> danmakuQueue = new ArrayList<>();
+    /** 真弹幕时间轴：按 offsetMs 挂在播放进度上，不再是"评论一条条定时滚"。 */
+    private final List<ink.pengfei.douyin.model.DanmakuItem> danmakuTimeline = new ArrayList<>();
     private int danmakuPos;
+    private long danmakuLastPos = -1L;
     private long danmakuGeneration;
 
     private ExoPlayer player;
@@ -528,8 +530,9 @@ public class VideoPage extends FrameLayout {
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
         danmakuGeneration++;
-        danmakuQueue.clear();
+        danmakuTimeline.clear();
         danmakuPos = 0;
+        danmakuLastPos = -1L;
         danmaku.clear();
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
@@ -741,14 +744,14 @@ public class VideoPage extends FrameLayout {
                         return;
                     }
                     hideLoadingSpinner();
-                    if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                    if (wantPlay && item != null && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
                         // 起播后 1.2s 再拉弹幕：这段时间音频轨/解码器还在稳，弹幕是全屏逐帧重绘，
                         // 一上来就开滚会和起播抢 GPU，正好把前几帧挤掉。
                         final Aweme target = item;
                         final long gen = itemGeneration;
                         handler.postDelayed(() -> {
                             if (released || gen != itemGeneration || target == null) return;
-                            if (wantPlay && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                            if (wantPlay && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
                                 loadDanmaku(target);
                             }
                         }, DANMAKU_START_DELAY_MS);
@@ -960,53 +963,76 @@ public class VideoPage extends FrameLayout {
 
     private void loadDanmaku(final Aweme a) {
         final long gen = ++danmakuGeneration;
-        Async.run(() -> App.get().api().comments(a.id, 40), (value, error) -> {
+        final long dur = a.durationMs > 0 ? a.durationMs : duration();
+        Async.run(() -> App.get().api().danmaku(a.id, dur),
+                (value, error) -> {
             if (gen != danmakuGeneration) return;
-            List<String> list = value;
-            String title = a.desc == null ? "" : a.desc.trim();
-            // 评论接口为空时不再拿视频标题充数，否则整段弹幕都在重复标题
-            danmakuQueue.clear();
-            if (list != null) {
-                for (String s : list) {
-                    if (s == null) continue;
-                    String t = s.trim();
-                    // 与视频标题相同的评论一般是作者置顶文案，跳过
-                    if (t.isEmpty() || t.equals(title) || danmakuQueue.contains(t)) continue;
-                    danmakuQueue.add(t);
+            danmakuTimeline.clear();
+            danmakuLastPos = -1L;
+            if (value != null) {
+                String title = a.desc == null ? "" : a.desc.trim();
+                for (ink.pengfei.douyin.model.DanmakuItem d : value) {
+                    if (d == null || d.text.isEmpty()) continue;
+                    // 与视频标题完全相同的一般是作者置顶文案，不是弹幕
+                    if (!title.isEmpty() && d.text.equals(title)) continue;
+                    danmakuTimeline.add(d);
                 }
             }
             danmakuPos = 0;
             handler.removeCallbacks(danmakuPump);
-            if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn() && wantPlay) {
-                handler.postDelayed(danmakuPump, 650);
+            if (!danmakuTimeline.isEmpty() && App.get().store().danmakuOn() && wantPlay) {
+                handler.postDelayed(danmakuPump, 400);
             }
         });
     }
 
+    /**
+     * 按播放位置派发弹幕：每条只在它的 offsetMs 到达时滚出来，跟着进度走。
+     * 跳转（快进/回看）会让位置大跳，这里按位置重新定位索引，不会漏也不会一次性倒出来。
+     */
     private final Runnable danmakuPump = new Runnable() {
         @Override public void run() {
-            if (!wantPlay || released) return;
-            if (!App.get().store().danmakuOn()) {
+            if (released) return;
+            if (!wantPlay || !App.get().store().danmakuOn()) {
                 handler.postDelayed(this, 1200);
                 return;
             }
-            if (!danmakuQueue.isEmpty() && isPlaying()) {
-                if (danmakuPos >= danmakuQueue.size()) {
-                    // 这一轮评论放完就停，不再回卷循环重播
-                    return;
-                }
-                danmaku.add(danmakuQueue.get(danmakuPos++), false);
+            if (!isPlaying() || danmakuTimeline.isEmpty()) {
+                handler.postDelayed(this, 400);
+                return;
             }
-            handler.postDelayed(this, 1050);
+            long pos = position();
+            resyncDanmakuIfNeeded(pos);
+            int pushed = 0;
+            while (danmakuPos < danmakuTimeline.size() && pushed < 2) {
+                ink.pengfei.douyin.model.DanmakuItem d = danmakuTimeline.get(danmakuPos);
+                if (d.offsetMs > pos + 150L) break;
+                danmakuPos++;
+                // 落后超过 5 秒（卡顿/刚 seek 过）的直接丢掉，避免一次性倒出来
+                if (pos - d.offsetMs > 5000L) continue;
+                if (danmaku.add(d.text, false)) pushed++;
+            }
+            danmakuLastPos = pos;
+            handler.postDelayed(this, 320);
         }
     };
 
+    /** 位置回退或大跨度前进时，把索引重定位到当前位置之后的第一条弹幕。 */
+    private void resyncDanmakuIfNeeded(long pos) {
+        boolean jumped = (danmakuLastPos >= 0 && pos < danmakuLastPos)
+                || (danmakuLastPos >= 0 && pos - danmakuLastPos > 3000L);
+        if (!jumped) return;
+        int i = 0;
+        while (i < danmakuTimeline.size() && danmakuTimeline.get(i).offsetMs < pos) i++;
+        danmakuPos = i;
+    }
+
     public void refreshDanmakuSettings() {
         danmaku.applySettings();
-        if (App.get().store().danmakuOn() && !danmakuQueue.isEmpty() && wantPlay) {
+        if (App.get().store().danmakuOn() && !danmakuTimeline.isEmpty() && wantPlay) {
             handler.removeCallbacks(danmakuPump);
             handler.postDelayed(danmakuPump, 500);
-        } else if (App.get().store().danmakuOn() && danmakuQueue.isEmpty() && item != null && wantPlay) {
+        } else if (App.get().store().danmakuOn() && danmakuTimeline.isEmpty() && item != null && wantPlay) {
             loadDanmaku(item);
         }
     }
@@ -1049,9 +1075,9 @@ public class VideoPage extends FrameLayout {
             if (renderedFirstFrame) {
                 hideCoverMask();
                 hideLoadingSpinner();
-                if (item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                if (item != null && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
                     loadDanmaku(item);
-                } else if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
+                } else if (!danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
                     handler.removeCallbacks(danmakuPump);
                     handler.postDelayed(danmakuPump, 450);
                 }

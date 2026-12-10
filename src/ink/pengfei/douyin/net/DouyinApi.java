@@ -622,6 +622,42 @@ public final class DouyinApi {
         return resolveSharePage(awemeId);
     }
 
+    /**
+     * 视频弹幕（创作者开启弹幕后观众发的滚动评论），与评论区是两套数据。
+     * 接口需要作品时长才能算出 end_time；多数作品本来就没有弹幕，返回空列表属正常。
+     */
+    public List<ink.pengfei.douyin.model.DanmakuItem> danmaku(String awemeId, long durationMs) {
+        List<ink.pengfei.douyin.model.DanmakuItem> out = new ArrayList<>();
+        if (awemeId == null || awemeId.isEmpty()) return out;
+        try {
+            long dur = Math.max(1000L, durationMs);
+            Map<String, String> p = base();
+            p.put("item_id", awemeId);
+            p.put("duration", String.valueOf(dur));
+            p.put("start_time", "0");
+            p.put("end_time", String.valueOf(dur));
+            p.put("msToken", cookies.get("msToken"));
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/danmaku/list/", p, HOST + "/video/" + awemeId, false));
+            if (o != null) {
+                JSONArray arr = o.optJSONArray("danmaku_list");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject d = arr.optJSONObject(i);
+                        if (d == null) continue;
+                        String text = d.optString("text", "");
+                        if (text == null || text.trim().isEmpty()) continue;
+                        long offset = d.optLong("offset_time", 0L);
+                        long digg = d.optLong("digg_count", 0L);
+                        out.add(new ink.pengfei.douyin.model.DanmakuItem(text.trim(), offset, digg));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     public List<String> comments(String awemeId, int count) {
         List<String> out = new ArrayList<>();
         if (awemeId == null || awemeId.isEmpty()) return out;
