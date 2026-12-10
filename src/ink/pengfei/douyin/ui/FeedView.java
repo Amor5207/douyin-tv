@@ -394,6 +394,21 @@ public class FeedView extends FrameLayout {
         return super.dispatchKeyEvent(event);
     }
 
+    /** 当前视频的评论面板是否打开（Activity 返回键要用）。 */
+    public boolean hasOpenComments() {
+        VideoPage cur = pages[curSlot];
+        return cur != null && cur.isCommentsOpen();
+    }
+
+    /** 按返回键关评论面板：二级回复先回一级，返回 true 表示还没关干净。 */
+    public boolean backComments() {
+        VideoPage cur = pages[curSlot];
+        if (cur == null || !cur.isCommentsOpen()) return false;
+        if (cur.commentBack()) return true;
+        cur.closeComments();
+        return false;
+    }
+
     private boolean handleHorizontalKey(KeyEvent event, VideoPage curPage, int dir) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {

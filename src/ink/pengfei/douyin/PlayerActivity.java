@@ -351,6 +351,10 @@ public class PlayerActivity extends Activity implements FeedView.Host {
 
     @Override
     public void onBackPressed() {
+        if (feed != null && feed.hasOpenComments()) {
+            feed.backComments();
+            return;
+        }
         if (feed != null && feed.dismissChromeIfOpen()) return;
         super.onBackPressed();
     }

@@ -872,7 +872,15 @@ public class MainActivity extends Activity implements FeedView.Host {
         return super.dispatchKeyEvent(event);
     }
 
+    private long lastBackAt = 0L;
+
     private void handleBack() {
+        // 评论面板开着时，返回先关面板（二级回复先退回一级列表）
+        if (feed != null && feed.hasOpenComments()) {
+            feed.backComments();
+            lastBackAt = 0L;
+            return;
+        }
         View focus = getCurrentFocus();
         boolean inBar = dockOpen || (focus != null && isUnder(dockHost, focus));
         if (!inBar) {
@@ -880,9 +888,18 @@ public class MainActivity extends Activity implements FeedView.Host {
                 pages[selected].onBack();
             }
             openNavigation();
+            lastBackAt = 0L;
             return;
         }
-        TvDialog.confirm(this, "退出抖音TV？", "再次确认后将退出应用。", "退出", this::finish);
+        // 连按两次返回才退出，避免误触
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastBackAt < 2200L) {
+            lastBackAt = 0L;
+            finish();
+            return;
+        }
+        lastBackAt = now;
+        toast("再按一次返回退出");
     }
 
     private static boolean isUnder(ViewGroup parent, View child) {

@@ -120,6 +120,8 @@ public class VideoPage extends FrameLayout {
     private final List<ink.pengfei.douyin.model.CommentItem> rootComments = new ArrayList<>();
     private final List<ink.pengfei.douyin.model.CommentItem> replyComments = new ArrayList<>();
     private int activeRow = 0;
+    /** 当前是否处于「二级回复」视图。 */
+    private boolean commentInReply;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -516,6 +518,7 @@ public class VideoPage extends FrameLayout {
     }
 
     private void renderCommentList(List<ink.pengfei.douyin.model.CommentItem> list, boolean replies) {
+        commentInReply = replies;
         commentListBox.removeAllViews();
         if (list.isEmpty()) {
             TextView empty = Ui.text(getContext(), replies ? "没有更多回复" : "这条视频还没有评论",
@@ -528,7 +531,6 @@ public class VideoPage extends FrameLayout {
         for (int i = 0; i < list.size(); i++) {
             final int idx = i;
             View row = commentRow(list.get(i));
-            row.setTag(replies ? "reply" : null);
             row.setOnClickListener(v -> {
                 activeRow = idx;
                 openFocusedReply();
@@ -569,14 +571,12 @@ public class VideoPage extends FrameLayout {
 
     private void openFocusedReply() {
         if (activeRow < 0) return;
-        boolean inReplyView = commentListBox.getChildCount() > 0
-                && commentListBox.getChildAt(0).getTag() instanceof String;
         // 二级里不再往更深处钻，避免层级越叠越乱
-        if (inReplyView) return;
+        if (commentInReply) return;
         List<ink.pengfei.douyin.model.CommentItem> list = rootComments;
         if (activeRow >= list.size()) return;
         ink.pengfei.douyin.model.CommentItem ci = list.get(activeRow);
-        if (ci.replies <= 0 || ci.id == null || ci.id.isEmpty()) return;
+        if (ci.replies <= 0 && ci.preview.isEmpty()) return;
         loadReplies(ci);
     }
 
@@ -591,15 +591,17 @@ public class VideoPage extends FrameLayout {
             commentSpinner.setVisibility(GONE);
             replyComments.clear();
             if (list != null) replyComments.addAll(list);
+            // 二级接口可能被风控返回空，退回到一级评论自带的那几条回复
+            if (replyComments.isEmpty() && !parent.preview.isEmpty()) {
+                replyComments.addAll(parent.preview);
+            }
             renderCommentList(replyComments, true);
         });
     }
 
     /** 返回键：二级回复先退回一级。返回 true 表示还留在面板内。 */
     public boolean commentBack() {
-        boolean inReplyView = commentListBox.getChildCount() > 0
-                && commentListBox.getChildAt(0).getTag() instanceof String;
-        if (inReplyView) {
+        if (commentInReply) {
             commentGeneration++;
             commentSpinner.setVisibility(GONE);
             commentTitle.setText("评论 " + Ui.count(item == null ? 0 : item.commentCount));
@@ -790,7 +792,7 @@ public class VideoPage extends FrameLayout {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
             String avatar = a == null || a.authorAvatar == null ? "" : a.authorAvatar;
             authorLabel.setAvatarUrl(avatar);
-            authorLabel.setLabelText("作者");
+            authorLabel.setLabelText("");
             authorLabel.setContentDescription(authorName.isEmpty() ? "作者主页" : "作者主页：" + authorName);
         }
         if (commentLabel != null) {

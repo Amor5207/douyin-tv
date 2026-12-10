@@ -723,6 +723,28 @@ public final class DouyinApi {
                             item.nick = user.optString("nickname", "");
                             item.avatar = ink.pengfei.douyin.model.Aweme.firstUrl(user.optJSONObject("avatar_thumb"));
                         }
+                        // 一级评论自带的前几条回复：二级接口拿不到时直接用它
+                        JSONArray rp = c.optJSONArray("reply_comment");
+                        if (rp == null) rp = c.optJSONArray("reply_comments");
+                        if (rp != null) {
+                            for (int k = 0; k < rp.length(); k++) {
+                                JSONObject rc = rp.optJSONObject(k);
+                                if (rc == null) continue;
+                                String rt = rc.optString("text", "");
+                                if (rt == null || rt.trim().isEmpty()) continue;
+                                ink.pengfei.douyin.model.CommentItem r = new ink.pengfei.douyin.model.CommentItem();
+                                r.id = rc.optString("cid", "");
+                                r.text = rt.trim();
+                                r.digg = rc.optLong("digg_count", 0L);
+                                JSONObject ru = rc.optJSONObject("user");
+                                if (ru != null) {
+                                    r.nick = ru.optString("nickname", "");
+                                    r.avatar = ink.pengfei.douyin.model.Aweme.firstUrl(ru.optJSONObject("avatar_thumb"));
+                                }
+                                item.preview.add(r);
+                            }
+                            if (item.replies <= 0) item.replies = item.preview.size();
+                        }
                         out.add(item);
                     }
                 }

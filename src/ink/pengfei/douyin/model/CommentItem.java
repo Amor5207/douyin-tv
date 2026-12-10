@@ -1,5 +1,8 @@
 package ink.pengfei.douyin.model;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** 一条视频评论：昵称、头像、正文、点赞数（用于播放页评论面板）。 */
 public class CommentItem {
     public String id = "";
@@ -8,6 +11,8 @@ public class CommentItem {
     public String text = "";
     public long digg;
     public int replies;
+    /** 接口随一级评论一起返回的前几条回复，二级列表取不到时用它兜底。 */
+    public final List<CommentItem> preview = new ArrayList<>();
 
     public CommentItem() {}
 
