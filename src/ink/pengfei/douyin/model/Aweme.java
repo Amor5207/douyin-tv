@@ -58,6 +58,8 @@ public class Aweme {
     public String authorName = "";
     public String authorUid = "";
     public String authorAvatar = "";
+    /** 作者粉丝数：抖音 feed 的 author 对象自带，不用额外请求。 */
+    public long authorFollowerCount;
     public String cover = "";
     /** 原始封面，通常最接近视频画面（切集垫底用）。 */
     public String originCover = "";
@@ -229,6 +231,7 @@ public class Aweme {
             a.authorUid = optId(author, "uid");
             a.authorSecUid = author.optString("sec_uid", "");
             a.authorName = author.optString("nickname", "");
+            a.authorFollowerCount = author.optLong("follower_count", 0L);
             a.authorAvatar = firstUrl(author.optJSONObject("avatar_thumb"));
             if (a.authorAvatar.isEmpty()) a.authorAvatar = firstUrl(author.optJSONObject("avatar_medium"));
         }

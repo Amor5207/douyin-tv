@@ -407,7 +407,9 @@ public class FeedView extends FrameLayout {
                     if (curPage != null && curPage.isChromeVisible()) curPage.resetChromeTimeout();
                 } else if (!event.isCanceled() && curPage != null) {
                     if (!curPage.isChromeVisible()) {
-                        if (dir > 0) curPage.revealRightRail();
+                        // 控制层收着的时候左右键直接快退/快进 5 秒，不再只是唤出右栏
+                        long target = curPage.nudgeSeek(dir);
+                        if (target >= 0) showSeekHud(dir, target);
                     } else if (curPage.isCenterToggleFocused()) {
                         if (dir > 0) curPage.focusRightRail();
                         else curPage.hideChrome();

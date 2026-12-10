@@ -104,6 +104,8 @@ public class VideoPage extends FrameLayout {
     private final TextView desc;
     private final TextView meta;
     private final Ui.IconButton diggLabel;
+    private final Ui.IconButton authorLabel;
+    private final Ui.IconButton shareLabel;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -392,9 +394,10 @@ public class VideoPage extends FrameLayout {
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
         rightRail.setClipChildren(false);
         rightRail.setClipToPadding(false);
-        actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> actions.onProfile());
-        diggLabel = actionButton(rightRail, "喜欢", "点赞", IconView.HEART, true, () -> actions.onLike());
-        actionButton(rightRail, "分享", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
+        // 右栏三个按钮只显示数字（抖音手机版的观感），数字取自作品统计，见 setAweme
+        authorLabel = actionButton(rightRail, "0", "作者主页", IconView.USER, false, () -> actions.onProfile());
+        diggLabel = actionButton(rightRail, "0", "点赞", IconView.HEART, true, () -> actions.onLike());
+        shareLabel = actionButton(rightRail, "0", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
         actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
         actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -527,6 +530,15 @@ public class VideoPage extends FrameLayout {
         meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
                 + " · 分享 " + Ui.count(a.shareCount));
         setDigg(a == null ? 0 : a.diggCount, liked);
+        if (authorLabel != null) {
+            authorLabel.setLabelText(Ui.count(a == null ? 0 : a.authorFollowerCount));
+            authorLabel.setContentDescription("作者主页，粉丝 "
+                    + Ui.count(a == null ? 0 : a.authorFollowerCount));
+        }
+        if (shareLabel != null) {
+            shareLabel.setLabelText(Ui.count(a == null ? 0 : a.shareCount));
+            shareLabel.setContentDescription("分享，共 " + Ui.count(a == null ? 0 : a.shareCount) + " 次");
+        }
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
         danmakuGeneration++;
@@ -950,12 +962,13 @@ public class VideoPage extends FrameLayout {
 
     public void setLiked(boolean value) {
         liked = value;
-        diggLabel.setLabelText(value ? "已赞" : "喜欢");
+        // 按钮标签是点赞数，不再显示「喜欢/已赞」文字，只切换点亮状态
         diggLabel.setActive(value);
     }
 
     public void setDigg(long count, boolean value) {
         setLiked(value);
+        diggLabel.setLabelText(Ui.count(count));
         diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
         if (item != null) {
             meta.setText("赞 " + Ui.count(count) + " · 评论 " + Ui.count(item.commentCount)
@@ -1467,6 +1480,39 @@ public class VideoPage extends FrameLayout {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** 遥控器左右短按的步长。 */
+    public static final long SEEK_STEP_MS = 5000L;
+
+    private final Runnable hideSeekFlash = new Runnable() {
+        @Override public void run() {
+            if (chromeVisible) return;
+            boolean keep = false;
+            try {
+                keep = App.get().store().seekPersistent();
+            } catch (Throwable ignored) {}
+            if (keep) return;
+            seek.animate().cancel();
+            seek.animate().alpha(0f).setDuration(200).start();
+        }
+    };
+
+    /** 左右键快进/快退：进度条短暂露出来，不弹整层控制。返回落点，失败 -1。 */
+    public long nudgeSeek(int dir) {
+        if (dir == 0) return -1;
+        long pos = seekBy(dir > 0 ? SEEK_STEP_MS : -SEEK_STEP_MS);
+        if (pos < 0) return -1;
+        flashSeek();
+        return pos;
+    }
+
+    private void flashSeek() {
+        seek.animate().cancel();
+        seek.setVisibility(VISIBLE);
+        seek.setAlpha(1f);
+        handler.removeCallbacks(hideSeekFlash);
+        handler.postDelayed(hideSeekFlash, 1800);
     }
 
     public long seekBy(long deltaMs) {
