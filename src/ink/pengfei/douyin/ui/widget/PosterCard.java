@@ -36,7 +36,7 @@ public class PosterCard extends LinearLayout {
         cardW = Ui.dp(c, widthDp);
         cardH = Ui.dp(c, heightDp);
 
-        frame = new RoundFrame(c, 12);
+        frame = new RoundFrame(c, 9);
         frame.setBackgroundColor(Ui.SKELETON);
         addView(frame, new LinearLayout.LayoutParams(cardW, cardH));
 

@@ -515,8 +515,8 @@ public final class Ui {
             view.setVisibility(View.GONE);
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = dp(c, 40);
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            lp.bottomMargin = dp(c, 76);
             host.addView(view, lp);
         }
         final NoticeText target = view;
@@ -526,11 +526,11 @@ public final class Ui {
         host.bringChildToFront(target);
         if (target.getVisibility() != View.VISIBLE) {
             target.setAlpha(0f);
-            target.setTranslationY(-dp(c, 8));
+            target.setTranslationY(dp(c, 8));
             target.setVisibility(View.VISIBLE);
         }
         target.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(ease()).start();
-        target.hideTask = () -> target.animate().alpha(0f).translationY(-dp(c, 8)).setDuration(220)
+        target.hideTask = () -> target.animate().alpha(0f).translationY(dp(c, 8)).setDuration(220)
                 .setInterpolator(ease()).withEndAction(() -> target.setVisibility(View.GONE)).start();
         target.postDelayed(target.hideTask, 2200);
     }
@@ -656,7 +656,7 @@ public final class Ui {
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
 
-            int iconDp = overlay ? 21 : 20;
+            int iconDp = overlay ? 23 : 20;
             icon = new IconView(c, iconType, iconDp);
             if (overlay) {
                 iconBadge = new android.widget.FrameLayout(c);
