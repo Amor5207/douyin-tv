@@ -610,9 +610,8 @@ public class LivePageView extends FrameLayout {
         nickView.setText(r.nick == null || r.nick.isEmpty() ? "抖音直播" : r.nick);
         if (authorButton != null) {
             String name = r.nick == null || r.nick.trim().isEmpty() ? "主播" : r.nick.trim();
-            String shown = name.length() > 5 ? name.substring(0, 5) + "…" : name;
             authorButton.setAvatarUrl(r.avatar);
-            authorButton.setLabelText(shown);
+            authorButton.setLabelText("主播");
             authorButton.setContentDescription("主播主页：" + name);
         }
         titleView.setText(r.title == null || r.title.isEmpty() ? "正在直播" : r.title);

@@ -670,7 +670,7 @@ public final class Ui {
                 avatarView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
                 avatarBox.addView(avatarView, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 iconBadge.addView(avatarBox, new android.widget.FrameLayout.LayoutParams(
-                        dp(c, 42), dp(c, 42), Gravity.CENTER));
+                        badgePx, badgePx, Gravity.CENTER));
                 avatarBox.setVisibility(GONE);
                 addView(iconBadge, lp(badgePx, badgePx));
             } else {
@@ -709,7 +709,7 @@ public final class Ui {
             avatarBox.setVisibility(has ? VISIBLE : GONE);
             icon.setVisibility(has ? GONE : VISIBLE);
             if (has) {
-                ink.pengfei.douyin.util.Images.load(url, avatarView, dp(getContext(), 42), 0);
+                ink.pengfei.douyin.util.Images.load(url, avatarView, dp(getContext(), 44), 0);
             }
             repaint();
         }
