@@ -399,8 +399,8 @@ public class VideoPage extends FrameLayout {
         int ctIconDp = touchUi ? 104 : 32;
         centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
         if (touchUi) {
-            // 和右侧栏图标同一档投影，压在视频上不糊
-            centerToggleIcon.setSoftShadow(0x99000000, 0f, 1f);
+            // 和右侧栏图标同一档投影，再整只降成半透明（压在视频上不抢画面）
+            centerToggleIcon.setSoftShadow(0x4D000000, 0f, 1f);
         }
         centerToggle.addView(centerToggleIcon,
                 new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
@@ -1253,7 +1253,8 @@ public class VideoPage extends FrameLayout {
         if (touchUi) {
             // 触屏版：无底盘，只留一个大号白色播放图标；播放中整个按钮不出现
             centerToggle.setBackground(null);
-            centerToggleIcon.setColor(0xFFFFFFFF);
+            // 半透明走画笔颜色，不用 View 的 alpha（后者会给整只控件开图层，多一次离屏绘制）
+            centerToggleIcon.setColor(0x80FFFFFF);
             centerToggle.setContentDescription(showPlay ? "继续播放" : "播放");
             syncTouchCenterToggle();
             return;
@@ -1835,8 +1836,13 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
-        textureView.setLayoutParams(new LayoutParams(width, height,
-                mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER));
+        // 面板打开时画面收进左侧：视频在自己的可用区域里居中，竖屏视频不会被贴到屏幕最左边
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(width, height,
+                mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER);
+        if (mediaClipWidth > 0 && width > 0) {
+            tlp.leftMargin = Math.max(0, (mediaClipWidth - width) / 2);
+        }
+        textureView.setLayoutParams(tlp);
     }
 
     /**
