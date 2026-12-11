@@ -199,7 +199,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (dockHost != null) dockHost.setVisibility(View.VISIBLE);
         updateDockAppearance(false);
         if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) feed.play();
-        if (pages[selected] != null) pages[selected].onShow();
+        // 不调 pages[selected].onShow()：刚才是同一个页面，数据没变，没必要再拉一次资料
     }
 
     private void ensureInlinePlayer() {
