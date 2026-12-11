@@ -60,23 +60,26 @@ public final class VideoCache {
         return instance;
     }
 
-    /** 低内存/老设备按堆大小与缓存目录剩余空间收紧上限（4.4 电视上 192MB 太激进）。 */
+    /**
+     * 缓存上限只跟磁盘剩余空间挂钩：压太狠会让预载白做，往下播就要现拉、出现缓冲。
+     * 老电视 /data 本来就不大，这里按剩余空间分档，既留得住预载又不至于把机子撑满。
+     */
     private static long cacheBudgetBytes(Context c) {
         long budget = MAX_BYTES;
         try {
-            android.app.ActivityManager am =
-                    (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-            int memClass = am != null ? am.getMemoryClass() : 256;
-            if (memClass <= 256) budget = 32L * 1024L * 1024L;
-            else if (memClass <= 384) budget = 64L * 1024L * 1024L;
             android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
             long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
-            if (free < 512L * 1024L * 1024L) {
-                budget = Math.min(budget, 24L * 1024L * 1024L);
-            } else if (free / 8L < budget) {
-                budget = free / 8L;
+            if (free > 2L * 1024 * 1024 * 1024) {
+                budget = 96L * 1024 * 1024;
+            } else if (free > 1024L * 1024 * 1024) {
+                budget = 64L * 1024 * 1024;
+            } else if (free > 512L * 1024 * 1024) {
+                budget = 48L * 1024 * 1024;
+            } else if (free > 256L * 1024 * 1024) {
+                budget = 32L * 1024 * 1024;
+            } else {
+                budget = 24L * 1024 * 1024;
             }
-            if (budget < 16L * 1024L * 1024L) budget = 16L * 1024L * 1024L;
         } catch (Throwable ignored) {}
         return budget;
     }
@@ -101,7 +104,7 @@ public final class VideoCache {
             File dir = new File(app.getCacheDir(), "media3_video");
             if (!dir.exists()) return;
             long size = dirSize(dir);
-            if (size > cacheBudgetBytes(app) * 3 / 2) {
+            if (size > cacheBudgetBytes(app) * 2) {
                 deleteTree(dir);
                 dir.mkdirs();
             }

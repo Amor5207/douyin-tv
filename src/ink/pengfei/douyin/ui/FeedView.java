@@ -80,7 +80,8 @@ public class FeedView extends FrameLayout {
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
     private static final long PRELOAD_DELAY_MS = 1500L;
     /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
-    private static final long PRELOAD_MIN_HEADROOM_MS = 3500L;
+    /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
+    private static final long PRELOAD_MIN_HEADROOM_MS = 2000L;
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -647,7 +648,8 @@ public class FeedView extends FrameLayout {
 
     private void hideSeekHudDelayed() {
         handler.removeCallbacks(hideSeekHudTask);
-        handler.postDelayed(hideSeekHudTask, 1400);
+        // 和进度条一起收（VideoPage 那边是 1.8 秒）
+        handler.postDelayed(hideSeekHudTask, 1800);
     }
 
     private final Runnable hideSeekHudTask = new Runnable() {
@@ -1023,6 +1025,8 @@ public class FeedView extends FrameLayout {
         }
         seekHud.setText((dir < 0 ? "« 快退" : "快进 »") + "   " + VideoPage.fmt(pos));
         seekHud.setVisibility(VISIBLE);
+        // 不管是遥控器按左右还是手指滑动，都统一在 1.4 秒后收掉，否则文字会一直挂在画面上
+        hideSeekHudDelayed();
         if (menu != null) bringChildToFront(menu);
     }
 
