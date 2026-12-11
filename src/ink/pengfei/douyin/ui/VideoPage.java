@@ -142,7 +142,7 @@ public class VideoPage extends FrameLayout {
     /** 触屏版打开评论面板时的画面可用宽度（-1 = 全宽）。 */
     private int mediaClipWidth = -1;
     /** 触屏版右侧面板占屏幕宽度的比例（评论、创作者共用）。 */
-    public static final float COMMENT_PANEL_RATIO = 0.44f;
+    public static final float COMMENT_PANEL_RATIO = 0.36f;
     private final TextView time;
     private TextView errorTitle;
     private TextView errorHint;
@@ -508,7 +508,7 @@ public class VideoPage extends FrameLayout {
         box.addView(head, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
 
         // 居中评论数（大屏抖音就这一行小字，不占地方）
-        commentCountText = Ui.text(c, "", 11.5f, 0x8AFFFFFF, false);
+        commentCountText = Ui.text(c, "", 12.5f, 0x8AFFFFFF, false);
         commentCountText.setGravity(Gravity.CENTER);
         box.addView(commentCountText, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 4)));
 
@@ -956,13 +956,13 @@ public class VideoPage extends FrameLayout {
 
         LinearLayout text = Ui.column(c);
         TextView nickView = Ui.text(c, ci.nick == null || ci.nick.isEmpty() ? "抖音用户" : ci.nick,
-                11.5f, 0x8AFFFFFF, false);
+                12.5f, 0x8AFFFFFF, false);
         nickView.setSingleLine(true);
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13.5f, 0xE6FFFFFF, false);
-        body.setMaxLines(4);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 15.5f, 0xE6FFFFFF, false);
+        body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);
         body.setPadding(0, Ui.dp(c, 5), 0, 0);
@@ -982,18 +982,28 @@ public class VideoPage extends FrameLayout {
             if (meta.length() > 0) meta.append("   ");
             meta.append("回复");
         }
-        TextView metaView = Ui.text(c, meta.toString(), 10.5f, 0x77FFFFFF, false);
+        TextView metaView = Ui.text(c, meta.toString(), 12f, 0x77FFFFFF, false);
         metaView.setPadding(0, Ui.dp(c, 6), 0, 0);
         metaRow.addView(metaView, Ui.lp(0, -2, 1f));
         if (ci.digg > 0) {
-            TextView like = Ui.text(c, "♡ " + Ui.count(ci.digg), 10.5f, 0x99FFFFFF, false);
-            like.setPadding(0, Ui.dp(c, 6), 0, 0);
-            metaRow.addView(like, Ui.lp(-2, -2));
+            // 和播放页右栏同一个心形，只是小一号
+            LinearLayout likeBox = Ui.row(c);
+            likeBox.setGravity(Gravity.CENTER_VERTICAL);
+            IconView heart = new IconView(c, IconView.HEART, 14);
+            heart.setColor(0xB3FFFFFF);
+            likeBox.addView(heart, Ui.lpm(Ui.dp(c, 14), Ui.dp(c, 14)));
+            TextView like = Ui.text(c, Ui.count(ci.digg), 12f, 0x99FFFFFF, false);
+            LinearLayout.LayoutParams ltp = Ui.lpm(-2, -2);
+            ltp.leftMargin = Ui.dp(c, 4);
+            likeBox.addView(like, ltp);
+            LinearLayout.LayoutParams lbp = Ui.lpm(-2, -2);
+            lbp.topMargin = Ui.dp(c, 6);
+            metaRow.addView(likeBox, lbp);
         }
         text.addView(metaRow, Ui.lp(-1, -2));
 
         if (ci.replies > 0) {
-            TextView expand = Ui.text(c, "展开 " + Ui.count(ci.replies) + " 条回复 ⌄", 10.5f, 0x66FFFFFF, false);
+            TextView expand = Ui.text(c, "展开 " + Ui.count(ci.replies) + " 条回复 ⌄", 12f, 0x66FFFFFF, false);
             expand.setPadding(0, Ui.dp(c, 5), 0, 0);
             text.addView(expand, Ui.lp(-1, -2));
         }
@@ -1004,9 +1014,10 @@ public class VideoPage extends FrameLayout {
         return row;
     }
 
-    /** 评论时间：今年内只显示月-日，和抖音大屏一致。 */
+    /** 评论时间：今年内只显示月-日，和抖音大屏一致；兼容服务端给毫秒的情况。 */
     private static String commentTime(long seconds) {
         if (seconds <= 0) return "";
+        if (seconds > 100000000000L) seconds /= 1000L;
         java.util.Calendar now = java.util.Calendar.getInstance();
         java.util.Calendar t = java.util.Calendar.getInstance();
         t.setTimeInMillis(seconds * 1000L);

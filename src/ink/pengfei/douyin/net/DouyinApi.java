@@ -751,6 +751,8 @@ public final class DouyinApi {
                         item.text = text.trim();
                         item.digg = c.optLong("digg_count", 0L);
                         item.replies = c.optInt("reply_comment_total", 0);
+                        item.createTime = c.optLong("create_time", 0L);
+                        item.ipLabel = c.optString("ip_label", "");
                         JSONObject user = c.optJSONObject("user");
                         if (user != null) {
                             item.nick = user.optString("nickname", "");
