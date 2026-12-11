@@ -255,32 +255,31 @@ public class FeedView extends FrameLayout {
 
     private void warmUpForStartup() {
         if (index < 0 || items.isEmpty()) return;
-        for (int k : new int[]{index + 1, index + 2}) {
-            if (k < 0 || k >= items.size()) continue;
+        // 只垫下一条的封面：再往后那几张等真滑过去再取，少一半图片请求
+        int k = index + 1;
+        if (k < items.size()) {
             Aweme a = items.get(k);
-            if (a == null) continue;
-            String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
-            if (poster != null && !poster.isEmpty()) {
-                // 与起播垫图同宽，切过去直接命中缓存
-                ink.pengfei.douyin.util.Images.preload(poster, 1280);
+            if (a != null) {
+                String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+                if (poster != null && !poster.isEmpty()) {
+                    // 与起播垫图同宽，切过去直接命中缓存
+                    ink.pengfei.douyin.util.Images.preload(poster, 1280);
+                }
             }
         }
         if (!App.get().store().preload() || index + 1 >= items.size()) return;
-        Aweme next1 = items.get(index + 1);
-        Aweme next2 = index + 2 < items.size() ? items.get(index + 2) : null;
-        VideoCache.preloadUpcoming(getContext(), next1, next2);
+        VideoCache.preloadUpcoming(getContext(), items.get(index + 1), null);
     }
 
     private void preloadAround(int at) {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
         if (cur == null || !cur.hasRenderedFrame()) return;
-        // 预取相邻视频的原始封面（切集垫底图），避免切过去才临时下载
-        for (int k : new int[]{at + 1, at + 2}) {
-            if (k < 0 || k >= items.size()) continue;
-            Aweme a = items.get(k);
-            if (a == null) continue;
-            String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+        // 预取下一条的原始封面（切集垫底图），避免切过去才临时下载
+        if (at + 1 < items.size()) {
+            Aweme a = items.get(at + 1);
+            String poster = a == null ? null
+                    : (a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover);
             if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
         }
         if (App.get().store().preload() && at + 1 < items.size()) {
@@ -291,14 +290,10 @@ public class FeedView extends FrameLayout {
                 return;
             }
             preload(1 - curSlot, at + 1);
-            if (VideoPage.canUseStandbyDecoder()) {
-                Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                Aweme next3 = at + 3 < items.size() ? items.get(at + 3) : null;
-                VideoCache.preloadUpcoming(getContext(), next2, next3);
-            } else {
-                Aweme next1 = items.get(at + 1);
-                Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                VideoCache.preloadUpcoming(getContext(), next1, next2);
+            // standby 解码器已经在替下一条缓冲了，别再对它发一路同源请求；
+            // 只有走不了 standby 的老设备才用缓存预取兜住起播。
+            if (!VideoPage.canUseStandbyDecoder()) {
+                VideoCache.preloadUpcoming(getContext(), items.get(at + 1), null);
             }
         }
     }

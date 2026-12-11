@@ -26,17 +26,19 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 基于 Media3 SimpleCache 的分段视频缓存与双路并行预加载器。
- * 并行预取接下来两条视频开篇前 1.2 MB 数据，不启动任何后台解码器。
+ * 基于 Media3 SimpleCache 的分段视频缓存与预加载器。
+ * 只预取「下一条」开篇的一小段（够起播即可），不给每条视频额外挂两路大流量请求。
  */
 public final class VideoCache {
-    /** 硬上限：给足 192MB，超出部分由「剩余空间四分之一」这条兜底压回来。 */
+    /** 硬上限：给足 192MB，超出部分由「剩余空间二分之一」这条兜底压回来。 */
     private static final long MAX_BYTES = 192L * 1024L * 1024L;
-    private static final long PRELOAD_BYTES = 2048L * 1024L;
+    /** 预取量：640KB 足够起播那几秒，比原来的 2MB 省下三分之二流量和请求时长。 */
+    private static final long PRELOAD_BYTES = 640L * 1024L;
 
     private static SimpleCache instance;
+    // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
     private static final java.util.concurrent.ThreadPoolExecutor EXEC =
-            (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(2, r -> {
+            (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(1, r -> {
                 Thread t = new Thread(r, "dytv-preload");
                 t.setPriority(Thread.MIN_PRIORITY);
                 t.setDaemon(true);
@@ -175,12 +177,12 @@ public final class VideoCache {
         preloadUpcoming(c, next, null);
     }
 
-    /** 双路并行预载接下来的两条视频（覆盖 + 首段数据），互不打断。 */
+    /** 预载接下来的视频（一般只传下一条）。多的那条不再并发下载，省请求和带宽。 */
     public static void preloadUpcoming(Context c, Aweme first, Aweme second) {
         if (!App.get().store().preload()) return;
         final int token = SEQ.incrementAndGet();
         submitPreload(c, first, token);
-        submitPreload(c, second, token);
+        if (second != null) submitPreload(c, second, token);
     }
 
     private static void submitPreload(Context c, Aweme item, final int token) {

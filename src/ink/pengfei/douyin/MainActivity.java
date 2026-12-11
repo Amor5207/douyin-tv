@@ -563,20 +563,16 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void preloadOtherTabs() {
         if (otherTabsPreloaded) return;
         otherTabsPreloaded = true;
-        int[] targets = {TAB_LIVE, TAB_ME};
-        long[] delays = {150L, 2000L};
-        for (int i = 0; i < targets.length; i++) {
-            final int tab = targets[i];
-            handler.postDelayed(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                try {
-                    ShellPage p = pageFor(tab);
-                    if (p != null) p.preload();
-                } catch (Throwable t) {
-                    toast("预加载失败：" + t);
-                }
-            }, delays[i]);
-        }
+        // 只预热「我的」：直播页要拉一次房间列表，切过去再拉就够，启动阶段少一批请求
+        handler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            try {
+                ShellPage p = pageFor(TAB_ME);
+                if (p != null) p.preload();
+            } catch (Throwable t) {
+                toast("预加载失败：" + t);
+            }
+        }, 3000L);
     }
 
     private void paintTabs() {
@@ -692,9 +688,10 @@ public class MainActivity extends Activity implements FeedView.Host {
             } else if (firstPage) {
                 loadingLayer.setVisibility(View.GONE);
             }
-            if (size <= 5 && list != null && !list.isEmpty() && (grew || feedNoGrowthRetries < 2)) {
+            if (size <= 5 && list != null && !list.isEmpty() && (grew || feedNoGrowthRetries < 1)) {
                 if (!grew) feedNoGrowthRetries++;
-                handler.postDelayed(feedTopUp, 300);
+                // 补量别贴着上一次请求打（连发容易触发风控），隔 1.5 秒再补一次
+                handler.postDelayed(feedTopUp, 1500);
             }
         });
     }

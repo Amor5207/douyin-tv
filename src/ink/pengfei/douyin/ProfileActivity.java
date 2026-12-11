@@ -29,6 +29,7 @@ import java.util.List;
 /** 作者主页：个人资料头部 + 作品网格。 */
 public class ProfileActivity extends Activity {
     private FrameLayout content;
+    private FrameLayout root;
     private ink.pengfei.douyin.ui.InlinePlayer inlinePlayer;
     private String secUid;
     private String fallbackName;
@@ -58,19 +59,26 @@ public class ProfileActivity extends Activity {
         }
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
+        this.root = root;
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // 作品也走页内播放：点卡片在这一层播，左上角返回回到作者主页
+        setContentView(root);
+        loading();
+        load();
+    }
+
+    /**
+     * 页内播放层第一次要用时才建：光看主页不点作品就不必背着两套播放页的 View 树。
+     */
+    private void ensureInlinePlayer() {
+        if (inlinePlayer != null || root == null) return;
         inlinePlayer = new ink.pengfei.douyin.ui.InlinePlayer(this, inlineHost);
         inlinePlayer.setListener(() -> {
             if (backRef != null) backRef.requestFocus();
         });
         root.addView(inlinePlayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(root);
-        loading();
-        load();
     }
 
     /** 页内播放层需要的宿主回调：都是不依赖本页列表的独立动作。 */
@@ -118,7 +126,9 @@ public class ProfileActivity extends Activity {
     }
 
     private void playInline(int index) {
-        if (inlinePlayer == null || posts.isEmpty()) return;
+        if (posts.isEmpty()) return;
+        ensureInlinePlayer();
+        if (inlinePlayer == null) return;
         inlinePlayer.play(posts, index);
     }
 
@@ -139,7 +149,21 @@ public class ProfileActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    /** 同一作者 60 秒内复用上次结果：从视频页反复点进同一个主页不再重复拉资料和首屏作品。 */
+    private static final java.util.Map<String, Object[]> PAGE_CACHE = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> PAGE_CACHE_AT = new java.util.HashMap<>();
+    private static final long PAGE_CACHE_TTL_MS = 60000L;
+
     private void load() {
+        Object[] cached = null;
+        synchronized (PAGE_CACHE) {
+            Long at = PAGE_CACHE_AT.get(secUid);
+            if (at != null && System.currentTimeMillis() - at < PAGE_CACHE_TTL_MS) cached = PAGE_CACHE.get(secUid);
+        }
+        if (cached != null) {
+            applyLoaded(cached);
+            return;
+        }
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
                 UserProfile p = App.get().api().profile(secUid);
@@ -149,24 +173,38 @@ public class ProfileActivity extends Activity {
         }, new Async.Cb<Object[]>() {
             @Override public void done(Object[] value, Exception error) {
                 if (isFinishing()) return;
-                UserProfile p = value == null ? null : (UserProfile) value[0];
-                ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
-                        : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
-                posts.clear();
-                if (page != null) {
-                    posts.addAll(page.items);
-                    nextCursor = page.nextCursor;
-                    hasMorePosts = page.hasMore && page.nextCursor > 0;
-                } else {
-                    hasMorePosts = false;
+                if (value != null) {
+                    synchronized (PAGE_CACHE) {
+                        if (PAGE_CACHE.size() > 20) {
+                            PAGE_CACHE.clear();
+                            PAGE_CACHE_AT.clear();
+                        }
+                        PAGE_CACHE.put(secUid, value);
+                        PAGE_CACHE_AT.put(secUid, System.currentTimeMillis());
+                    }
                 }
-                if (p == null && posts.isEmpty()) {
-                    errorPage();
-                    return;
-                }
-                render(p);
+                applyLoaded(value);
             }
         });
+    }
+
+    private void applyLoaded(Object[] value) {
+        UserProfile p = value == null ? null : (UserProfile) value[0];
+        ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
+                : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
+        posts.clear();
+        if (page != null) {
+            posts.addAll(page.items);
+            nextCursor = page.nextCursor;
+            hasMorePosts = page.hasMore && page.nextCursor > 0;
+        } else {
+            hasMorePosts = false;
+        }
+        if (p == null && posts.isEmpty()) {
+            errorPage();
+            return;
+        }
+        render(p);
     }
 
     private void errorPage() {

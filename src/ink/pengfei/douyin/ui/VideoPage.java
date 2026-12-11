@@ -757,7 +757,23 @@ public class VideoPage extends FrameLayout {
         return col;
     }
 
+    /** 创作者面板的请求结果，5 分钟内复用：反复开关面板不再重复拉资料和首屏作品。 */
+    private static final java.util.Map<String, Object[]> CREATOR_CACHE = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> CREATOR_CACHE_AT = new java.util.HashMap<>();
+    private static final long CREATOR_CACHE_TTL_MS = 300000L;
+
     private void loadCreator(final String secUid) {
+        Object[] cached = null;
+        synchronized (CREATOR_CACHE) {
+            Long at = CREATOR_CACHE_AT.get(secUid);
+            if (at != null && System.currentTimeMillis() - at < CREATOR_CACHE_TTL_MS) {
+                cached = CREATOR_CACHE.get(secUid);
+            }
+        }
+        if (cached != null) {
+            renderCreator(secUid, cached);
+            return;
+        }
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
                 ink.pengfei.douyin.model.UserProfile p = App.get().api().profile(secUid);
@@ -766,6 +782,23 @@ public class VideoPage extends FrameLayout {
             }
         }, (value, error) -> {
             if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
+            if (value != null) {
+                synchronized (CREATOR_CACHE) {
+                    if (CREATOR_CACHE.size() > 24) {
+                        CREATOR_CACHE.clear();
+                        CREATOR_CACHE_AT.clear();
+                    }
+                    CREATOR_CACHE.put(secUid, value);
+                    CREATOR_CACHE_AT.put(secUid, System.currentTimeMillis());
+                }
+            }
+            renderCreator(secUid, value);
+        });
+    }
+
+    private void renderCreator(String secUid, Object[] value) {
+        if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
+        {
             Context c = getContext();
             ink.pengfei.douyin.model.UserProfile p = value == null ? null
                     : (ink.pengfei.douyin.model.UserProfile) value[0];
@@ -815,7 +848,7 @@ public class VideoPage extends FrameLayout {
                 row.addView(card, Ui.lp(lastCol ? 0 : cardW, cardH, lastCol ? 1f : 0f));
                 if (i % 3 == 2) row = null;
             }
-        });
+        }
     }
 
     /** 创作者面板里的作品卡：只有封面，和"我的"页、作者页的卡片保持一致。 */
@@ -913,11 +946,37 @@ public class VideoPage extends FrameLayout {
         mixBody.addView(bar, bp);
     }
 
+    /** 合集列表缓存 5 分钟：同一合集反复点开不再重复拉。 */
+    private static final java.util.Map<String, List<Aweme>> MIX_CACHE = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> MIX_CACHE_AT = new java.util.HashMap<>();
+    private static final long MIX_CACHE_TTL_MS = 300000L;
+
     private void loadMix(final String mixId) {
+        List<Aweme> cached = null;
+        synchronized (MIX_CACHE) {
+            Long at = MIX_CACHE_AT.get(mixId);
+            if (at != null && System.currentTimeMillis() - at < MIX_CACHE_TTL_MS) cached = MIX_CACHE.get(mixId);
+        }
+        if (cached != null) {
+            mixItems.clear();
+            mixItems.addAll(cached);
+            renderMixList();
+            return;
+        }
         Async.run(() -> App.get().api().mixPage(mixId, 0), (page, error) -> {
             if (!mixOpen || !mixId.equals(mixLoadedId)) return;
             mixItems.clear();
-            if (page != null && page.items != null) mixItems.addAll(page.items);
+            if (page != null && page.items != null) {
+                mixItems.addAll(page.items);
+                synchronized (MIX_CACHE) {
+                    if (MIX_CACHE.size() > 20) {
+                        MIX_CACHE.clear();
+                        MIX_CACHE_AT.clear();
+                    }
+                    MIX_CACHE.put(mixId, new ArrayList<>(page.items));
+                    MIX_CACHE_AT.put(mixId, System.currentTimeMillis());
+                }
+            }
             renderMixList();
         });
     }
@@ -1008,12 +1067,42 @@ public class VideoPage extends FrameLayout {
         return d <= 0f ? 1f : d;
     }
 
+    /** 评论首屏缓 90 秒：面板反复开关时不重复请求（同一批评论没必要拉多遍）。 */
+    private static final java.util.Map<String, List<ink.pengfei.douyin.model.CommentItem>> COMMENT_CACHE =
+            new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> COMMENT_CACHE_AT = new java.util.HashMap<>();
+    private static final long COMMENT_CACHE_TTL_MS = 90000L;
+
     private void loadComments(final Aweme a, final int gen) {
+        List<ink.pengfei.douyin.model.CommentItem> cached = null;
+        synchronized (COMMENT_CACHE) {
+            Long at = COMMENT_CACHE_AT.get(a.id);
+            if (at != null && System.currentTimeMillis() - at < COMMENT_CACHE_TTL_MS) {
+                cached = COMMENT_CACHE.get(a.id);
+            }
+        }
+        if (cached != null) {
+            commentSpinner.setVisibility(GONE);
+            rootComments.clear();
+            rootComments.addAll(cached);
+            renderCommentList(rootComments, false);
+            return;
+        }
         Async.run(() -> App.get().api().commentList(a.id, 30), (list, err) -> {
             if (gen != commentGeneration || !commentsOpen) return;
             commentSpinner.setVisibility(GONE);
             rootComments.clear();
-            if (list != null) rootComments.addAll(list);
+            if (list != null) {
+                rootComments.addAll(list);
+                synchronized (COMMENT_CACHE) {
+                    if (COMMENT_CACHE.size() > 40) {
+                        COMMENT_CACHE.clear();
+                        COMMENT_CACHE_AT.clear();
+                    }
+                    COMMENT_CACHE.put(a.id, new ArrayList<>(list));
+                    COMMENT_CACHE_AT.put(a.id, System.currentTimeMillis());
+                }
+            }
             renderCommentList(rootComments, false);
         });
     }
@@ -1941,9 +2030,13 @@ public class VideoPage extends FrameLayout {
         diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
     }
 
-    /** 弹幕单页约 10 条，最多翻这么多页（≈120 条），避免热门视频把请求打爆。 */
-    private static final int DANMAKU_MAX_PAGES = 12;
-    private static final int DANMAKU_MAX_ITEMS = 160;
+    /**
+     * 弹幕单页约 10 条，最多翻 3 页（≈30 条）。
+     * 原来 12 页意味着每看一条视频最多发 12 个弹幕请求，是请求数最多的一个口子，
+     * 30 条已经够屏幕滚动观感，翻页之间也留 300ms 间隔，别和起播抢带宽。
+     */
+    private static final int DANMAKU_MAX_PAGES = 3;
+    private static final int DANMAKU_MAX_ITEMS = 60;
     private int danmakuPageOffset;
     /** 去重键（时间+文本）：服务端万一对 offset 不认，翻页会重复返回同一批，这里兜住。 */
     private final java.util.HashSet<String> danmakuSeen = new java.util.HashSet<>();
@@ -2016,7 +2109,13 @@ public class VideoPage extends FrameLayout {
             }
             // added == 0 说明这一页全是重复的，服务端可能已经翻到头，停手
             if (added > 0 && page + 1 < DANMAKU_MAX_PAGES && danmakuTimeline.size() < DANMAKU_MAX_ITEMS) {
-                loadDanmakuPage(a, dur, gen, page + 1);
+                final Aweme target = a;
+                final long genNext = gen;
+                final int next = page + 1;
+                handler.postDelayed(() -> {
+                    if (genNext != danmakuGeneration) return;
+                    loadDanmakuPage(target, dur, genNext, next);
+                }, 300L);
             }
         });
     }
