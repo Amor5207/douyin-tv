@@ -431,7 +431,8 @@ public class VideoPage extends FrameLayout {
 
         buildCommentPanel(c);
 
-        applyChromeVisibilityNow(false, false);
+        // 触屏版一进来就把菜单展开，并且一直显示
+        applyChromeVisibilityNow(Ui.hasTouch(c), false);
     }
 
     // ------------------------------------------------------------ 评论面板
@@ -793,8 +794,9 @@ public class VideoPage extends FrameLayout {
         return tempSpeed;
     }
 
-    /** 手指拖动进度：直接跳到绝对位置，并把进度条抬起来显示落点。 */
+    /** 手指拖动进度：直接跳到绝对位置，并把进度条变粗显示落点。 */
     public void touchSeekTo(long posMs) {
+        flashSeek();
         if (player == null || !prepared) return;
         long dur = duration();
         if (posMs < 0) posMs = 0;
@@ -834,7 +836,7 @@ public class VideoPage extends FrameLayout {
         urlIndex = 0;
         errorBox.setVisibility(GONE);
         handler.removeCallbacks(hideChromeTask);
-        applyChromeVisibilityNow(false, false);
+        applyChromeVisibilityNow(Ui.hasTouch(getContext()), false);
         hideLoadingSpinner();
         fitMedia(videoW, videoH);
         desc.setText(a == null ? "" : a.desc);
@@ -1606,6 +1608,8 @@ public class VideoPage extends FrameLayout {
 
     /** 渐隐控制层并将焦点交回视频本体。 */
     public void hideChrome() {
+        // 触屏版菜单常驻，不允许被收起来
+        if (Ui.hasTouch(getContext())) return;
         handler.removeCallbacks(hideChromeTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
@@ -1627,6 +1631,11 @@ public class VideoPage extends FrameLayout {
     }
 
     public void hideChromeImmediately(boolean restoreFocus) {
+        // 触屏版：菜单常驻，只把焦点收回去
+        if (Ui.hasTouch(getContext())) {
+            if (restoreFocus && hasControlFocus() && actions != null) actions.onChromeHidden();
+            return;
+        }
         handler.removeCallbacks(hideChromeTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
@@ -1822,12 +1831,15 @@ public class VideoPage extends FrameLayout {
 
     private final Runnable hideSeekFlash = new Runnable() {
         @Override public void run() {
-            if (chromeVisible) return;
             boolean keep = false;
             try {
                 keep = App.get().store().seekPersistent();
             } catch (Throwable ignored) {}
-            if (keep) return;
+            if (keep || chromeVisible) {
+                // 常驻或者控制层还开着：只把进度条缩回原样，不隐藏
+                restoreSeekLayout();
+                return;
+            }
             seek.animate().cancel();
             seek.animate().alpha(0f).setDuration(200)
                     .withEndAction(() -> restoreSeekLayout()).start();
@@ -1837,9 +1849,10 @@ public class VideoPage extends FrameLayout {
     /** 左右键快进/快退：进度条短暂露出来，不弹整层控制。返回落点，失败 -1。 */
     public long nudgeSeek(int dir) {
         if (dir == 0) return -1;
+        // 先亮进度条：即使当前还没准备好、位置没变，用户也能看到按键生效
+        flashSeek();
         long pos = seekBy(dir > 0 ? SEEK_STEP_MS : -SEEK_STEP_MS);
         if (pos < 0) return -1;
-        flashSeek();
         return pos;
     }
 
@@ -1847,11 +1860,12 @@ public class VideoPage extends FrameLayout {
         seek.animate().cancel();
         seek.setVisibility(VISIBLE);
         seek.setAlpha(1f);
-        // 贴底 3dp 的细线在电视上很容易被 overscan 吃掉，快进时抬起来并画粗，落点才看得见
+        seek.bringToFront();
+        // 位置不动（贴底），只是变粗变高一点，看得清又不挡画面
         LayoutParams p = (LayoutParams) seek.getLayoutParams();
         if (p != null) {
             p.height = Ui.dp(getContext(), 8);
-            p.bottomMargin = Ui.dp(getContext(), 36);
+            p.bottomMargin = 0;
             seek.setLayoutParams(p);
         }
         seek.setEdgeToEdge(false);
