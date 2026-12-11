@@ -434,8 +434,8 @@ public class VideoPage extends FrameLayout {
         Ui.shadowText(author);
         bottomText.addView(author, Ui.lp(-1, -2));
 
-        // 第二行：标题，最多两行
-        desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
+        // 第二行：标题，最多两行（比时间行大一号，比创作者行小一号）
+        desc = Ui.text(c, "", 12.5f, 0xCCFFFFFF, false);
         desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // 主标题阴影比副文字重一档，压在亮画面上也不糊
@@ -952,17 +952,25 @@ public class VideoPage extends FrameLayout {
             // 最左边是这一集的封面小图：比例直接由卡片常量 CARD_W:CARD_H 算出来，和视频卡片完全一致
             int coverW = Ui.dp(c, 56);
             int coverH = Math.round(coverW * (float) Ui.CARD_H / Ui.CARD_W);
+            // 外面再套一层"固定像素、裁掉溢出"的容器：图片再怎么大也只在这个框里，不会压到右边的文字
+            FrameLayout thumb = new FrameLayout(c);
+            thumb.setClipChildren(true);
+            thumb.setClipToPadding(true);
+            thumb.setBackgroundColor(0xFF232326);
             ImageView cover = new ImageView(c);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setBackgroundColor(0xFF232326);
+            cover.setAdjustViewBounds(false);
+            thumb.addView(cover, new FrameLayout.LayoutParams(coverW, coverH));
             // 和「我的」页同一张封面
             String coverUrl = ep == null ? "" : ep.poster();
             if (coverUrl == null) coverUrl = "";
             if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, 0);
             LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);
             clp.rightMargin = Ui.dp(c, 10);
-            row.addView(cover, clp);
+            row.addView(thumb, clp);
             row.addView(tv, Ui.lp(0, -2, 1f));
+            // 行的最小高度按封面算，避免封面比文字高时把行撑破
+            row.setMinimumHeight(coverH + Ui.dp(c, 16));
 
             row.setOnFocusChangeListener((v, has) ->
                     v.setBackground(Ui.round(c, has ? 0x14FFFFFF : (playing ? 0x1AFFFFFF : 0x00000000), 10)));

@@ -215,6 +215,11 @@ public final class Images {
                     bmp = scaled;
                 }
                 if (radiusPx != 0) bmp = round(bmp, radiusPx);
+                // 解码出来的位图默认按 160dpi 标记，高密度屏上 BitmapDrawable 会把这些图放大
+                // (放大倍数 = 屏幕dpi/160)，于是"按像素定好尺寸"的 ImageView 里图片会溢出、压到旁边的文字。
+                // 这里把密度标成屏幕密度，图片的固有尺寸就等于它的像素尺寸。
+                bmp.setDensity(android.content.res.Resources.getSystem()
+                        .getDisplayMetrics().densityDpi);
                 CACHE.put(key, bmp);
                 return bmp;
             }
