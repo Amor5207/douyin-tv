@@ -29,6 +29,7 @@ import java.util.List;
 /** 作者主页：个人资料头部 + 作品网格。 */
 public class ProfileActivity extends Activity {
     private FrameLayout content;
+    private ink.pengfei.douyin.ui.InlinePlayer inlinePlayer;
     private String secUid;
     private String fallbackName;
     private final List<Aweme> posts = new ArrayList<>();
@@ -60,9 +61,70 @@ public class ProfileActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 作品也走页内播放：点卡片在这一层播，左上角返回回到作者主页
+        inlinePlayer = new ink.pengfei.douyin.ui.InlinePlayer(this, inlineHost);
+        inlinePlayer.setListener(() -> {
+            if (backRef != null) backRef.requestFocus();
+        });
+        root.addView(inlinePlayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         loading();
         load();
+    }
+
+    /** 页内播放层需要的宿主回调：都是不依赖本页列表的独立动作。 */
+    private final ink.pengfei.douyin.ui.FeedView.Host inlineHost =
+            new ink.pengfei.douyin.ui.FeedView.Host() {
+        @Override public void onOpenProfile(Aweme a) {
+            if (a == null || a.authorSecUid == null || a.authorSecUid.isEmpty()) return;
+            Intent i = new Intent(ProfileActivity.this, ProfileActivity.class);
+            i.putExtra("secUid", a.authorSecUid);
+            i.putExtra("name", a.authorName);
+            startActivity(i);
+        }
+
+        @Override public void onShare(Aweme a) {
+            if (a != null) ink.pengfei.douyin.ui.widget.ShareDialog.show(ProfileActivity.this, a);
+        }
+
+        @Override public void onLoginRequired() {
+            startActivity(new Intent(ProfileActivity.this, LoginActivity.class));
+        }
+
+        @Override public void onNearEnd() {
+        }
+
+        @Override public void onProgressSave(Aweme a, long positionMs) {
+            if (a != null) App.get().store().addRecent(a);
+        }
+
+        @Override public void onTabStep(int dir) {
+        }
+
+        @Override public boolean supportsFullscreen() { return false; }
+
+        @Override public boolean isFullscreen() { return false; }
+
+        @Override public void onToggleFullscreen() {
+        }
+
+        @Override public void onPlaybackError(Aweme a) {
+        }
+    };
+
+    private boolean isInlinePlaying() {
+        return inlinePlayer != null && inlinePlayer.isPlaying();
+    }
+
+    private void playInline(int index) {
+        if (inlinePlayer == null || posts.isEmpty()) return;
+        inlinePlayer.play(posts, index);
+    }
+
+    private void closeInlineOrFinish() {
+        if (isInlinePlaying()) inlinePlayer.close();
+        else finish();
     }
 
     private void loading() {
@@ -142,7 +204,7 @@ public class ProfileActivity extends Activity {
         LinearLayout top = Ui.row(this);
         final TextView back = Ui.action(this, "返回", IconView.BACK, false);
         back.setId(View.generateViewId());
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> closeInlineOrFinish());
         top.addView(back);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -228,8 +290,7 @@ public class ProfileActivity extends Activity {
                 cards.add(card);
             }
             grid.setData(cards);
-            grid.setOnPick(card -> PlayerActivity.openFeed(ProfileActivity.this,
-                    posts, (Integer) card.payload, false, makePager(grid, title)));
+            grid.setOnPick(card -> playInline((Integer) card.payload));
             grid.setOnNearEnd(() -> loadMorePosts(grid, title));
             // 触摸版作品卡片铺满屏幕左右，和「我的」页一致
             col.addView(grid, Ui.hasTouch(this)
@@ -247,6 +308,22 @@ public class ProfileActivity extends Activity {
     protected void onResume() {
         super.onResume();
         backDown = false;
+        if (inlinePlayer != null) inlinePlayer.resume();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (inlinePlayer != null) inlinePlayer.pause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (inlinePlayer != null) {
+            inlinePlayer.release();
+            inlinePlayer = null;
+        }
     }
 
     @Override
@@ -261,7 +338,7 @@ public class ProfileActivity extends Activity {
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
                 boolean fire = backDown && !event.isCanceled();
                 backDown = false;
-                if (fire) finish();
+                if (fire) closeInlineOrFinish();
                 return true;
             }
             return true;
@@ -280,6 +357,11 @@ public class ProfileActivity extends Activity {
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        closeInlineOrFinish();
     }
 
     private void loadMorePosts(final CardGrid grid, final TextView title) {
@@ -316,38 +398,6 @@ public class ProfileActivity extends Activity {
             if (title != null) title.setText("作品 · " + posts.size() + (hasMorePosts ? "+" : ""));
         }
         return added;
-    }
-
-    private PlayerActivity.Pager makePager(final CardGrid grid, final TextView title) {
-        final long[] cursor = {nextCursor};
-        final boolean[] more = {hasMorePosts};
-        final java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (Aweme a : posts) seen.add(a.id);
-        return new PlayerActivity.Pager() {
-            @Override public boolean hasMore() {
-                return more[0] && cursor[0] > 0;
-            }
-
-            @Override public List<Aweme> loadMore() throws Exception {
-                if (!hasMore()) return java.util.Collections.emptyList();
-                final long at = cursor[0];
-                final ink.pengfei.douyin.net.DouyinApi.AwemePage page = App.get().api().postPage(secUid, at);
-                if (page == null) {
-                    more[0] = false;
-                    return java.util.Collections.emptyList();
-                }
-                more[0] = page.hasMore && page.nextCursor != at;
-                cursor[0] = page.nextCursor;
-                final List<Aweme> added = new ArrayList<>();
-                for (Aweme a : page.items) {
-                    if (seen.add(a.id)) added.add(a);
-                }
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) appendProfilePage(page, at, grid, title);
-                });
-                return added;
-            }
-        };
     }
 
     private void addStat(LinearLayout row, String value, String label) {

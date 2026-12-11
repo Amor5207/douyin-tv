@@ -62,6 +62,9 @@ public class LivePageView extends FrameLayout {
 
     private final android.widget.ImageView coverView;
     private final TextureView surface;
+    /** 暂停时贴住的最后一帧：直播 pause 会释放播放器，不贴就是黑屏。 */
+    private android.graphics.Bitmap holdFrame;
+    private boolean holdFrameShown;
     private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -181,6 +184,49 @@ public class LivePageView extends FrameLayout {
         coverView.setVisibility(GONE);
     }
 
+    /** 暂停瞬间把当前画面抓成一帧贴到封面层（480 宽，随时可丢）。 */
+    private void holdPauseFrame() {
+        if (holdFrameShown || released || !renderedFirstFrame) return;
+        if (surface == null || !surface.isAvailable()) return;
+        int tw = surface.getWidth();
+        int th = surface.getHeight();
+        if (tw <= 0 || th <= 0) return;
+        int w = Math.min(480, tw);
+        int h = Math.max(1, Math.round(th * (w / (float) tw)));
+        android.graphics.Bitmap bmp;
+        try {
+            bmp = surface.getBitmap(w, h);
+        } catch (Throwable t) {
+            return;
+        }
+        if (bmp == null) return;
+        holdFrame = bmp;
+        holdFrameShown = true;
+        try {
+            // 铺在 surface 现在占的那块矩形里，比例和位置都对得上
+            LayoutParams slp = (LayoutParams) surface.getLayoutParams();
+            LayoutParams clp = new LayoutParams(slp.width, slp.height, slp.gravity);
+            clp.leftMargin = slp.leftMargin;
+            clp.topMargin = slp.topMargin;
+            clp.rightMargin = slp.rightMargin;
+            clp.bottomMargin = slp.bottomMargin;
+            coverView.setLayoutParams(clp);
+            coverView.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+            coverView.setImageDrawable(new android.graphics.drawable.BitmapDrawable(getResources(), bmp));
+            coverView.setVisibility(VISIBLE);
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseHoldFrame() {
+        if (!holdFrameShown) return;
+        holdFrameShown = false;
+        holdFrame = null;
+        try {
+            coverView.setImageDrawable(null);
+            coverView.setVisibility(GONE);
+        } catch (Throwable ignored) {}
+    }
+
     private void scheduleLoadingSpinner() {
         if (released || !wantPlay || failed || spinnerScheduled || spinner.getVisibility() == VISIBLE) return;
         spinnerScheduled = true;
@@ -236,7 +282,7 @@ public class LivePageView extends FrameLayout {
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        int ctIconDp = touchUi ? 52 : 28;
+        int ctIconDp = touchUi ? 104 : 28;
         centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
         centerToggle.addView(centerToggleIcon,
                 new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
@@ -249,7 +295,8 @@ public class LivePageView extends FrameLayout {
             if (has) resetInfoTimeout();
         });
         paintCenterToggle();
-        addView(centerToggle, new LayoutParams(Ui.dp(c, 72), Ui.dp(c, 72), Gravity.CENTER));
+        int ctBoxDp = touchUi ? ctIconDp + 12 : 72;
+        addView(centerToggle, new LayoutParams(Ui.dp(c, ctBoxDp), Ui.dp(c, ctBoxDp), Gravity.CENTER));
 
         error = Ui.text(c, "", 16, Color.WHITE);
         error.setGravity(Gravity.CENTER);
@@ -319,7 +366,7 @@ public class LivePageView extends FrameLayout {
                 if (actions != null) actions.onToggleFullscreen();
             });
             LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-            railLp.rightMargin = Ui.dp(c, 26);
+            railLp.rightMargin = Ui.dp(c, 12);
             railLp.bottomMargin = Ui.dp(c, 22);
             addView(rightRail, railLp);
         } else {
@@ -349,10 +396,10 @@ public class LivePageView extends FrameLayout {
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
         if (touchUi) {
-            // 触屏版：无底盘大图标，播放中不出现任何中间按钮（和点播页一致）
+            // 触屏版：无底盘大图标、半透明，播放中不出现任何中间按钮（和点播页一致）
             centerToggle.setBackground(null);
-            centerToggleIcon.setColor(0xFFFFFFFF);
-            centerToggleIcon.setSoftShadow(0x99000000, 0f, 1f);
+            centerToggleIcon.setColor(0x80FFFFFF);
+            centerToggleIcon.setSoftShadow(0x4D000000, 0f, 1f);
             centerToggle.setVisibility(room != null && !wantPlay ? VISIBLE : INVISIBLE);
             return;
         }
@@ -377,7 +424,7 @@ public class LivePageView extends FrameLayout {
         controlButtons.add(button);
         // 触屏版右栏竖排：靠上下间距分开；电视版底部横排：靠左右间距
         row.addView(button, touchUi
-                ? Ui.margin(-2, -2, 0, Ui.dp(context, 6), 0, 0)
+                ? Ui.margin(-2, -2, 0, Ui.dp(context, 10), 0, 0)
                 : Ui.margin(-2, -2, 0, 0, Ui.dp(context, 14), 0));
         return button;
     }
@@ -775,6 +822,7 @@ public class LivePageView extends FrameLayout {
                     renderedFirstFrame = true;
                     cancelTimeouts();
                     surface.setAlpha(1f);
+                    releaseHoldFrame();
                     hideCoverMask();
                     hideLoadingSpinner();
                     if (actions != null) actions.onLivePlaying();
@@ -924,6 +972,8 @@ public class LivePageView extends FrameLayout {
         handler.removeCallbacks(hideInfo);
         handler.removeCallbacks(prepareTimeout);
         hideLoadingSpinner();
+        // 先抓住最后画面再释放播放器，否则老车机暂停就是一屏黑
+        if (!silent) holdPauseFrame();
         releasePlayer();
         if (silent) {
             applyInfoVisibilityNow(touchUi, false);

@@ -72,9 +72,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private int feedNoGrowthRetries;
     private String lastFeedError = "";
     private static int feedHistorySyncedSession;
-    private FrameLayout inlineHost;
-    private FeedView inlineFeed;
-    private FrameLayout inlineBack;
+    private ink.pengfei.douyin.ui.InlinePlayer inlinePlayer;
     private ink.pengfei.douyin.ui.DouyinLoader loadingSpinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable startupDockAutoHide = new Runnable() {
@@ -180,72 +178,29 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (items == null || items.isEmpty()) return;
         ensureInlinePlayer();
         if (feed != null && !isInlinePlaying()) feed.stop();
-        inlineFeed.showItems(items, Math.max(0, Math.min(index, items.size() - 1)));
-        inlineHost.setVisibility(View.VISIBLE);
-        root.bringChildToFront(inlineHost);
+        inlinePlayer.play(items, index);
         if (dockHost != null) dockHost.setVisibility(View.GONE);
-        inlineFeed.play();
-        inlineFeed.requestFocus();
     }
 
     public boolean isInlinePlaying() {
-        return inlineHost != null && inlineHost.getVisibility() == View.VISIBLE;
+        return inlinePlayer != null && inlinePlayer.isPlaying();
     }
 
     public void closeInlinePlayer() {
         if (!isInlinePlaying()) return;
-        inlineFeed.stop();
-        inlineHost.setVisibility(View.GONE);
-        if (dockHost != null) dockHost.setVisibility(View.VISIBLE);
-        updateDockAppearance(false);
-        if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) feed.play();
-        // 不调 pages[selected].onShow()：刚才是同一个页面，数据没变，没必要再拉一次资料
+        inlinePlayer.close();
     }
 
     private void ensureInlinePlayer() {
-        if (inlineHost != null) return;
-        inlineHost = new FrameLayout(this);
-        inlineHost.setBackgroundColor(0xFF000000);
-        inlineHost.setVisibility(View.GONE);
-
-        inlineFeed = new FeedView(this);
-        inlineFeed.setHost(this);
-        inlineFeed.setFullscreen(true);
-        inlineHost.addView(inlineFeed, match());
-
-        inlineBack = new FrameLayout(this);
-        int box = Ui.dp(this, 46);
-        inlineBack.setClickable(true);
-        inlineBack.setFocusable(false);
-        inlineBack.setContentDescription("返回");
-        inlineBack.setBackground(Ui.roundStroke(this, 0x66000000, 100, 0x40FFFFFF, 1));
-        IconView icon = new IconView(this, IconView.BACK, 24);
-        icon.setColor(0xFFFFFFFF);
-        icon.setFocusable(false);
-        icon.setClickable(false);
-        inlineBack.addView(icon, new FrameLayout.LayoutParams(
-                Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
-        // 触摸直接接管，避免被播放层的手势吞掉点击
-        inlineBack.setOnTouchListener((v, e) -> {
-            int action = e.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                v.setAlpha(0.55f);
-            } else if (action == android.view.MotionEvent.ACTION_UP) {
-                v.setAlpha(1f);
-                closeInlinePlayer();
-            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
-                v.setAlpha(1f);
-            }
-            return true;
+        if (inlinePlayer != null) return;
+        inlinePlayer = new ink.pengfei.douyin.ui.InlinePlayer(this, this);
+        inlinePlayer.setListener(() -> {
+            if (dockHost != null) dockHost.setVisibility(View.VISIBLE);
+            updateDockAppearance(false);
+            if (selected == TAB_FEED && feed != null && !feed.items().isEmpty()) feed.play();
+            // 不调 pages[selected].onShow()：刚才是同一个页面，数据没变，没必要再拉一次资料
         });
-        inlineBack.setOnClickListener(v -> closeInlinePlayer());
-        FrameLayout.LayoutParams blp =
-                new FrameLayout.LayoutParams(box, box, Gravity.TOP | Gravity.LEFT);
-        blp.leftMargin = Ui.dp(this, 14);
-        blp.topMargin = Ui.dp(this, 12);
-        inlineHost.addView(inlineBack, blp);
-
-        root.addView(inlineHost, match());
+        root.addView(inlinePlayer, match());
     }
 
     private void buildTopDock() {
@@ -983,6 +938,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void handleBack() {
         // 页内播放层开着：返回先退出这一层，回到刚才的列表
         if (isInlinePlaying()) {
+            FeedView inlineFeed = inlinePlayer.feed();
             if (inlineFeed.hasOpenComments()) {
                 inlineFeed.backComments();
                 lastBackAt = 0L;
@@ -1078,7 +1034,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         refreshFeedAccount();
         if (isInlinePlaying()) {
             // 页内播放层还在：只把那一路播放恢复起来，别再去刷新底下的页面
-            inlineFeed.play();
+            inlinePlayer.resume();
             return;
         }
         if (selected == TAB_FEED) {
@@ -1103,7 +1059,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     protected void onPause() {
         super.onPause();
         backDown = false;
-        if (isInlinePlaying()) inlineFeed.stop();
+        if (isInlinePlaying()) inlinePlayer.pause();
         if (selected == TAB_FEED && feed != null) feed.stop();
         if (selected != TAB_FEED && pages[selected] != null) pages[selected].onHide();
     }
@@ -1119,9 +1075,9 @@ public class MainActivity extends Activity implements FeedView.Host {
             }
         }
         if (feed != null) feed.destroy();
-        if (inlineFeed != null) {
-            inlineFeed.destroy();
-            inlineFeed = null;
+        if (inlinePlayer != null) {
+            inlinePlayer.release();
+            inlinePlayer = null;
         }
     }
 
