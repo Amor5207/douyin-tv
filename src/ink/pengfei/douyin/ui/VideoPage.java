@@ -1399,7 +1399,45 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    /**
+     * 冷启动的第一个视频：先把首屏封面解码、下一条预载这些活干完，再开始播，
+     * 起播后那几秒 cpu 就只归播放器用。之后每个视频都是立即起播。
+     */
+    private static final long STARTUP_QUIET_MS = 2600L;
+    private static boolean sFirstPlayHeld = false;
+    private long quietUntil = 0L;
+    private final Runnable quietKick = new Runnable() {
+        @Override public void run() {
+            if (wantPlay) play();
+        }
+    };
+
     public void play() {
+        final long now = SystemClock.uptimeMillis();
+        if (now < quietUntil) {
+            // 静默期内被再次调用（onResume、重复 play）也统一推到静默结束
+            handler.removeCallbacks(quietKick);
+            handler.postDelayed(quietKick, quietUntil - now + 16L);
+            return;
+        }
+        if (!sFirstPlayHeld && !standbyMode && item != null) {
+            sFirstPlayHeld = true;
+            quietUntil = now + STARTUP_QUIET_MS;
+            // 静默期内非关键任务全速跑，静默结束后再给起播留 3 秒清场
+            ink.pengfei.douyin.util.Busy.defer(STARTUP_QUIET_MS + 3200L);
+            wantPlay = true;
+            userPaused = false;
+            rebufferPaused = false;
+            showCoverMask();
+            scheduleLoadingSpinner();
+            handler.removeCallbacks(quietKick);
+            handler.postDelayed(quietKick, STARTUP_QUIET_MS);
+            return;
+        }
+        playNow();
+    }
+
+    private void playNow() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
         rebufferPaused = false;
