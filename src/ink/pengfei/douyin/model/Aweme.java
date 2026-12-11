@@ -63,6 +63,12 @@ public class Aweme {
     public String cover = "";
     /** 原始封面，通常最接近视频画面（切集垫底用）。 */
     public String originCover = "";
+
+    /** 列表卡片的封面：统一用「我的」页那一张（抖音裁好的 cover），别再各页面各挑一张。 */
+    public String poster() {
+        if (cover != null && !cover.isEmpty()) return cover;
+        return originCover == null ? "" : originCover;
+    }
     public long diggCount;
     public long commentCount;
     public long shareCount;

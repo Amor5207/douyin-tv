@@ -822,7 +822,8 @@ public class VideoPage extends FrameLayout {
         iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         iv.setBackgroundColor(Ui.SKELETON);
         box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        String cover = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+        // 和「我的」页同一张封面（Aweme.poster），原来这里取原始封面，画面和列表页对不上
+        String cover = a.poster();
         if (cover != null && !cover.isEmpty()) ink.pengfei.douyin.util.Images.load(cover, iv, w, 0);
 
         box.setOnFocusChangeListener((v, has) ->
@@ -954,9 +955,8 @@ public class VideoPage extends FrameLayout {
             ImageView cover = new ImageView(c);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF232326);
-            // 优先用抖音已经裁成竖版的 cover，原始封面比例不一，填进竖格子容易裁错
-            String coverUrl = ep == null ? "" : (ep.cover != null && !ep.cover.isEmpty()
-                    ? ep.cover : ep.originCover);
+            // 和「我的」页同一张封面
+            String coverUrl = ep == null ? "" : ep.poster();
             if (coverUrl == null) coverUrl = "";
             if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, 0);
             LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);

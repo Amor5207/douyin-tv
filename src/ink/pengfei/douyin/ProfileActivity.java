@@ -222,7 +222,7 @@ public class ProfileActivity extends Activity {
             List<CardGrid.Card> cards = new ArrayList<>();
             for (int i = 0; i < posts.size(); i++) {
                 Aweme a = posts.get(i);
-                CardGrid.Card card = new CardGrid.Card(a.id, a.cover, a.desc);
+                CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc);
                 card.subtitle = "";
                 card.payload = i;
                 cards.add(card);
@@ -306,7 +306,7 @@ public class ProfileActivity extends Activity {
             int idx = posts.size();
             posts.add(a);
             added.add(a);
-            CardGrid.Card card = new CardGrid.Card(a.id, a.cover, a.desc);
+            CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc);
             card.subtitle = "";
             card.payload = idx;
             cards.add(card);

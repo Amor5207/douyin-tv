@@ -578,7 +578,7 @@ public class MePage extends ShellPage {
         for (int i = from; i < data.size(); i++) {
             Aweme item = data.get(i);
             String badge = item.durationMs > 0 ? VideoPage.fmt(item.durationMs) : "";
-            CardGrid.Card entry = new CardGrid.Card(item.id, item.cover, item.desc, badge);
+            CardGrid.Card entry = new CardGrid.Card(item.id, item.poster(), item.desc, badge);
             entry.payload = i;
             entry.subtitle = "";
             entries.add(entry);
