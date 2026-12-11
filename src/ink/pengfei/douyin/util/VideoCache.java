@@ -32,9 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class VideoCache {
     /** 硬上限：给足 192MB，超出部分由「剩余空间二分之一」这条兜底压回来。 */
     private static final long MAX_BYTES = 192L * 1024L * 1024L;
-    /** 下一条预取 1.5MB（够撑过起播和几秒播放），再下一条只垫 512KB（连滑两下也不至于空等）。 */
-    private static final long PRELOAD_BYTES_NEAR = 1536L * 1024L;
-    private static final long PRELOAD_BYTES_FAR = 512L * 1024L;
+    /** 下一条预取 3MB（1080p 也能撑住开头几秒），再下一条垫 1MB（连滑两下不空等）。 */
+    private static final long PRELOAD_BYTES_NEAR = 3072L * 1024L;
+    private static final long PRELOAD_BYTES_FAR = 1024L * 1024L;
 
     private static SimpleCache instance;
     // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
@@ -149,14 +149,8 @@ public final class VideoCache {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
     }
 
-    /** 下一条视频的片段预载是不是全干完了：没有进行中的写入、也没有排队的任务。 */
-    public static boolean preloadIdle() {
-        return ACTIVE_WRITERS.isEmpty()
-                && EXEC.getActiveCount() == 0
-                && EXEC.getQueue().isEmpty();
-    }
-
-    public static void cancelPreload() {        SEQ.incrementAndGet();
+    public static void cancelPreload() {
+        SEQ.incrementAndGet();
         for (String key : new ArrayList<>(ACTIVE_WRITERS.keySet())) {
             CacheWriter w = ACTIVE_WRITERS.remove(key);
             if (w != null) {
@@ -174,11 +168,7 @@ public final class VideoCache {
         }
     }
 
-    public static void preloadNext(Context c, final Aweme next) {
-        preloadUpcoming(c, next, null);
-    }
-
-    /** 预载接下来的视频：第一条按 1.5MB 足量垫，第二条只垫 512KB，串行跑不抢带宽。 */
+    /** 预载接下来的视频：第一条按 3MB 足量垫，第二条只垫 1MB，串行跑不抢带宽。 */
     public static void preloadUpcoming(Context c, Aweme first, Aweme second) {
         if (!App.get().store().preload()) return;
         final int token = SEQ.incrementAndGet();

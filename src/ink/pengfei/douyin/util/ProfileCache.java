@@ -59,8 +59,4 @@ public final class ProfileCache {
         }
         CACHE.put(secUid, new Entry(profile, page));
     }
-
-    public static synchronized void clear() {
-        CACHE.clear();
-    }
 }

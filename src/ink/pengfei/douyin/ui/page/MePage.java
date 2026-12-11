@@ -16,7 +16,6 @@ import android.widget.TextView;
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.LoginActivity;
 import ink.pengfei.douyin.MainActivity;
-import ink.pengfei.douyin.PlayerActivity;
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.model.UserProfile;
 import ink.pengfei.douyin.net.DouyinApi;
@@ -590,64 +589,12 @@ public class MePage extends ShellPage {
         if (!(getContext() instanceof Activity)) return;
         Activity activity = (Activity) getContext();
         if (activity.isFinishing() || activity.isDestroyed()) return;
+        // 我的页只挂在 MainActivity 上，作品一律走页内播放（左上角返回回到这里）。
+        if (!(activity instanceof ink.pengfei.douyin.MainActivity)) return;
         final List<Aweme> list = new ArrayList<>(listOf(tab));
-        // 页内播放：不跳独立播放页，盖一层播放器，左上角返回回到这里
-        if (activity instanceof ink.pengfei.douyin.MainActivity) {
-            if (list.isEmpty()) list.add(item);
-            int at = Math.max(0, Math.min(position, list.size() - 1));
-            ((ink.pengfei.douyin.MainActivity) activity).playInline(list, at);
-            return;
-        }
-        if (tab == TAB_RECENT) {
-            PlayerActivity.openRecent(activity, position);
-            return;
-        }
-        if (list.isEmpty()) {
-            PlayerActivity.openSingle(activity, item);
-            return;
-        }
-        final int generation = accountGeneration;
-        final long[] cursor = {nextCursors[tab]};
-        final boolean[] hasMore = {moreAvailable[tab]};
-        final java.util.Set<String> seen = new java.util.HashSet<>();
-        for (Aweme a : list) seen.add(a.id);
-        PlayerActivity.Pager pager = new PlayerActivity.Pager() {
-            @Override public boolean hasMore() {
-                return hasMore[0];
-            }
-
-            @Override public List<Aweme> loadMore() throws Exception {
-                if (!hasMore[0]) return java.util.Collections.emptyList();
-                final long at = cursor[0];
-                final DouyinApi.AwemePage page = fetchPage(tab, at);
-                if (page == null) {
-                    hasMore[0] = false;
-                    return java.util.Collections.emptyList();
-                }
-                hasMore[0] = page.hasMore && page.nextCursor != at;
-                cursor[0] = page.nextCursor;
-                final List<Aweme> added = new ArrayList<>();
-                for (Aweme a : page.items) {
-                    if (seen.add(a.id)) added.add(a);
-                }
-                post(() -> {
-                    if (generation != accountGeneration) return;
-                    updateCursor(tab, at, page);
-                    List<Aweme> target = listOf(tab);
-                    int start = target.size();
-                    java.util.HashSet<String> known = new java.util.HashSet<>();
-                    for (Aweme old : target) known.add(old.id);
-                    for (Aweme a : added) if (known.add(a.id)) target.add(a);
-                    if (activeTab == tab && activeGrid != null) {
-                        if (target.size() > start) activeGrid.append(gridEntries(tab, target, start));
-                        setTabSummary(summaryText(tab, target.size()));
-                    }
-                    paintTabs();
-                });
-                return added;
-            }
-        };
-        PlayerActivity.openFeed(activity, list, Math.max(0, position), false, pager);
+        if (list.isEmpty()) list.add(item);
+        int at = Math.max(0, Math.min(position, list.size() - 1));
+        ((ink.pengfei.douyin.MainActivity) activity).playInline(list, at);
     }
 
     private LinearLayout emptyCard(String title, String sub) {

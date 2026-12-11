@@ -72,9 +72,7 @@ public class DanmakuView extends View {
         stroke.setStrokeWidth(Math.max(2f, px / 9f));
         fill.setFakeBoldText(true);
         cachedLineHeight = px * 1.5f;
-        cachedPxPerMs = cachedWidth > 0
-                ? (cachedWidth + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
-                : 0f;
+        cachedPxPerMs = pxPerMs(cachedWidth);
         setAlpha(ALPHAS[alphaIndex()] / 100f);
         setVisibility(enabled() ? VISIBLE : GONE);
         if (!enabled()) clear();
@@ -100,10 +98,14 @@ public class DanmakuView extends View {
         float v = value <= 0f ? 1f : value;
         if (v == speedBoost) return;
         speedBoost = v;
-        cachedPxPerMs = cachedWidth > 0
-                ? (cachedWidth + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
-                : 0f;
+        cachedPxPerMs = pxPerMs(cachedWidth);
         invalidate();
+    }
+
+    /** 弹幕速度（px/ms）：宽度 + 一个出屏余量，跑完约 8.8 秒，再乘设置档位和长按倍速。 */
+    private float pxPerMs(int w) {
+        if (w <= 0) return 0f;
+        return (w + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost;
     }
 
     public void setPaused(boolean value) {
@@ -118,6 +120,39 @@ public class DanmakuView extends View {
 
     private float lineHeight() {
         return cachedLineHeight > 0 ? cachedLineHeight : fill.getTextSize() * 1.5f;
+    }
+
+    /**
+     * 去掉 [表情] 和换行、合并空白。原来是三次 replaceAll，每条弹幕都要现编正则，
+     * 一条一条来的时候是纯浪费，这里手写一遍扫完。
+     */
+    private static String clean(String s) {
+        int n = s.length();
+        StringBuilder sb = new StringBuilder(n);
+        boolean lastSpace = false;
+        for (int i = 0; i < n; i++) {
+            char ch = s.charAt(i);
+            if (ch == '[') {
+                int end = s.indexOf(']', i + 1);
+                int len = end - i - 1;
+                if (end > 0 && len >= 1 && len <= 6) {   // [表情]：1~6 个字符
+                    i = end;
+                    continue;
+                }
+            }
+            if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+            if (ch == ' ') {
+                if (lastSpace) continue;
+                lastSpace = true;
+            } else {
+                lastSpace = false;
+            }
+            sb.append(ch);
+        }
+        int from = 0, to = sb.length();
+        while (from < to && sb.charAt(from) == ' ') from++;
+        while (to > from && sb.charAt(to - 1) == ' ') to--;
+        return sb.substring(from, to);
     }
 
     /** Pushes the lanes below the top bar so comments never cover the tabs. */
@@ -135,9 +170,7 @@ public class DanmakuView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         cachedWidth = w;
-        cachedPxPerMs = w > 0
-                ? (w + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
-                : 0f;
+        cachedPxPerMs = pxPerMs(w);
     }
 
     @Override
@@ -150,10 +183,7 @@ public class DanmakuView extends View {
     /** Adds one line; dropped when every lane is still busy (better sparse than crowded). */
     public boolean add(String text, boolean mine) {
         if (!enabled() || getWidth() <= 0 || text == null) return false;
-        String t = text.replaceAll("\\[[^\\]]{1,6}\\]", "")
-                .replaceAll("[\\r\\n\\t]+", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
+        String t = clean(text);
         if (t.isEmpty()) return false;
         if (t.length() > 32) t = t.substring(0, 31) + "…";
         float w = fill.measureText(t);

@@ -87,8 +87,7 @@ public class FeedView extends FrameLayout {
 
     private static final long LONG_PRESS_SEEK_MS = 400L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
-    private static final long PRELOAD_DELAY_MS = 2600L;
-    /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
+    private static final long PRELOAD_DELAY_MS = 900L;
     /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
     private static final long PRELOAD_MIN_HEADROOM_MS = 2000L;
 
@@ -291,7 +290,7 @@ public class FeedView extends FrameLayout {
                 return;
             }
             preload(1 - curSlot, at + 1);
-            // 下一条按 1.5MB 足量垫，再下一条只垫 512KB（连滑两下时也不至于空等）；
+            // 下一条按 3MB 足量垫，再下一条只垫 1MB（连滑两下时也不至于空等）；
             // standby 解码器已经在替下一条缓冲时就不再对它发一路同源请求。
             if (VideoPage.canUseStandbyDecoder()) {
                 VideoCache.preloadUpcoming(getContext(), null,
