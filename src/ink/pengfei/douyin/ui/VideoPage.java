@@ -117,6 +117,7 @@ public class VideoPage extends FrameLayout {
     private FrameLayout commentPanel;
     private LinearLayout commentListBox;
     private TextView commentTitle;
+    private TextView commentCountText;
     private ProgressBar commentSpinner;
     private FocusScrollView commentScroll;
     private boolean commentsOpen;
@@ -471,20 +472,44 @@ public class VideoPage extends FrameLayout {
         commentPanel = new FrameLayout(c);
         commentPanel.setVisibility(GONE);
 
+        boolean touchUi = Ui.hasTouch(c);
         LinearLayout box = Ui.column(c);
         // 触屏版贴边铺满，用直角；电视版仍是浮起的圆角卡片
-        box.setBackground(Ui.round(c, 0xF2161719, Ui.hasTouch(c) ? 0 : 20));
-        Ui.padding(box, 26, 22, 26, 18);
+        box.setBackground(Ui.round(c, 0xF2161719, touchUi ? 0 : 20));
+        Ui.padding(box, touchUi ? 16 : 26, touchUi ? 10 : 22, touchUi ? 16 : 26, touchUi ? 8 : 18);
 
+        // 顶部一条：左边挂着这条视频的原声信息，右边一个关闭
         LinearLayout head = Ui.row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        commentTitle = Ui.bold(c, "评论", 20, Ui.TEXT);
+        commentTitle = Ui.text(c, "", 12.5f, 0x99FFFFFF, false);
+        commentTitle.setSingleLine(true);
+        commentTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(commentTitle, Ui.lp(0, -2, 1f));
         commentSpinner = new ProgressBar(c);
         ink.pengfei.douyin.compat.Compat.tintProgress(commentSpinner, Ui.PRIMARY);
         commentSpinner.setVisibility(GONE);
-        head.addView(commentSpinner, Ui.lp(Ui.dp(c, 18), Ui.dp(c, 18)));
-        box.addView(head, Ui.margin(-1, -2, 0, Ui.dp(c, 14), 0, 0));
+        head.addView(commentSpinner, Ui.lp(Ui.dp(c, 16), Ui.dp(c, 16)));
+        if (touchUi) {
+            FrameLayout closeBox = new FrameLayout(c);
+            closeBox.setClickable(true);
+            closeBox.setFocusable(false);
+            closeBox.setContentDescription("关闭评论");
+            IconView closeIcon = new IconView(c, IconView.CLOSE, 18);
+            closeIcon.setColor(0xFFE6E6E6);
+            closeIcon.setFocusable(false);
+            closeBox.addView(closeIcon, new FrameLayout.LayoutParams(
+                    Ui.dp(c, 18), Ui.dp(c, 18), Gravity.CENTER));
+            closeBox.setOnClickListener(v -> closeComments());
+            LinearLayout.LayoutParams cp = Ui.lpm(Ui.dp(c, 34), Ui.dp(c, 34));
+            cp.leftMargin = Ui.dp(c, 6);
+            head.addView(closeBox, cp);
+        }
+        box.addView(head, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
+
+        // 居中评论数（大屏抖音就这一行小字，不占地方）
+        commentCountText = Ui.text(c, "", 11.5f, 0x8AFFFFFF, false);
+        commentCountText.setGravity(Gravity.CENTER);
+        box.addView(commentCountText, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 4)));
 
         commentScroll = new FocusScrollView(c);
         commentScroll.setVerticalScrollBarEnabled(false);
@@ -494,11 +519,25 @@ public class VideoPage extends FrameLayout {
         commentScroll.addView(commentListBox, new FrameLayout.LayoutParams(-1, -2));
         box.addView(commentScroll, Ui.lp(-1, 0, 1f));
 
+        if (touchUi) {
+            // 底部固定的输入条：视觉上和抖音一致，点它先去右侧（暂未开放输入）
+            LinearLayout bar = Ui.row(c);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setBackground(Ui.round(c, 0xFF2B2B2F, 22));
+            Ui.padding(bar, 16, 0, 12, 0);
+            TextView ph = Ui.text(c, "发条评论，和大家一起讨论", 12.5f, 0x8AFFFFFF, false);
+            ph.setSingleLine(true);
+            bar.addView(ph, Ui.lp(0, -2, 1f));
+            LinearLayout.LayoutParams bp = Ui.lpm(-1, Ui.dp(c, 42));
+            bp.topMargin = Ui.dp(c, 8);
+            box.addView(bar, bp);
+        }
+
         int screenW = c.getResources().getDisplayMetrics().widthPixels;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 Math.round(screenW * COMMENT_PANEL_RATIO), -1, Gravity.END);
         // 触屏版：卡片贴满右侧全高，不留四周白边
-        int m = Ui.hasTouch(c) ? 0 : Ui.dp(c, 14);
+        int m = touchUi ? 0 : Ui.dp(c, 14);
         lp.topMargin = m;
         lp.bottomMargin = m;
         lp.rightMargin = m;
@@ -539,7 +578,7 @@ public class VideoPage extends FrameLayout {
             rootComments.clear();
             replyComments.clear();
             commentSpinner.setVisibility(VISIBLE);
-            commentTitle.setText("评论 " + Ui.count(item.commentCount));
+            paintCommentHead(false, "");
             loadComments(item, ++commentGeneration);
         } else if (commentListBox.getChildCount() > 0) {
             focusCommentRow(activeRow);
@@ -583,7 +622,8 @@ public class VideoPage extends FrameLayout {
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
         creatorBody = Ui.column(c);
-        Ui.padding(creatorBody, 22, 18, 22, 24);
+        // 网格要贴边铺满，所以外层不留边，头部自己带内边距
+        Ui.padding(creatorBody, 0, 0, 0, 24);
         sv.addView(creatorBody, new FrameLayout.LayoutParams(-1, -2));
         creatorPanel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         int sw = c.getResources().getDisplayMetrics().widthPixels;
@@ -629,7 +669,7 @@ public class VideoPage extends FrameLayout {
         Aweme a = item;
         creatorBody.addView(creatorHeader(c, a == null ? "" : a.authorName,
                 a == null ? "" : a.authorAvatar, "", "", ""),
-                new LinearLayout.LayoutParams(-1, -2));
+                Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), 0));
         ProgressBar bar = new ProgressBar(c);
         ink.pengfei.douyin.compat.Compat.tintProgress(bar, Ui.PRIMARY);
         LinearLayout.LayoutParams bp = Ui.lpm(Ui.dp(c, 30), Ui.dp(c, 30));
@@ -704,41 +744,82 @@ public class VideoPage extends FrameLayout {
                     + " · 获赞 " + Ui.count(p.likes));
             creatorBody.addView(creatorHeader(c, name, avatar, stats,
                     p == null ? "" : p.signature, p == null ? secUid : p.secUid),
-                    Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 16)));
+                    Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), Ui.dp(c, 14)));
 
             if (posts.isEmpty()) {
                 TextView empty = Ui.text(c, "这个作者暂时没有可播放的作品", 13, Ui.TEXT_3, false);
-                creatorBody.addView(empty, Ui.margin(-1, -2, 0, Ui.dp(c, 10), 0, 0));
+                creatorBody.addView(empty, Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 10), Ui.dp(c, 22), 0));
                 return;
             }
             final List<Aweme> list = posts;
+            // 大屏抖音的样子：三列、卡片之间不留缝、直角，右边贴屏幕边
             int panelW = Math.round(c.getResources().getDisplayMetrics().widthPixels * COMMENT_PANEL_RATIO);
-            int gap = Ui.dp(c, 10);
-            int cardW = Math.max(Ui.dp(c, 70), (panelW - Ui.dp(c, 44) - gap) / 2);
+            int cardW = Math.max(1, panelW / 3);
             int cardH = Math.round(cardW * 4f / 3f);
-            float dens = density(c);
             LinearLayout row = null;
             for (int i = 0; i < list.size(); i++) {
-                if (i % 2 == 0) {
+                if (i % 3 == 0) {
                     row = Ui.row(c);
-                    creatorBody.addView(row, Ui.margin(-1, -2, 0, i == 0 ? 0 : gap, 0, 0));
+                    row.setClipChildren(false);
+                    creatorBody.addView(row, Ui.lp(-1, -2));
                 }
                 Aweme a = list.get(i);
-                // PosterCard 的宽高参数是 dp，这里把像素换算回 dp
-                ink.pengfei.douyin.ui.widget.PosterCard card =
-                        new ink.pengfei.douyin.ui.widget.PosterCard(c,
-                                Math.round(cardW / dens), Math.round(cardH / dens));
-                card.bind(a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover,
-                        a.desc, "");
                 final int index = i;
+                View card = creatorCard(c, a, cardW, cardH);
                 card.setOnClickListener(v -> {
                     if (actions != null) actions.onCreatorPostPicked(list, index);
                     closeCreatorPanel();
                 });
-                row.addView(card, Ui.margin(cardW, cardH, 0, 0, (i % 2 == 0 ? gap : 0), 0));
-                if (i % 2 == 1) row = null;
+                // 最后一列贴着右边，宽度用剩余空间补齐，避免像素取整留下一条缝
+                boolean lastCol = (i % 3 == 2) || i == list.size() - 1;
+                row.addView(card, Ui.lp(lastCol ? 0 : cardW, cardH, lastCol ? 1f : 0f));
+                if (i % 3 == 2) row = null;
             }
         });
+    }
+
+    /** 创作者面板里的作品卡：满幅封面 + 底部渐变 + 标题 + 点赞数，直角、无内缩。 */
+    private View creatorCard(Context c, Aweme a, int w, int h) {
+        FrameLayout box = new FrameLayout(c);
+        box.setFocusable(true);
+        box.setClickable(true);
+        box.setClipChildren(true);
+        ink.pengfei.douyin.compat.Compat.noFocusHighlight(box);
+
+        android.widget.ImageView iv = new android.widget.ImageView(c);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        iv.setBackgroundColor(Ui.SKELETON);
+        box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        String cover = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+        if (cover != null && !cover.isEmpty()) ink.pengfei.douyin.util.Images.load(cover, iv, w, 0);
+
+        View grad = new View(c);
+        grad.setBackground(Ui.scrimBottom(c));
+        box.addView(grad, new FrameLayout.LayoutParams(-1, Math.max(1, Math.round(h * 0.45f)),
+                Gravity.BOTTOM));
+
+        TextView title = Ui.text(c, a.desc == null ? "" : a.desc, 11f, 0xEBFFFFFF, false);
+        title.setMaxLines(3);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x99000000);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        tp.leftMargin = Ui.dp(c, 6);
+        tp.rightMargin = Ui.dp(c, 6);
+        tp.bottomMargin = Ui.dp(c, 22);
+        box.addView(title, tp);
+
+        if (a.diggCount > 0) {
+            TextView like = Ui.text(c, "♡ " + Ui.count(a.diggCount), 10.5f, 0xE6FFFFFF, false);
+            like.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x99000000);
+            FrameLayout.LayoutParams lpl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+            lpl.leftMargin = Ui.dp(c, 6);
+            lpl.bottomMargin = Ui.dp(c, 5);
+            box.addView(like, lpl);
+        }
+
+        box.setOnFocusChangeListener((v, has) ->
+                v.setBackground(has ? Ui.roundStroke(c, 0x00000000, 0, 0xFFFFFFFF, 2) : null));
+        return box;
     }
 
     private static float density(Context c) {
@@ -824,7 +905,7 @@ public class VideoPage extends FrameLayout {
         if (a == null) return;
         final int gen = ++commentGeneration;
         commentSpinner.setVisibility(VISIBLE);
-        commentTitle.setText("回复 · " + (parent.nick == null || parent.nick.isEmpty() ? "评论" : parent.nick));
+        paintCommentHead(true, parent.nick == null || parent.nick.isEmpty() ? "评论" : parent.nick);
         Async.run(() -> App.get().api().commentReplies(a.id, parent.id, 30), (list, err) -> {
             if (gen != commentGeneration || !commentsOpen) return;
             commentSpinner.setVisibility(GONE);
@@ -843,11 +924,38 @@ public class VideoPage extends FrameLayout {
         if (commentInReply) {
             commentGeneration++;
             commentSpinner.setVisibility(GONE);
-            commentTitle.setText("评论 " + Ui.count(item == null ? 0 : item.commentCount));
+            paintCommentHead(false, "");
             renderCommentList(rootComments, false);
             return true;
         }
         return false;
+    }
+
+    /** 面板顶部那两行：标题行（原声信息 / 回复对象）+ 居中的评论条数。 */
+    private void paintCommentHead(boolean replies, String replyNick) {
+        if (commentTitle == null) return;
+        if (commentCountText != null) commentCountText.setVisibility(replies ? GONE : VISIBLE);
+        if (replies) {
+            commentTitle.setText("← 回复 " + replyNick);
+            commentTitle.setTextColor(0xCCFFFFFF);
+            return;
+        }
+        commentTitle.setText(soundLine());
+        commentTitle.setTextColor(0x99FFFFFF);
+        if (commentCountText != null) {
+            commentCountText.setText(Ui.count(item == null ? 0 : item.commentCount) + " 条评论");
+        }
+    }
+
+    /** 顶部那行"♫ 作者 · 标题"，抖音大屏就是用它标这条视频的声音。 */
+    private String soundLine() {
+        Aweme a = item;
+        if (a == null) return "";
+        String author = a.authorName == null ? "" : a.authorName.trim();
+        String title = a.desc == null ? "" : a.desc.trim().replace('\n', ' ');
+        if (title.length() > 16) title = title.substring(0, 16) + "…";
+        if (author.isEmpty()) return title.isEmpty() ? "" : "♫ " + title;
+        return title.isEmpty() ? "♫ " + author : "♫ " + author + " · " + title;
     }
 
     private View commentRow(ink.pengfei.douyin.model.CommentItem ci) {
@@ -859,11 +967,11 @@ public class VideoPage extends FrameLayout {
         row.setClickable(true);
         row.setClipChildren(false);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(row);
-        Ui.padding(row, 12, 10, 12, 10);
-        row.setBackground(Ui.round(c, 0x00000000, 12));
+        Ui.padding(row, 10, 12, 10, 12);
+        row.setBackground(Ui.round(c, 0x00000000, 10));
 
         android.widget.FrameLayout avatarBox = new android.widget.FrameLayout(c);
-        int avatarPx = Ui.dp(c, 40);
+        int avatarPx = Ui.dp(c, 36);
         if (ci.avatar != null && !ci.avatar.isEmpty()) {
             ink.pengfei.douyin.ui.widget.RoundFrame ring = ink.pengfei.douyin.ui.widget.RoundFrame.circle(c);
             ring.setBackgroundColor(Ui.SURFACE_2);
@@ -872,38 +980,76 @@ public class VideoPage extends FrameLayout {
             ring.addView(iv, new FrameLayout.LayoutParams(-1, -1));
             ink.pengfei.douyin.util.Images.load(ci.avatar, iv, avatarPx, 0);
             avatarBox.addView(ring, new FrameLayout.LayoutParams(avatarPx, avatarPx));
+        } else {
+            avatarBox.setBackground(Ui.round(c, Ui.SURFACE_2, avatarPx / 2));
         }
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(avatarPx, avatarPx);
-        ap.rightMargin = Ui.dp(c, 12);
+        ap.rightMargin = Ui.dp(c, 10);
         ap.topMargin = Ui.dp(c, 2);
         row.addView(avatarBox, ap);
 
         LinearLayout text = Ui.column(c);
-        TextView nickView = Ui.text(c, ci.nick == null || ci.nick.isEmpty() ? "抖音用户" : ci.nick, 12, 0x99FFFFFF, false);
+        TextView nickView = Ui.text(c, ci.nick == null || ci.nick.isEmpty() ? "抖音用户" : ci.nick,
+                11.5f, 0x8AFFFFFF, false);
         nickView.setSingleLine(true);
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 14, 0xEBFFFFFF, false);
-        body.setMaxLines(5);
+
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13.5f, 0xE6FFFFFF, false);
+        body.setMaxLines(4);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        body.setPadding(0, Ui.dp(c, 4), 0, 0);
+        body.setLineSpacing(Ui.dp(c, 2), 1f);
+        body.setPadding(0, Ui.dp(c, 5), 0, 0);
         text.addView(body);
-        if (ci.digg > 0 || ci.replies > 0) {
-            StringBuilder sb = new StringBuilder();
-            if (ci.digg > 0) sb.append("♥ ").append(Ui.count(ci.digg));
-            if (ci.replies > 0) {
-                if (sb.length() > 0) sb.append("   ");
-                sb.append("回复 ").append(Ui.count(ci.replies));
-            }
-            TextView metaView = Ui.text(c, sb.toString(), 11, 0x88FFFFFF, false);
-            metaView.setPadding(0, Ui.dp(c, 4), 0, 0);
-            text.addView(metaView);
+
+        // 底部一行：时间 · 地区  回复，右边是点赞数
+        LinearLayout metaRow = Ui.row(c);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        StringBuilder meta = new StringBuilder();
+        String when = commentTime(ci.createTime);
+        if (!when.isEmpty()) meta.append(when);
+        if (ci.ipLabel != null && !ci.ipLabel.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(ci.ipLabel);
+        }
+        if (ci.replies > 0) {
+            if (meta.length() > 0) meta.append("   ");
+            meta.append("回复");
+        }
+        TextView metaView = Ui.text(c, meta.toString(), 10.5f, 0x77FFFFFF, false);
+        metaView.setPadding(0, Ui.dp(c, 6), 0, 0);
+        metaRow.addView(metaView, Ui.lp(0, -2, 1f));
+        if (ci.digg > 0) {
+            TextView like = Ui.text(c, "♡ " + Ui.count(ci.digg), 10.5f, 0x99FFFFFF, false);
+            like.setPadding(0, Ui.dp(c, 6), 0, 0);
+            metaRow.addView(like, Ui.lp(-2, -2));
+        }
+        text.addView(metaRow, Ui.lp(-1, -2));
+
+        if (ci.replies > 0) {
+            TextView expand = Ui.text(c, "展开 " + Ui.count(ci.replies) + " 条回复 ⌄", 10.5f, 0x66FFFFFF, false);
+            expand.setPadding(0, Ui.dp(c, 5), 0, 0);
+            text.addView(expand, Ui.lp(-1, -2));
         }
         row.addView(text, Ui.lp(0, -2, 1f));
 
         row.setOnFocusChangeListener((v, has) ->
-                v.setBackground(Ui.round(c, has ? 0x1FFFFFFF : 0x00000000, 12)));
+                v.setBackground(Ui.round(c, has ? 0x14FFFFFF : 0x00000000, 10)));
         return row;
+    }
+
+    /** 评论时间：今年内只显示月-日，和抖音大屏一致。 */
+    private static String commentTime(long seconds) {
+        if (seconds <= 0) return "";
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        java.util.Calendar t = java.util.Calendar.getInstance();
+        t.setTimeInMillis(seconds * 1000L);
+        if (now.get(java.util.Calendar.YEAR) == t.get(java.util.Calendar.YEAR)) {
+            return String.format(Locale.US, "%02d-%02d",
+                    t.get(java.util.Calendar.MONTH) + 1, t.get(java.util.Calendar.DAY_OF_MONTH));
+        }
+        return String.format(Locale.US, "%04d-%02d",
+                t.get(java.util.Calendar.YEAR), t.get(java.util.Calendar.MONTH) + 1);
     }
 
     private void paintCenterToggle() {

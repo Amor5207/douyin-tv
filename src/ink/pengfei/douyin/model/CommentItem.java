@@ -11,6 +11,10 @@ public class CommentItem {
     public String text = "";
     public long digg;
     public int replies;
+    /** 评论时间（秒）。 */
+    public long createTime;
+    /** 归属地，抖音大屏在时间后面显示的那个城市。 */
+    public String ipLabel = "";
     /** 接口随一级评论一起返回的前几条回复，二级列表取不到时用它兜底。 */
     public final List<CommentItem> preview = new ArrayList<>();
 
