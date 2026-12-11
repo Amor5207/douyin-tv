@@ -746,13 +746,13 @@ public class MePage extends ShellPage {
                     }
                 }));
         addSettingRow(list, "cache", "图片与视频缓存",
-                () -> formatMb(Images.usedBytes() + ink.pengfei.douyin.util.VideoCache.usedBytes(c))
+                () -> formatMb(Images.usedBytes() + ink.pengfei.douyin.util.VideoCache.diskUsage(c))
                         + "（图片 " + Images.cacheCount() + " 张）", false,
                 row -> TvDialog.confirm(act, "清理缓存？", "将释放已缓存的封面图片与预加载视频片段。", "清理", () -> {
                     Images.clear();
                     ink.pengfei.douyin.util.VideoCache.clear(c);
                     host.toast("缓存已清理");
-                    refreshSettingsValue(row, () -> formatMb(Images.usedBytes() + ink.pengfei.douyin.util.VideoCache.usedBytes(c)));
+                    refreshSettingsValue(row, () -> formatMb(Images.usedBytes() + ink.pengfei.douyin.util.VideoCache.diskUsage(c)));
                 }));
         addSettingRow(list, "history", "最近观看记录", () -> App.get().store().recent().size() + " 条", false,
                 row -> TvDialog.confirm(act, "清空最近观看？", "将清空本机保存的最近观看视频记录。", "清空", () -> {

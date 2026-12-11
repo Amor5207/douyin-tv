@@ -30,7 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 并行预取接下来两条视频开篇前 1.2 MB 数据，不启动任何后台解码器。
  */
 public final class VideoCache {
-    private static final long MAX_BYTES = 192L * 1024L * 1024L;
+    /** 硬上限：老电视 /data 分区常常只有 1~2GB，缓存再大就会把机子撑满。 */
+    private static final long MAX_BYTES = 96L * 1024L * 1024L;
     private static final long PRELOAD_BYTES = 2048L * 1024L;
 
     private static SimpleCache instance;
@@ -64,13 +65,70 @@ public final class VideoCache {
         try {
             android.app.ActivityManager am =
                     (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am != null && am.getMemoryClass() <= 192) budget = 48L * 1024L * 1024L;
+            int memClass = am != null ? am.getMemoryClass() : 256;
+            if (memClass <= 256) budget = 32L * 1024L * 1024L;
+            else if (memClass <= 384) budget = 64L * 1024L * 1024L;
             android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
             long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
-            long cap = free / 8L;
-            if (cap < budget) budget = Math.max(16L * 1024L * 1024L, cap);
+            if (free < 512L * 1024L * 1024L) {
+                budget = Math.min(budget, 24L * 1024L * 1024L);
+            } else if (free / 8L < budget) {
+                budget = free / 8L;
+            }
+            if (budget < 16L * 1024L * 1024L) budget = 16L * 1024L * 1024L;
         } catch (Throwable ignored) {}
         return budget;
+    }
+
+    /** 缓存目录实际占用的磁盘字节数（索引里记的和真实文件可能不一致，这里直接量磁盘）。 */
+    public static long diskUsage(Context c) {
+        try {
+            return dirSize(new File(c.getApplicationContext().getCacheDir(), "media3_video"));
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    /**
+     * 启动早期调用（必须早于任何播放、SimpleCache 还没建立）：目录真实占用超过上限的 1.5 倍就整体清空。
+     * 索引损坏或索引丢失时旧分片会变成孤儿文件，只有这样才能把它们收回来。
+     */
+    public static void trimOnStart(Context c) {
+        if (instance != null) return;
+        try {
+            Context app = c.getApplicationContext();
+            File dir = new File(app.getCacheDir(), "media3_video");
+            if (!dir.exists()) return;
+            long size = dirSize(dir);
+            if (size > cacheBudgetBytes(app) * 3 / 2) {
+                deleteTree(dir);
+                dir.mkdirs();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static long dirSize(File dir) {
+        if (dir == null) return 0L;
+        File[] files = dir.listFiles();
+        if (files == null) return 0L;
+        long total = 0L;
+        for (File f : files) {
+            if (f == null) continue;
+            if (f.isDirectory()) total += dirSize(f);
+            else total += f.length();
+        }
+        return total;
+    }
+
+    private static void deleteTree(File dir) {
+        if (dir == null) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f == null) continue;
+            if (f.isDirectory()) deleteTree(f);
+            f.delete();
+        }
     }
 
     public static OkHttpDataSource.Factory httpFactory() {
@@ -168,7 +226,7 @@ public final class VideoCache {
         }
     }
 
-    public static void clear(Context c) {
+    public static synchronized void clear(Context c) {
         cancelPreload();
         try {
             SimpleCache sc = cache(c);
@@ -176,5 +234,15 @@ public final class VideoCache {
                 sc.removeResource(key);
             }
         } catch (Exception ignored) {}
+        // 索引里已经删干净但磁盘还占着，说明是索引丢失留下的孤儿分片：直接清目录重建
+        try {
+            Context app = c.getApplicationContext();
+            File dir = new File(app.getCacheDir(), "media3_video");
+            if (dirSize(dir) > 8L * 1024L * 1024L) {
+                instance = null;
+                deleteTree(dir);
+                dir.mkdirs();
+            }
+        } catch (Throwable ignored) {}
     }
 }

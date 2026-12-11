@@ -59,6 +59,8 @@ public class App extends Application {
         api = new DouyinApi(new CookieStore(this));
         // 触摸版滚动列表很长，逐张淡入在老 GPU 上很费，直接上屏
         ink.pengfei.douyin.util.Images.setNoFade(ink.pengfei.douyin.ui.Ui.hasTouch(this));
+        // 缓存目录若有孤儿分片（索引丢失/进程被杀），会一路涨到几百 M，启动时先对账清掉
+        ink.pengfei.douyin.util.VideoCache.trimOnStart(this);
         try {
             android.content.SharedPreferences up = getSharedPreferences("update_prefs", MODE_PRIVATE);
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
