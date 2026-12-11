@@ -701,7 +701,12 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private void showFeedLoadError() {
         String msg = "推荐暂时无法加载";
-        if (lastFeedError != null && lastFeedError.length() > 0) msg = msg + "\n" + lastFeedError;
+        if (lastFeedError != null && lastFeedError.length() > 0) {
+            // DNS 解析失败是最常见的“打不开”：直接把该查什么写清楚
+            msg = msg + "\n" + (lastFeedError.startsWith("UnknownHostException")
+                    ? "域名解析失败：电视的网络或 DNS 有问题，换个网络或把 DNS 设成 223.5.5.5 后重试"
+                    : lastFeedError);
+        }
         loadingText.setText(msg);
         loadingText.setVisibility(View.VISIBLE);
         retryBtn.setVisibility(View.VISIBLE);

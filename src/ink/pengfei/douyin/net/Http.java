@@ -61,10 +61,17 @@ public final class Http {
 
     private static final MediaType FORM = MediaType.parse("application/x-www-form-urlencoded; charset=utf-8");
 
-    /** 只保留 IPv4 地址；没有 A 记录时退回原始列表。 */
+    /** 只保留 IPv4 地址；没有 A 记录时退回原始列表。系统 DNS 解析失败时用公共 DNS 兜底。 */
     private static final Dns IPV4_ONLY = new Dns() {
         @Override public List<InetAddress> lookup(String hostname) throws UnknownHostException {
-            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
+            List<InetAddress> all;
+            try {
+                all = Dns.SYSTEM.lookup(hostname);
+            } catch (UnknownHostException e) {
+                List<InetAddress> fallback = fallbackLookup(hostname);
+                if (fallback == null || fallback.isEmpty()) throw e;
+                all = fallback;
+            }
             List<InetAddress> v4 = new ArrayList<>(all.size());
             for (InetAddress a : all) {
                 if (!(a instanceof Inet6Address)) v4.add(a);
@@ -72,6 +79,126 @@ public final class Http {
             return v4.isEmpty() ? all : v4;
         }
     };
+
+    // ---- 系统 DNS 失败时的兜底：直连公共 DNS 发一次 A 记录查询 ----
+    // 车机/电视常见问题是 DNS 没下发或被路由器丢掉，系统解析直接 UnknownHostException，
+    // 这里自己发 UDP 问一次，成功就把 IP 交给 OkHttp 去连（TLS 的 SNI 仍按域名走）。
+    private static final String[] FALLBACK_DNS = {"223.5.5.5", "119.29.29.29", "114.114.114.114"};
+    private static final Map<String, List<InetAddress>> fallbackCache = new LinkedHashMap<>();
+    private static final Map<String, Long> fallbackCacheAt = new LinkedHashMap<>();
+    /** 一轮兜底全失败就歇 30 秒，避免每次连接都白等多一轮超时。 */
+    private static long fallbackCooldownUntil;
+
+    private static List<InetAddress> fallbackLookup(String hostname) {
+        if (hostname == null || hostname.isEmpty()) return null;
+        synchronized (fallbackCache) {
+            Long at = fallbackCacheAt.get(hostname);
+            if (at != null && System.currentTimeMillis() - at < 300000L) {
+                List<InetAddress> hit = fallbackCache.get(hostname);
+                if (hit != null && !hit.isEmpty()) return hit;
+            }
+            if (System.currentTimeMillis() < fallbackCooldownUntil) return null;
+        }
+        for (String server : FALLBACK_DNS) {
+            try {
+                List<InetAddress> addrs = parseDnsAnswer(udpDnsQuery(server, hostname));
+                if (addrs != null && !addrs.isEmpty()) {
+                    android.util.Log.i("dytv-dns", "fallback " + server + " -> " + hostname
+                            + " (" + addrs.size() + ")");
+                    synchronized (fallbackCache) {
+                        if (fallbackCache.size() > 64) {
+                            fallbackCache.clear();
+                            fallbackCacheAt.clear();
+                        }
+                        fallbackCache.put(hostname, addrs);
+                        fallbackCacheAt.put(hostname, System.currentTimeMillis());
+                    }
+                    return addrs;
+                }
+            } catch (Throwable ignored) {}
+        }
+        synchronized (fallbackCache) {
+            fallbackCooldownUntil = System.currentTimeMillis() + 30000L;
+        }
+        return null;
+    }
+
+    private static byte[] udpDnsQuery(String server, String hostname) throws IOException {
+        byte[] query = buildDnsQuery(hostname);
+        java.net.DatagramSocket socket = new java.net.DatagramSocket();
+        try {
+            socket.setSoTimeout(900);
+            InetAddress addr = InetAddress.getByName(server);
+            socket.send(new java.net.DatagramPacket(query, query.length, addr, 53));
+            byte[] buf = new byte[1500];
+            java.net.DatagramPacket packet = new java.net.DatagramPacket(buf, buf.length);
+            socket.receive(packet);
+            byte[] reply = new byte[packet.getLength()];
+            System.arraycopy(buf, 0, reply, 0, reply.length);
+            return reply;
+        } finally {
+            try { socket.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static byte[] buildDnsQuery(String hostname) throws IOException {
+        byte[] name = new byte[256];
+        int len = 0;
+        for (String part : hostname.split("\\.")) {
+            if (part.isEmpty()) continue;
+            byte[] b = part.getBytes("US-ASCII");
+            if (b.length > 63 || len + b.length + 2 > name.length) throw new IOException("bad name");
+            name[len++] = (byte) b.length;
+            System.arraycopy(b, 0, name, len, b.length);
+            len += b.length;
+        }
+        name[len++] = 0;
+        byte[] q = new byte[12 + len + 4];
+        q[0] = 0x12; q[1] = 0x34;   // 请求 ID
+        q[2] = 0x01;                // flags: 标准查询 + 期望递归
+        q[5] = 0x01;                // QDCOUNT = 1
+        System.arraycopy(name, 0, q, 12, len);
+        q[12 + len] = 0; q[12 + len + 1] = 1;   // QTYPE = A
+        q[12 + len + 3] = 1;                    // QCLASS = IN
+        return q;
+    }
+
+    private static List<InetAddress> parseDnsAnswer(byte[] r) {
+        if (r == null || r.length < 12) return null;
+        int questions = ((r[4] & 0xFF) << 8) | (r[5] & 0xFF);
+        int answers = ((r[6] & 0xFF) << 8) | (r[7] & 0xFF);
+        int off = 12;
+        for (int i = 0; i < questions; i++) {
+            off = skipDnsName(r, off) + 4;
+            if (off > r.length) return null;
+        }
+        List<InetAddress> out = new ArrayList<>(2);
+        for (int i = 0; i < answers && off + 10 <= r.length; i++) {
+            off = skipDnsName(r, off);
+            if (off + 10 > r.length) break;
+            int type = ((r[off] & 0xFF) << 8) | (r[off + 1] & 0xFF);
+            int rdlen = ((r[off + 8] & 0xFF) << 8) | (r[off + 9] & 0xFF);
+            off += 10;
+            if (type == 1 && rdlen == 4 && off + 4 <= r.length) {
+                try {
+                    out.add(InetAddress.getByAddress(
+                            new byte[]{r[off], r[off + 1], r[off + 2], r[off + 3]}));
+                } catch (Throwable ignored) {}
+            }
+            off += rdlen;
+        }
+        return out;
+    }
+
+    private static int skipDnsName(byte[] r, int off) {
+        while (off < r.length) {
+            int l = r[off] & 0xFF;
+            if (l == 0) return off + 1;
+            if ((l & 0xC0) == 0xC0) return off + 2;   // 压缩指针
+            off += 1 + l;
+        }
+        return r.length;
+    }
 
     /** 4.4 的默认 SSL 只启用 TLS1.0；这里给每个 socket 强制只开 TLS1.2（抖音侧只接受 1.2）。 */
     private static void forceTls12(SSLSocket s) {
