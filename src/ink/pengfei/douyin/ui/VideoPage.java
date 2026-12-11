@@ -951,16 +951,9 @@ public class VideoPage extends FrameLayout {
             tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
-            // 最左边是这一集的封面小图：按封面图自己的宽高摆，不留黑边
+            // 最左边是这一集的封面小图：统一按 3:4 摆格子（和卡片一致）
             int coverH = Ui.dp(c, 74);
-            float ratio = 0f;
-            if (ep != null && ep.coverWidth > 0 && ep.coverHeight > 0) {
-                ratio = ep.coverWidth / (float) ep.coverHeight;
-            } else if (ep != null && ep.videoWidth > 0 && ep.videoHeight > 0) {
-                ratio = ep.videoWidth / (float) ep.videoHeight;
-            }
-            if (ratio < 0.3f || ratio > 1.4f) ratio = 3f / 4f;
-            int coverW = Math.max(Ui.dp(c, 26), Math.round(coverH * ratio));
+            int coverW = Math.round(coverH * 3f / 4f);
             ImageView cover = new ImageView(c);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF232326);
