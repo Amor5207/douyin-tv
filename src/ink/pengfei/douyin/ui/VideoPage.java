@@ -414,8 +414,8 @@ public class VideoPage extends FrameLayout {
         // 文字可用宽度：屏宽 40%（不含左右内边距）
         int textBlockW = Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)) + Ui.dp(c, 28);
 
-        // 第一行：创作者名（只有文字，不带头像）
-        author = Ui.text(c, "", 13f, 0xEBFFFFFF, false);
+        // 第一行：创作者名（只有文字，不带头像），比标题大一号
+        author = Ui.text(c, "", 15f, 0xF2FFFFFF, false);
         author.setSingleLine(true);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ui.shadowText(author);
@@ -428,7 +428,7 @@ public class VideoPage extends FrameLayout {
         // 主标题阴影比副文字重一档，压在亮画面上也不糊
         desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         desc.setIncludeFontPadding(false);
-        bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 4), 0, 0));
+        bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
 
         // 第三行：播放时间
         meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
@@ -437,7 +437,7 @@ public class VideoPage extends FrameLayout {
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
         ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
         Ui.shadowMeta(time);
-        bottomText.addView(time, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
+        bottomText.addView(time, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
         addView(bottomText, new LayoutParams(textBlockW, -2, Gravity.BOTTOM | Gravity.START));
 
         rightRail = Ui.column(c);
@@ -966,7 +966,7 @@ public class VideoPage extends FrameLayout {
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 15f, 0xE6FFFFFF, false);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13.5f, 0xE6FFFFFF, false);
         body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);
