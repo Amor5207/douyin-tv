@@ -35,12 +35,13 @@ public final class VideoCache {
     private static final long PRELOAD_BYTES = 2048L * 1024L;
 
     private static SimpleCache instance;
-    private static final ExecutorService EXEC = Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(r, "dytv-preload");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.setDaemon(true);
-        return t;
-    });
+    private static final java.util.concurrent.ThreadPoolExecutor EXEC =
+            (java.util.concurrent.ThreadPoolExecutor) Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "dytv-preload");
+                t.setPriority(Thread.MIN_PRIORITY);
+                t.setDaemon(true);
+                return t;
+            });
     private static final AtomicInteger SEQ = new AtomicInteger();
     private static final java.util.concurrent.ConcurrentHashMap<String, CacheWriter> ACTIVE_WRITERS = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -150,8 +151,14 @@ public final class VideoCache {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
     }
 
-    public static void cancelPreload() {
-        SEQ.incrementAndGet();
+    /** 下一条视频的片段预载是不是全干完了：没有进行中的写入、也没有排队的任务。 */
+    public static boolean preloadIdle() {
+        return ACTIVE_WRITERS.isEmpty()
+                && EXEC.getActiveCount() == 0
+                && EXEC.getQueue().isEmpty();
+    }
+
+    public static void cancelPreload() {        SEQ.incrementAndGet();
         for (String key : new ArrayList<>(ACTIVE_WRITERS.keySet())) {
             CacheWriter w = ACTIVE_WRITERS.remove(key);
             if (w != null) {

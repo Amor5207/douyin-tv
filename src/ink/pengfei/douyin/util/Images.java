@@ -18,8 +18,8 @@ public final class Images {
     // 按核数取 3~4 个：2 核老电视给 3，够首屏铺满又不至于互相抢时间片
     private static final int POOL_SIZE = Math.max(3, Math.min(4,
             Runtime.getRuntime().availableProcessors()));
-    private static final java.util.concurrent.ExecutorService IMAGE_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(POOL_SIZE, r -> {
+    private static final java.util.concurrent.ThreadPoolExecutor IMAGE_POOL =
+            (java.util.concurrent.ThreadPoolExecutor) java.util.concurrent.Executors.newFixedThreadPool(POOL_SIZE, r -> {
                 Thread t = new Thread(r, "dytv-img");
                 t.setPriority(Thread.MIN_PRIORITY);
                 t.setDaemon(true);
@@ -59,6 +59,13 @@ public final class Images {
 
     public static int cacheCount() {
         return CACHE.snapshot().size();
+    }
+
+    /** 封面这块的活是不是全干完了：没有进行中的请求、也没有排队的。 */
+    public static boolean idle() {
+        return PENDING.isEmpty()
+                && IMAGE_POOL.getActiveCount() == 0
+                && IMAGE_POOL.getQueue().isEmpty();
     }
 
     public static void preload(final String url, final int widthPx) {

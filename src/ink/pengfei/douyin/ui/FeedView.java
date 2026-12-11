@@ -222,6 +222,29 @@ public class FeedView extends FrameLayout {
         handler.postDelayed(pendingPreload, PRELOAD_DELAY_MS);
     }
 
+    /**
+     * 冷启动第一次播放专用：不等首帧、不等缓冲，直接把相邻封面和下一条视频片段拉下来。
+     * 配合 VideoPage 的起播静默期，等这些活干完再真正起播。
+     */
+    private static boolean sStartupWarmed = false;
+
+    private void warmUpForStartup() {
+        if (index < 0 || items.isEmpty()) return;
+        for (int k : new int[]{index + 1, index + 2}) {
+            if (k < 0 || k >= items.size()) continue;
+            Aweme a = items.get(k);
+            if (a == null) continue;
+            String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
+            if (poster != null && !poster.isEmpty()) {
+                ink.pengfei.douyin.util.Images.preload(poster, 1280);
+            }
+        }
+        if (!App.get().store().preload() || index + 1 >= items.size()) return;
+        Aweme next1 = items.get(index + 1);
+        Aweme next2 = index + 2 < items.size() ? items.get(index + 2) : null;
+        VideoCache.preloadUpcoming(getContext(), next1, next2);
+    }
+
     private void preloadAround(int at) {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
@@ -1315,7 +1338,14 @@ public class FeedView extends FrameLayout {
             pages[curSlot].play();
         }
         if (App.get().store().preload() && index >= 0 && index + 1 < items.size()) {
-            schedulePreloadAround(index);
+            if (!sStartupWarmed) {
+                // 冷启动第一条：立刻把封面和下一条片段排上，起播静默期等的就是这些活
+                sStartupWarmed = true;
+                cancelPendingPreload();
+                handler.post(this::warmUpForStartup);
+            } else {
+                schedulePreloadAround(index);
+            }
         } else {
             preload(1 - curSlot, -1);
         }

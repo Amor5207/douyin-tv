@@ -809,6 +809,12 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void setAweme(Aweme a, boolean autoPlay) {
+        // 换片了就把起播静默期的等待作废，避免旧的回调把新片按静默规则拖住
+        if (quietActive) {
+            quietActive = false;
+            quietIdleTicks = 0;
+            handler.removeCallbacks(quietWatch);
+        }
         if (a != null) App.get().api().applyKnownLike(a);
         if (commentsOpen) {
             commentsOpen = false;
@@ -1400,38 +1406,55 @@ public class VideoPage extends FrameLayout {
     }
 
     /**
-     * 冷启动的第一个视频：先把首屏封面解码、下一条预载这些活干完，再开始播，
+     * 冷启动的第一个视频：等首屏封面解码、相邻封面预取、下一条视频片段预载全部干完再起播，
      * 起播后那几秒 cpu 就只归播放器用。之后每个视频都是立即起播。
      */
-    private static final long STARTUP_QUIET_MS = 2600L;
+    private static final long STARTUP_QUIET_MIN_MS = 700L;   // 至少让首屏请求有机会发出去
+    private static final long STARTUP_QUIET_MAX_MS = 6000L;  // 兜底：网络再慢也不能一直卡着不播
+    private static final long STARTUP_QUIET_POLL_MS = 120L;
+    private static final int STARTUP_QUIET_IDLE_TICKS = 2;   // 连续两次都空闲才算真干完
     private static boolean sFirstPlayHeld = false;
-    private long quietUntil = 0L;
-    private final Runnable quietKick = new Runnable() {
+    private boolean quietActive = false;
+    private int quietIdleTicks = 0;
+    private long quietStart = 0L;
+    private final Runnable quietWatch = new Runnable() {
         @Override public void run() {
-            if (wantPlay) play();
+            if (!quietActive) return;
+            if (!wantPlay) {
+                quietActive = false;
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            boolean elapsedEnough = now - quietStart >= STARTUP_QUIET_MIN_MS;
+            boolean idle = elapsedEnough
+                    && ink.pengfei.douyin.util.Images.idle()
+                    && ink.pengfei.douyin.util.VideoCache.preloadIdle();
+            quietIdleTicks = idle ? quietIdleTicks + 1 : 0;
+            if (quietIdleTicks >= STARTUP_QUIET_IDLE_TICKS
+                    || now - quietStart >= STARTUP_QUIET_MAX_MS) {
+                quietActive = false;
+                Diag.i("play", "startup quiet done after " + (now - quietStart) + "ms");
+                play();
+                return;
+            }
+            handler.postDelayed(this, STARTUP_QUIET_POLL_MS);
         }
     };
 
     public void play() {
-        final long now = SystemClock.uptimeMillis();
-        if (now < quietUntil) {
-            // 静默期内被再次调用（onResume、重复 play）也统一推到静默结束
-            handler.removeCallbacks(quietKick);
-            handler.postDelayed(quietKick, quietUntil - now + 16L);
-            return;
-        }
+        // 静默期内不再往下走，起播由 quietWatch 负责触发
+        if (quietActive) return;
         if (!sFirstPlayHeld && !standbyMode && item != null) {
             sFirstPlayHeld = true;
-            quietUntil = now + STARTUP_QUIET_MS;
-            // 静默期内非关键任务全速跑，静默结束后再给起播留 3 秒清场
-            ink.pengfei.douyin.util.Busy.defer(STARTUP_QUIET_MS + 3200L);
+            quietActive = true;
+            quietIdleTicks = 0;
+            quietStart = SystemClock.uptimeMillis();
             wantPlay = true;
             userPaused = false;
             rebufferPaused = false;
             showCoverMask();
             scheduleLoadingSpinner();
-            handler.removeCallbacks(quietKick);
-            handler.postDelayed(quietKick, STARTUP_QUIET_MS);
+            handler.postDelayed(quietWatch, STARTUP_QUIET_POLL_MS);
             return;
         }
         playNow();
@@ -1504,6 +1527,12 @@ public class VideoPage extends FrameLayout {
 
     private void pause(boolean silent) {
         wantPlay = false;
+        // 起播静默期被用户暂停就不要继续等后台任务了
+        if (quietActive) {
+            quietActive = false;
+            quietIdleTicks = 0;
+            handler.removeCallbacks(quietWatch);
+        }
         rebufferPaused = false;
         userPaused = !silent;
         stopTicker();
