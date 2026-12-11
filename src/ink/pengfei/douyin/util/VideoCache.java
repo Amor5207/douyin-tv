@@ -30,8 +30,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 只预取「下一条」开篇的一小段（够起播即可），不给每条视频额外挂两路大流量请求。
  */
 public final class VideoCache {
-    /** 硬上限：给足 192MB，超出部分由「剩余空间二分之一」这条兜底压回来。 */
-    private static final long MAX_BYTES = 192L * 1024L * 1024L;
+    /** 磁盘预算上限：大内存大屏机器 256MB，低端老盒子 96MB；再被「剩余空间二分之一」兜一层。 */
+    private static long maxBytes() {
+        return (ink.pengfei.douyin.ui.Ui.lowEnd() ? 96L : 256L) * 1024L * 1024L;
+    }
     /**
      * 预取片段的字节数：低端机（老盒子，堆 ≤64MB）只垫 1MB 且不预取再下一条——
      * 这类机器上 3MB 的缓存写入会和正在播的那一路抢带宽抢磁盘，开头卡、中间也容易缓冲。
@@ -78,15 +80,15 @@ public final class VideoCache {
     }
 
     /**
-     * 只分两档：空间够就给足 192MB（预载留得住，往下刷不再现拉），空间紧就退到 96MB。
+     * 就两档：空间够给 maxBytes()（预载留得住，往下刷不再现拉），空间紧退到 96MB。
      * 兜底：最多只占剩余空间的一半，最少留 48MB，免得又把电视塞满。
      */
     private static long cacheBudgetBytes(Context c) {
-        long budget = MAX_BYTES;
+        long budget = maxBytes();
         try {
             android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
             long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
-            budget = free > 1024L * 1024 * 1024 ? 192L * 1024 * 1024 : 96L * 1024 * 1024;
+            budget = free > 1024L * 1024 * 1024 ? maxBytes() : 96L * 1024 * 1024;
             long cap = free / 2L;
             if (cap < budget) budget = Math.max(48L * 1024 * 1024, cap);
         } catch (Throwable ignored) {}

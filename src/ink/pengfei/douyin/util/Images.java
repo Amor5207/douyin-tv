@@ -26,8 +26,13 @@ public final class Images {
                 return t;
             });
     private static final int MAX_IMAGE_BYTES = 6 * 1024 * 1024;
-    private static final int CACHE_BYTES = (int) Math.min(16L * 1024 * 1024,
-            Math.max(6L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 12L));
+    /**
+     * 缓存预算：低端机 12MB 上限（RGB_565 + 小图），大内存机 24MB。
+     * 全屏封面是 ARGB_8888 的 1080p（约 8MB/张），16MB 只能放两张，翻两下就重新下载。
+     */
+    private static final int CACHE_BYTES = (int) Math.min(
+            (ink.pengfei.douyin.ui.Ui.lowEnd() ? 12L : 24L) * 1024L * 1024L,
+            Math.max(6L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 10L));
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(CACHE_BYTES) {
         @Override protected int sizeOf(String key, Bitmap value) {
             return value == null || value.isRecycled() ? 0 : value.getByteCount();
@@ -206,7 +211,10 @@ public final class Images {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = sample;
             if (radiusPx == 0) {
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
+                // 全屏封面（widthPx 大）用 ARGB_8888：RGB_565 只有 16 位色，
+                // 渐变天空/暗部会出色带、发灰，看着就像被糊了一层。卡片小图仍用 565 省内存。
+                boolean big = widthPx >= 900 && !ink.pengfei.douyin.ui.Ui.lowEnd();
+                o.inPreferredConfig = big ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
             }
             Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             if (bmp != null) {
