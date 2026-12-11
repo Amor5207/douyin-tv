@@ -32,8 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class VideoCache {
     /** 硬上限：给足 192MB，超出部分由「剩余空间二分之一」这条兜底压回来。 */
     private static final long MAX_BYTES = 192L * 1024L * 1024L;
-    /** 预取量：640KB 足够起播那几秒，比原来的 2MB 省下三分之二流量和请求时长。 */
-    private static final long PRELOAD_BYTES = 640L * 1024L;
+    /** 下一条预取 1.5MB（够撑过起播和几秒播放），再下一条只垫 512KB（连滑两下也不至于空等）。 */
+    private static final long PRELOAD_BYTES_NEAR = 1536L * 1024L;
+    private static final long PRELOAD_BYTES_FAR = 512L * 1024L;
 
     private static SimpleCache instance;
     // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
@@ -177,15 +178,15 @@ public final class VideoCache {
         preloadUpcoming(c, next, null);
     }
 
-    /** 预载接下来的视频（一般只传下一条）。多的那条不再并发下载，省请求和带宽。 */
+    /** 预载接下来的视频：第一条按 1.5MB 足量垫，第二条只垫 512KB，串行跑不抢带宽。 */
     public static void preloadUpcoming(Context c, Aweme first, Aweme second) {
         if (!App.get().store().preload()) return;
         final int token = SEQ.incrementAndGet();
-        submitPreload(c, first, token);
-        if (second != null) submitPreload(c, second, token);
+        submitPreload(c, first, token, PRELOAD_BYTES_NEAR);
+        if (second != null) submitPreload(c, second, token, PRELOAD_BYTES_FAR);
     }
 
-    private static void submitPreload(Context c, Aweme item, final int token) {
+    private static void submitPreload(Context c, Aweme item, final int token, final long bytes) {
         if (item == null) return;
         final List<String> candidates = item.playCandidates(App.get().store().quality());
         String chosen = null;
@@ -205,13 +206,13 @@ public final class VideoCache {
             CacheWriter writer = null;
             try {
                 SimpleCache sc = cache(app);
-                if (sc.getCachedBytes(targetUrl, 0, PRELOAD_BYTES) >= PRELOAD_BYTES / 2) return;
+                if (sc.getCachedBytes(targetUrl, 0, bytes) >= bytes / 2) return;
                 CacheDataSource ds = new CacheDataSource.Factory()
                         .setCache(sc)
                         .setUpstreamDataSourceFactory(httpFactory())
                         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                         .createDataSourceForDownloading();
-                DataSpec spec = new DataSpec(Uri.parse(targetUrl), 0, PRELOAD_BYTES);
+                DataSpec spec = new DataSpec(Uri.parse(targetUrl), 0, bytes);
                 writer = new CacheWriter(ds, spec, null, null);
                 if (ACTIVE_WRITERS.putIfAbsent(targetUrl, writer) != null) return;
                 if (SEQ.get() == token) writer.cache();

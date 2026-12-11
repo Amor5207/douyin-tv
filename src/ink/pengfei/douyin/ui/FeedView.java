@@ -268,7 +268,8 @@ public class FeedView extends FrameLayout {
             }
         }
         if (!App.get().store().preload() || index + 1 >= items.size()) return;
-        VideoCache.preloadUpcoming(getContext(), items.get(index + 1), null);
+        VideoCache.preloadUpcoming(getContext(), items.get(index + 1),
+                index + 2 < items.size() ? items.get(index + 2) : null);
     }
 
     private void preloadAround(int at) {
@@ -290,10 +291,14 @@ public class FeedView extends FrameLayout {
                 return;
             }
             preload(1 - curSlot, at + 1);
-            // standby 解码器已经在替下一条缓冲了，别再对它发一路同源请求；
-            // 只有走不了 standby 的老设备才用缓存预取兜住起播。
-            if (!VideoPage.canUseStandbyDecoder()) {
-                VideoCache.preloadUpcoming(getContext(), items.get(at + 1), null);
+            // 下一条按 1.5MB 足量垫，再下一条只垫 512KB（连滑两下时也不至于空等）；
+            // standby 解码器已经在替下一条缓冲时就不再对它发一路同源请求。
+            if (VideoPage.canUseStandbyDecoder()) {
+                VideoCache.preloadUpcoming(getContext(), null,
+                        at + 2 < items.size() ? items.get(at + 2) : null);
+            } else {
+                VideoCache.preloadUpcoming(getContext(), items.get(at + 1),
+                        at + 2 < items.size() ? items.get(at + 2) : null);
             }
         }
     }

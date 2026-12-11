@@ -757,21 +757,12 @@ public class VideoPage extends FrameLayout {
         return col;
     }
 
-    /** 创作者面板的请求结果，5 分钟内复用：反复开关面板不再重复拉资料和首屏作品。 */
-    private static final java.util.Map<String, Object[]> CREATOR_CACHE = new java.util.HashMap<>();
-    private static final java.util.Map<String, Long> CREATOR_CACHE_AT = new java.util.HashMap<>();
-    private static final long CREATOR_CACHE_TTL_MS = 300000L;
-
+    /** 创作者面板和作者主页是同一组接口，缓存也共用一份（见 ProfileCache）。 */
     private void loadCreator(final String secUid) {
-        Object[] cached = null;
-        synchronized (CREATOR_CACHE) {
-            Long at = CREATOR_CACHE_AT.get(secUid);
-            if (at != null && System.currentTimeMillis() - at < CREATOR_CACHE_TTL_MS) {
-                cached = CREATOR_CACHE.get(secUid);
-            }
-        }
+        ink.pengfei.douyin.util.ProfileCache.Entry cached =
+                ink.pengfei.douyin.util.ProfileCache.get(secUid);
         if (cached != null) {
-            renderCreator(secUid, cached);
+            renderCreator(secUid, cached.profile, cached.page);
             return;
         }
         Async.run(new Async.Fn<Object[]>() {
@@ -783,27 +774,20 @@ public class VideoPage extends FrameLayout {
         }, (value, error) -> {
             if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
             if (value != null) {
-                synchronized (CREATOR_CACHE) {
-                    if (CREATOR_CACHE.size() > 24) {
-                        CREATOR_CACHE.clear();
-                        CREATOR_CACHE_AT.clear();
-                    }
-                    CREATOR_CACHE.put(secUid, value);
-                    CREATOR_CACHE_AT.put(secUid, System.currentTimeMillis());
-                }
+                ink.pengfei.douyin.util.ProfileCache.put(secUid,
+                        (ink.pengfei.douyin.model.UserProfile) value[0],
+                        (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1]);
             }
-            renderCreator(secUid, value);
+            renderCreator(secUid, value == null ? null : (ink.pengfei.douyin.model.UserProfile) value[0],
+                    value == null ? null : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1]);
         });
     }
 
-    private void renderCreator(String secUid, Object[] value) {
+    private void renderCreator(String secUid, ink.pengfei.douyin.model.UserProfile p,
+                               ink.pengfei.douyin.net.DouyinApi.AwemePage page) {
         if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
         {
             Context c = getContext();
-            ink.pengfei.douyin.model.UserProfile p = value == null ? null
-                    : (ink.pengfei.douyin.model.UserProfile) value[0];
-            ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
-                    : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
             List<Aweme> posts = new ArrayList<>();
             if (page != null && page.items != null) posts.addAll(page.items);
 
@@ -946,10 +930,10 @@ public class VideoPage extends FrameLayout {
         mixBody.addView(bar, bp);
     }
 
-    /** 合集列表缓存 5 分钟：同一合集反复点开不再重复拉。 */
+    /** 合集列表缓 3 分钟、最多留 3 个：一个月集动辄几十集，留多了纯占内存。 */
     private static final java.util.Map<String, List<Aweme>> MIX_CACHE = new java.util.HashMap<>();
     private static final java.util.Map<String, Long> MIX_CACHE_AT = new java.util.HashMap<>();
-    private static final long MIX_CACHE_TTL_MS = 300000L;
+    private static final long MIX_CACHE_TTL_MS = 180000L;
 
     private void loadMix(final String mixId) {
         List<Aweme> cached = null;
@@ -969,7 +953,7 @@ public class VideoPage extends FrameLayout {
             if (page != null && page.items != null) {
                 mixItems.addAll(page.items);
                 synchronized (MIX_CACHE) {
-                    if (MIX_CACHE.size() > 20) {
+                    if (MIX_CACHE.size() >= 3 && !MIX_CACHE.containsKey(mixId)) {
                         MIX_CACHE.clear();
                         MIX_CACHE_AT.clear();
                     }
@@ -1067,11 +1051,11 @@ public class VideoPage extends FrameLayout {
         return d <= 0f ? 1f : d;
     }
 
-    /** 评论首屏缓 90 秒：面板反复开关时不重复请求（同一批评论没必要拉多遍）。 */
+    /** 评论首屏缓 60 秒、最多 6 条视频：只为了反复开关同一个面板不重复请求，不做大池子。 */
     private static final java.util.Map<String, List<ink.pengfei.douyin.model.CommentItem>> COMMENT_CACHE =
             new java.util.HashMap<>();
     private static final java.util.Map<String, Long> COMMENT_CACHE_AT = new java.util.HashMap<>();
-    private static final long COMMENT_CACHE_TTL_MS = 90000L;
+    private static final long COMMENT_CACHE_TTL_MS = 60000L;
 
     private void loadComments(final Aweme a, final int gen) {
         List<ink.pengfei.douyin.model.CommentItem> cached = null;
@@ -1095,7 +1079,7 @@ public class VideoPage extends FrameLayout {
             if (list != null) {
                 rootComments.addAll(list);
                 synchronized (COMMENT_CACHE) {
-                    if (COMMENT_CACHE.size() > 40) {
+                    if (COMMENT_CACHE.size() >= 6 && !COMMENT_CACHE.containsKey(a.id)) {
                         COMMENT_CACHE.clear();
                         COMMENT_CACHE_AT.clear();
                     }

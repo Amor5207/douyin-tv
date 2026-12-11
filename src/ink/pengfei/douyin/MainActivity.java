@@ -688,9 +688,9 @@ public class MainActivity extends Activity implements FeedView.Host {
             } else if (firstPage) {
                 loadingLayer.setVisibility(View.GONE);
             }
-            if (size <= 5 && list != null && !list.isEmpty() && (grew || feedNoGrowthRetries < 1)) {
+            if (size <= 5 && list != null && !list.isEmpty() && (grew || feedNoGrowthRetries < 2)) {
                 if (!grew) feedNoGrowthRetries++;
-                // 补量别贴着上一次请求打（连发容易触发风控），隔 1.5 秒再补一次
+                // 补量别贴着上一次请求打（连发容易触发风控），隔 1.5 秒再补
                 handler.postDelayed(feedTopUp, 1500);
             }
         });

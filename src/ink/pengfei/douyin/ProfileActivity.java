@@ -149,19 +149,12 @@ public class ProfileActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    /** 同一作者 60 秒内复用上次结果：从视频页反复点进同一个主页不再重复拉资料和首屏作品。 */
-    private static final java.util.Map<String, Object[]> PAGE_CACHE = new java.util.HashMap<>();
-    private static final java.util.Map<String, Long> PAGE_CACHE_AT = new java.util.HashMap<>();
-    private static final long PAGE_CACHE_TTL_MS = 60000L;
-
+    /** 作者资料和首屏作品走 ProfileCache：和创作者侧栏共用一份，进入本页前刚看过就不再拉。 */
     private void load() {
-        Object[] cached = null;
-        synchronized (PAGE_CACHE) {
-            Long at = PAGE_CACHE_AT.get(secUid);
-            if (at != null && System.currentTimeMillis() - at < PAGE_CACHE_TTL_MS) cached = PAGE_CACHE.get(secUid);
-        }
+        ink.pengfei.douyin.util.ProfileCache.Entry cached =
+                ink.pengfei.douyin.util.ProfileCache.get(secUid);
         if (cached != null) {
-            applyLoaded(cached);
+            applyLoaded(cached.profile, cached.page);
             return;
         }
         Async.run(new Async.Fn<Object[]>() {
@@ -173,25 +166,16 @@ public class ProfileActivity extends Activity {
         }, new Async.Cb<Object[]>() {
             @Override public void done(Object[] value, Exception error) {
                 if (isFinishing()) return;
-                if (value != null) {
-                    synchronized (PAGE_CACHE) {
-                        if (PAGE_CACHE.size() > 20) {
-                            PAGE_CACHE.clear();
-                            PAGE_CACHE_AT.clear();
-                        }
-                        PAGE_CACHE.put(secUid, value);
-                        PAGE_CACHE_AT.put(secUid, System.currentTimeMillis());
-                    }
-                }
-                applyLoaded(value);
+                UserProfile p = value == null ? null : (UserProfile) value[0];
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
+                        : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
+                if (value != null) ink.pengfei.douyin.util.ProfileCache.put(secUid, p, page);
+                applyLoaded(p, page);
             }
         });
     }
 
-    private void applyLoaded(Object[] value) {
-        UserProfile p = value == null ? null : (UserProfile) value[0];
-        ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
-                : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
+    private void applyLoaded(UserProfile p, ink.pengfei.douyin.net.DouyinApi.AwemePage page) {
         posts.clear();
         if (page != null) {
             posts.addAll(page.items);
