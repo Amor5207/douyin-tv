@@ -42,6 +42,8 @@ public class DanmakuView extends View {
     private float cachedLineHeight;
     private float cachedPxPerMs;
     private int cachedWidth;
+    /** 临时倍速（长按/按下 2×）时弹幕跟着加速，1 = 正常。 */
+    private float speedBoost = 1f;
 
     public DanmakuView(Context c) {
         this(c, null);
@@ -70,7 +72,9 @@ public class DanmakuView extends View {
         stroke.setStrokeWidth(Math.max(2f, px / 9f));
         fill.setFakeBoldText(true);
         cachedLineHeight = px * 1.5f;
-        cachedPxPerMs = cachedWidth > 0 ? (cachedWidth + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] : 0f;
+        cachedPxPerMs = cachedWidth > 0
+                ? (cachedWidth + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
+                : 0f;
         setAlpha(ALPHAS[alphaIndex()] / 100f);
         setVisibility(enabled() ? VISIBLE : GONE);
         if (!enabled()) clear();
@@ -89,6 +93,16 @@ public class DanmakuView extends View {
     public void clear() {
         items.clear();
         lastFrame = 0;
+        invalidate();
+    }
+
+    public void setSpeedBoost(float value) {
+        float v = value <= 0f ? 1f : value;
+        if (v == speedBoost) return;
+        speedBoost = v;
+        cachedPxPerMs = cachedWidth > 0
+                ? (cachedWidth + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
+                : 0f;
         invalidate();
     }
 
@@ -121,7 +135,9 @@ public class DanmakuView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         cachedWidth = w;
-        cachedPxPerMs = w > 0 ? (w + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] : 0f;
+        cachedPxPerMs = w > 0
+                ? (w + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost
+                : 0f;
     }
 
     @Override
@@ -173,7 +189,7 @@ public class DanmakuView extends View {
         float dt = lastFrame == 0 || paused ? 0 : Math.min(64, now - lastFrame);
         lastFrame = now;
         float pxPerMs = cachedPxPerMs > 0 ? cachedPxPerMs
-                : (getWidth() + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()];
+                : (getWidth() + Ui.dp(getContext(), 180)) / 8800f * SPEEDS[speedIndex()] * speedBoost;
         float line = lineHeight();
         float top = topInsetPx + Ui.dp(getContext(), 4);
         Paint.FontMetrics fm = fill.getFontMetrics();

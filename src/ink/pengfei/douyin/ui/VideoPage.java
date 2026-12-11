@@ -434,8 +434,8 @@ public class VideoPage extends FrameLayout {
         Ui.shadowText(author);
         bottomText.addView(author, Ui.lp(-1, -2));
 
-        // 第二行：标题，最多两行（比时间行大一号，比创作者行小一号）
-        desc = Ui.text(c, "", 12.5f, 0xCCFFFFFF, false);
+        // 第二行：标题，最多两行
+        desc = Ui.text(c, "", 13f, 0xCCFFFFFF, false);
         desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // 主标题阴影比副文字重一档，压在亮画面上也不糊
@@ -557,9 +557,8 @@ public class VideoPage extends FrameLayout {
             box.addView(bar, bp);
         }
 
-        int screenW = c.getResources().getDisplayMetrics().widthPixels;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                Math.round(screenW * COMMENT_PANEL_RATIO), -1, Gravity.END);
+                sidePanelWidth(), -1, Gravity.END);
         // 触屏版：卡片贴满右侧全高，不留四周白边
         int m = touchUi ? 0 : Ui.dp(c, 14);
         lp.topMargin = m;
@@ -659,7 +658,13 @@ public class VideoPage extends FrameLayout {
         creatorPanel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         int sw = c.getResources().getDisplayMetrics().widthPixels;
         addView(creatorPanel, new FrameLayout.LayoutParams(
-                Math.round(sw * COMMENT_PANEL_RATIO), -1, Gravity.END));
+                sidePanelWidth(), -1, Gravity.END));
+    }
+
+    /** 右侧面板（评论 / 创作者 / 合集）统一宽度：最宽 400dp，窄屏按屏宽比例收。 */
+    private int sidePanelWidth() {
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        return Math.min(Ui.dp(getContext(), 400), Math.round(sw * COMMENT_PANEL_RATIO));
     }
 
     private void openCreatorPanel() {
@@ -785,7 +790,7 @@ public class VideoPage extends FrameLayout {
             }
             final List<Aweme> list = posts;
             // 大屏抖音的样子：三列、卡片之间不留缝、直角，右边贴屏幕边
-            int panelW = Math.round(c.getResources().getDisplayMetrics().widthPixels * COMMENT_PANEL_RATIO);
+            int panelW = sidePanelWidth();
             int cardW = Math.max(1, panelW / 3);
             int cardH = Math.round(cardW * 4f / 3f);
             LinearLayout row = null;
@@ -846,10 +851,8 @@ public class VideoPage extends FrameLayout {
         Ui.padding(mixBody, 0, 0, 0, 24);
         sv.addView(mixBody, new FrameLayout.LayoutParams(-1, -2));
         mixPanel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
-        int sw = c.getResources().getDisplayMetrics().widthPixels;
-        // 合集面板宽度固定 400dp（窄屏仍按比例收，不会比原来宽）
-        addView(mixPanel, new FrameLayout.LayoutParams(
-                Math.min(Ui.dp(c, 400), Math.round(sw * COMMENT_PANEL_RATIO)), -1, Gravity.END));
+        // 合集面板宽度和评论/创作者面板一致
+        addView(mixPanel, new FrameLayout.LayoutParams(sidePanelWidth(), -1, Gravity.END));
     }
 
     private void toggleMixPanel() {
@@ -1331,10 +1334,12 @@ public class VideoPage extends FrameLayout {
         } catch (Exception ignored) {}
     }
 
-    /** 触摸屏长按倍速：传 0 恢复成设置里的倍速。 */
+    /** 触摸屏临时倍速（按下即 2×）：传 0 恢复成设置里的倍速。 */
     public void setTempSpeed(float speed) {
         tempSpeed = speed <= 0f ? 0f : speed;
         applySpeed();
+        // 画面 2 倍速时弹幕也跟着快，否则弹幕会明显落后于画面
+        danmaku.setSpeedBoost(tempSpeed > 0f ? tempSpeed : 1f);
     }
 
     public float tempSpeed() {
@@ -1828,9 +1833,8 @@ public class VideoPage extends FrameLayout {
         if (!Ui.hasTouch(getContext())) return;
         if (open) {
             int sw = getResources().getDisplayMetrics().widthPixels;
-            int panelW = Math.round(sw * COMMENT_PANEL_RATIO);
-            // 合集面板是固定宽度，画面收窄要按它的实际宽度算，否则中间会露缝
-            if (mixOpen) panelW = Math.min(Ui.dp(getContext(), 400), panelW);
+            // 三个右侧面板宽度一样，画面收窄也按同一个宽度算
+            int panelW = sidePanelWidth();
             mediaClipWidth = Math.max(Ui.dp(getContext(), 160), sw - panelW);
         } else {
             mediaClipWidth = -1;
@@ -2549,14 +2553,21 @@ public class VideoPage extends FrameLayout {
 
     private final Runnable hideSeekFlash = new Runnable() {
         @Override public void run() {
+            // 先把设置读出来再收尾，避免中途设置变化导致误判
+            final int mode = seekMode();
             seekFlashActive = false;
             restoreSeekLayout();
-            if (seekMode() == 1) {   // 只有「常驻」才留着
+            if (mode == 1) {   // 常驻：一直留着
+                seek.animate().cancel();
                 seek.setAlpha(1f);
                 seek.setVisibility(VISIBLE);
                 return;
             }
-            // 不是常驻：跳转提示放完就收掉，不管控制层是否还开着（要它一直显示得开「播放条常驻」）
+            if (mode == 0) {   // 跟随菜单：交回控制层的显隐状态
+                applyChromeSettings();
+                return;
+            }
+            // 不显示：跳转提示放完就收掉
             seek.animate().cancel();
             seek.animate().alpha(0f).setDuration(200).withEndAction(() -> {
                 if (!seekFlashActive) seek.setVisibility(INVISIBLE);

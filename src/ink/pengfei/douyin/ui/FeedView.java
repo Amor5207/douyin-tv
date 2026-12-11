@@ -97,6 +97,7 @@ public class FeedView extends FrameLayout {
     private boolean arrowLongPressed;
     private boolean arrowHeld;
     private TextView seekHud;
+    private TextView speedHud;
     private int consecutiveErrors;
     private Runnable pendingErrorSkip;
     private final Runnable longPressSeek = this::beginLongSeek;
@@ -142,6 +143,8 @@ public class FeedView extends FrameLayout {
         for (int i = 0; i < 2; i++) {
             pages[i] = new VideoPage(c);
             pages[i].setVisibility(GONE);
+            // 新建页面就按当前设置把控制层状态摆好（播放条常驻/不显示在这里生效）
+            pages[i].applyChromeSettings();
             final VideoPage page = pages[i];
             page.setActions(new VideoPage.Actions() {
                 @Override public void onLike() { toggleLike(); }
@@ -559,7 +562,7 @@ public class FeedView extends FrameLayout {
             if (!p.isPlaying()) return;
             longSpeedOn = true;
             p.setTempSpeed(2f);
-            flash("2× 倍速播放中");
+            showSpeedHud("2× 倍速播放中");
         }
     };
 
@@ -612,8 +615,9 @@ public class FeedView extends FrameLayout {
                 longSpeedOn = false;
                 lastSeekAt = 0;
                 if (!hasFocus()) requestFocus();
+                // 按下即倍速，不等长按判定
                 handler.removeCallbacks(longSpeedTask);
-                handler.postDelayed(longSpeedTask, 520);
+                handler.post(longSpeedTask);
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = e.getX() - touchDownX;
@@ -621,7 +625,7 @@ public class FeedView extends FrameLayout {
                 float slop = Ui.dp(this, 14);
                 if (touchMode == TOUCH_IDLE) {
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
-                        handler.removeCallbacks(longSpeedTask);
+                        cancelTempSpeed();
                         touchMode = TOUCH_SEEK;
                         if (page != null) {
                             seekSpan = page.duration();
@@ -631,7 +635,7 @@ public class FeedView extends FrameLayout {
                             if (seekResume) page.pauseSilently();
                         }
                     } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
-                        handler.removeCallbacks(longSpeedTask);
+                        cancelTempSpeed();
                         touchMode = TOUCH_VERT;
                     }
                 }
@@ -658,8 +662,14 @@ public class FeedView extends FrameLayout {
                 if (longSpeedOn) {
                     longSpeedOn = false;
                     if (page != null) page.setTempSpeed(0f);
-                    touchMode = TOUCH_IDLE;
-                    return true;
+                    hideSpeedHud();
+                    // 按住是倍速；轻点还是要走单击（暂停/播放）
+                    boolean tap = touchMode == TOUCH_IDLE
+                            && Math.abs(dx) < slop && Math.abs(dy) < slop;
+                    if (!tap) {
+                        touchMode = TOUCH_IDLE;
+                        return true;
+                    }
                 }
                 if (touchMode == TOUCH_SEEK) {
                     if (page != null && seekSpan > 0) {
@@ -694,6 +704,7 @@ public class FeedView extends FrameLayout {
                 handler.removeCallbacks(longSpeedTask);
                 if (longSpeedOn && page != null) page.setTempSpeed(0f);
                 longSpeedOn = false;
+                hideSpeedHud();
                 if (touchMode == TOUCH_VERT && page != null) {
                     page.animate().translationY(0f).setDuration(150).start();
                 }
@@ -1166,6 +1177,38 @@ public class FeedView extends FrameLayout {
 
     private void hideSeekHud() {
         if (seekHud != null) seekHud.setVisibility(GONE);
+    }
+
+    /** 倍速提示放在屏幕上部，手指按住时不会挡在指头下面。 */
+    private void showSpeedHud(String msg) {
+        if (speedHud == null) {
+            speedHud = Ui.bold(getContext(), "", 16, 0xFFFFFFFF);
+            speedHud.setGravity(Gravity.CENTER);
+            speedHud.setBackground(Ui.round(getContext(), 0xEB1C1C1F, 24));
+            speedHud.setPadding(Ui.dp(getContext(), 24), Ui.dp(getContext(), 12),
+                    Ui.dp(getContext(), 24), Ui.dp(getContext(), 12));
+            LayoutParams p = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            p.topMargin = Ui.dp(getContext(), 86);
+            addView(speedHud, p);
+        }
+        speedHud.setText(msg);
+        speedHud.setVisibility(VISIBLE);
+    }
+
+    private void hideSpeedHud() {
+        if (speedHud != null) speedHud.setVisibility(GONE);
+    }
+
+    /** 手势一变成拖动/上下切，立刻撤掉按下倍速，避免一直 2× 播放。 */
+    private void cancelTempSpeed() {
+        handler.removeCallbacks(longSpeedTask);
+        if (longSpeedOn) {
+            longSpeedOn = false;
+            VideoPage p = pages[curSlot];
+            if (p != null) p.setTempSpeed(0f);
+        }
+        hideSpeedHud();
     }
 
     // ------------------------------------------------------------ menu
