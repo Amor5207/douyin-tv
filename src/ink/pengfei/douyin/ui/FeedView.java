@@ -203,43 +203,9 @@ public class FeedView extends FrameLayout {
                 }
                 @Override public void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {
                     if (posts == null || posts.isEmpty()) return;
-                    // 和「我的 - 喜欢」点作品走同一条路：独立播放页（左上角返回），可以接着往下翻作者作品
                     Aweme a = current();
-                    if (a == null || !App.get().api().loggedIn()) {
-                        // 游客没有登录态，播放页会跳登录，退回原来的页内列表
-                        String title = a == null || a.authorName == null ? "" : a.authorName.trim();
-                        pushSubList(posts, index, title.isEmpty() ? "作品" : title + "的作品");
-                        return;
-                    }
-                    final String secUid = a.authorSecUid == null ? "" : a.authorSecUid.trim();
-                    final Set<String> seen = new HashSet<>();
-                    for (Aweme p : posts) seen.add(p.id);
-                    Aweme last = posts.get(posts.size() - 1);
-                    final long[] cursor = {last.createTime > 0 ? last.createTime * 1000 : 0};
-                    final boolean[] hasMore = {!secUid.isEmpty()};
-                    ink.pengfei.douyin.PlayerActivity.Pager pager = secUid.isEmpty()
-                            ? null : new ink.pengfei.douyin.PlayerActivity.Pager() {
-                        @Override public boolean hasMore() {
-                            return hasMore[0];
-                        }
-
-                        @Override public List<Aweme> loadMore() throws Exception {
-                            if (!hasMore[0]) return Collections.emptyList();
-                            final long at = cursor[0];
-                            DouyinApi.AwemePage page = App.get().api().postPage(secUid, at);
-                            if (page == null) {
-                                hasMore[0] = false;
-                                return Collections.emptyList();
-                            }
-                            hasMore[0] = page.hasMore && page.nextCursor != at;
-                            cursor[0] = page.nextCursor;
-                            List<Aweme> added = new ArrayList<>();
-                            for (Aweme item : page.items) if (seen.add(item.id)) added.add(item);
-                            return added;
-                        }
-                    };
-                    ink.pengfei.douyin.PlayerActivity.openFeed(
-                            getContext(), posts, index, false, pager);
+                    String title = a == null || a.authorName == null ? "" : a.authorName.trim();
+                    pushSubList(posts, index, title.isEmpty() ? "作品" : title + "的作品");
                 }
                 @Override public void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName) {
                     pushSubList(episodes, index, mixName == null || mixName.trim().isEmpty() ? "合集" : mixName.trim());
