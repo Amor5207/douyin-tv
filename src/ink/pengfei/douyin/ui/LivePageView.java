@@ -59,12 +59,13 @@ public class LivePageView extends FrameLayout {
     private static final long FIRST_FRAME_TIMEOUT_MS = 6000L;
     private static final long ROOM_TIMEOUT_MS = 12000L;
     private static final long BUFFER_STALL_TIMEOUT_MS = 8000L;
+    /** 暂停超过这个时长，直播画面已落后，续播时重连接最新流而不是接着放旧缓冲。 */
+    private static final long LIVE_RESUME_RELOAD_MS = 6000L;
 
     private final android.widget.ImageView coverView;
     private final TextureView surface;
-    /** 暂停时贴住的最后一帧：直播 pause 会释放播放器，不贴就是黑屏。 */
-    private android.graphics.Bitmap holdFrame;
-    private boolean holdFrameShown;
+    /** 用户暂停的时刻：停太久直播已落后，恢复时直接重连最新流。 */
+    private long pauseAt;
     private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -182,49 +183,6 @@ public class LivePageView extends FrameLayout {
     private void hideCoverMask() {
         coverView.animate().cancel();
         coverView.setVisibility(GONE);
-    }
-
-    /** 暂停瞬间把当前画面抓成一帧贴到封面层（480 宽，随时可丢）。 */
-    private void holdPauseFrame() {
-        if (holdFrameShown || released || !renderedFirstFrame) return;
-        if (surface == null || !surface.isAvailable()) return;
-        int tw = surface.getWidth();
-        int th = surface.getHeight();
-        if (tw <= 0 || th <= 0) return;
-        int w = Math.min(480, tw);
-        int h = Math.max(1, Math.round(th * (w / (float) tw)));
-        android.graphics.Bitmap bmp;
-        try {
-            bmp = surface.getBitmap(w, h);
-        } catch (Throwable t) {
-            return;
-        }
-        if (bmp == null) return;
-        holdFrame = bmp;
-        holdFrameShown = true;
-        try {
-            // 铺在 surface 现在占的那块矩形里，比例和位置都对得上
-            LayoutParams slp = (LayoutParams) surface.getLayoutParams();
-            LayoutParams clp = new LayoutParams(slp.width, slp.height, slp.gravity);
-            clp.leftMargin = slp.leftMargin;
-            clp.topMargin = slp.topMargin;
-            clp.rightMargin = slp.rightMargin;
-            clp.bottomMargin = slp.bottomMargin;
-            coverView.setLayoutParams(clp);
-            coverView.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
-            coverView.setImageDrawable(new android.graphics.drawable.BitmapDrawable(getResources(), bmp));
-            coverView.setVisibility(VISIBLE);
-        } catch (Throwable ignored) {}
-    }
-
-    private void releaseHoldFrame() {
-        if (!holdFrameShown) return;
-        holdFrameShown = false;
-        holdFrame = null;
-        try {
-            coverView.setImageDrawable(null);
-            coverView.setVisibility(GONE);
-        } catch (Throwable ignored) {}
     }
 
     private void scheduleLoadingSpinner() {
@@ -822,7 +780,6 @@ public class LivePageView extends FrameLayout {
                     renderedFirstFrame = true;
                     cancelTimeouts();
                     surface.setAlpha(1f);
-                    releaseHoldFrame();
                     hideCoverMask();
                     hideLoadingSpinner();
                     if (actions != null) actions.onLivePlaying();
@@ -945,6 +902,17 @@ public class LivePageView extends FrameLayout {
             prepare();
             return;
         }
+        // 停太久再续播，画面会一直落后直播（FLV 没有追赶机制），直接重连接最新流
+        long pausedForMs = pauseAt > 0 ? android.os.SystemClock.elapsedRealtime() - pauseAt : 0L;
+        pauseAt = 0L;
+        if (player != null && pausedForMs > LIVE_RESUME_RELOAD_MS) {
+            releasePlayer();
+            showCoverMask();
+            scheduleLoadingSpinner();
+            startRoomTimeout();
+            prepare();
+            return;
+        }
         if (player != null) {
             player.setVolume(1f);
             player.setPlayWhenReady(true);
@@ -972,12 +940,20 @@ public class LivePageView extends FrameLayout {
         handler.removeCallbacks(hideInfo);
         handler.removeCallbacks(prepareTimeout);
         hideLoadingSpinner();
-        // 先抓住最后画面再释放播放器，否则老车机暂停就是一屏黑
-        if (!silent) holdPauseFrame();
-        releasePlayer();
         if (silent) {
+            // 切页或退后台：解码器和连接都放掉，回来重新起流
+            releasePlayer();
             applyInfoVisibilityNow(touchUi, false);
             return;
+        }
+        // 用户暂停：只停播放，不释放、也不动 surface 的 alpha，
+        // 最后一帧就留在 TextureView 上（和点播页同一条路，不额外抓帧）
+        pauseAt = android.os.SystemClock.elapsedRealtime();
+        if (player != null) {
+            try {
+                player.setPlayWhenReady(false);
+                player.pause();
+            } catch (Throwable ignored) {}
         }
         showInfo();
         if (!touchUi && !hasControlFocus()) focusCenterToggle();
@@ -1028,6 +1004,7 @@ public class LivePageView extends FrameLayout {
         handler.removeCallbacks(prepareTimeout);
         prepared = false;
         renderedFirstFrame = false;
+        pauseAt = 0L;
         if (player != null) {
             try { player.clearVideoTextureView(surface); } catch (Throwable ignored) {}
             try { player.stop(); } catch (Throwable ignored) {}
