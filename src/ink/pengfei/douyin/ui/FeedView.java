@@ -486,7 +486,7 @@ public class FeedView extends FrameLayout {
     private int touchMode = TOUCH_IDLE;
     private float touchDownX, touchDownY;
     private long seekBasePos, seekSpan, lastSeekAt;
-    private boolean seekResume, longSpeedOn;
+    private boolean seekResume, longSpeedOn, swallowTouch;
 
     private final Runnable longSpeedTask = new Runnable() {
         @Override public void run() {
@@ -504,16 +504,24 @@ public class FeedView extends FrameLayout {
         final VideoPage page = pages[curSlot];
         // 评论面板打开时，点面板以外的地方直接收起面板
         if (page != null && page.isCommentsOpen()) {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                if (!page.commentPanelContains(e.getX(), e.getY())) {
-                    page.closeComments();
-                    return true;
-                }
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN
+                    && !page.commentPanelContains(e.getX(), e.getY())) {
+                page.closeComments();
+                // 这一下的后续 MOVE/UP 全部吞掉，否则会被当成横滑/单击，把视频拖回开头
+                swallowTouch = true;
+                touchMode = TOUCH_IDLE;
+                return true;
             }
             return false;
         }
+        if (swallowTouch) {
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) swallowTouch = false;
+            return true;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                swallowTouch = false;
                 touchDownX = e.getX();
                 touchDownY = e.getY();
                 touchMode = TOUCH_IDLE;

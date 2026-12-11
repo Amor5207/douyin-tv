@@ -249,12 +249,15 @@ public class MePage extends ShellPage {
             }
             FrameLayout tab = buildTab(c, i);
             tabViews[i] = tab;
-            tabRow.addView(tab, Ui.margin(-2, Ui.dp(c, 36), 0, 0, Ui.dp(c, 10), 0));
+            // 等分整行宽度，菜单整体铺满
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
+            tabRow.addView(tab, tlp);
         }
-        tabRow.addView(new View(c), Ui.lp(0, 1, 1f));
+        col.addView(tabRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
-        tabRow.addView(tabSummary);
-        col.addView(tabRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 18)));
+        tabSummary.setGravity(Gravity.RIGHT);
+        tabSummary.setVisibility(View.GONE);
+        col.addView(tabSummary, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 14)));
 
         if (!logged && activeTab < 3) activeTab = TAB_RECENT;
         paintTabs();
@@ -289,9 +292,10 @@ public class MePage extends ShellPage {
         tab.addView(label, lpLabel);
 
         View underline = new View(c);
+        // 下横条铺满整个 tab 宽度
         FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                Ui.dp(c, 22), Ui.dp(c, 3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lpLine.bottomMargin = Ui.dp(c, 2);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 3), Gravity.BOTTOM);
+        lpLine.bottomMargin = 0;
         tab.addView(underline, lpLine);
 
         tabLabels[index] = label;
@@ -422,10 +426,14 @@ public class MePage extends ShellPage {
             tab.setScaleX(1f);
             tab.setScaleY(1f);
             if (focused) {
-                tab.setBackground(Ui.pill(c, Ui.FOCUS_FILL));
-                tabLabels[i].setTextColor(Ui.ON_FOCUS);
+                // 铺满后不再用胶囊底色，焦点用文字高亮 + 下横条表达
+                tab.setBackground(null);
+                tabLabels[i].setTextColor(Ui.TEXT);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
-                if (tabLines[i] != null) tabLines[i].setVisibility(View.INVISIBLE);
+                if (tabLines[i] != null) {
+                    tabLines[i].setBackground(Ui.round(c, Ui.TEXT, 2));
+                    tabLines[i].setVisibility(View.VISIBLE);
+                }
             } else {
                 tab.setBackground(null);
                 tabLabels[i].setTextColor(active ? Ui.ACCENT_TEXT : Ui.TEXT_3);
@@ -437,6 +445,15 @@ public class MePage extends ShellPage {
                 }
             }
             tabLabels[i].setText(TAB_NAMES[i]);
+        }
+        if (tabSummary != null) {
+            // 版本号从标签行里挪出来了，只在「关于」页露一行
+            if (activeTab == TAB_ABOUT) {
+                tabSummary.setText(UpdateManager.versionLabel(c));
+                tabSummary.setVisibility(View.VISIBLE);
+            } else {
+                tabSummary.setVisibility(View.GONE);
+            }
         }
     }
 

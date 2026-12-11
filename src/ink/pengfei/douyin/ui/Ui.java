@@ -670,11 +670,11 @@ public final class Ui {
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
 
-            int iconDp = overlay ? (hasTouch(c) ? 30 : 23) : 20;
+            int iconDp = overlay ? (hasTouch(c) ? 36 : 23) : 20;
             icon = new IconView(c, iconType, iconDp);
             if (overlay) {
                 iconBadge = new android.widget.FrameLayout(c);
-                int badgePx = dp(c, 44);
+                int badgePx = dp(c, hasTouch(c) ? 52 : 44);
                 android.widget.FrameLayout.LayoutParams iconLp =
                         new android.widget.FrameLayout.LayoutParams(dp(c, iconDp), dp(c, iconDp), Gravity.CENTER);
                 iconBadge.addView(icon, iconLp);
@@ -683,8 +683,9 @@ public final class Ui {
                 avatarView = new android.widget.ImageView(c);
                 avatarView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
                 avatarBox.addView(avatarView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                int avatarPx = dp(c, hasTouch(c) ? 50 : 44);
                 iconBadge.addView(avatarBox, new android.widget.FrameLayout.LayoutParams(
-                        badgePx, badgePx, Gravity.CENTER));
+                        avatarPx, avatarPx, Gravity.CENTER));
                 avatarBox.setVisibility(GONE);
                 addView(iconBadge, lp(badgePx, badgePx));
             } else {
@@ -723,7 +724,7 @@ public final class Ui {
             avatarBox.setVisibility(has ? VISIBLE : GONE);
             icon.setVisibility(has ? GONE : VISIBLE);
             if (has) {
-                ink.pengfei.douyin.util.Images.load(url, avatarView, dp(getContext(), 44), 0);
+                ink.pengfei.douyin.util.Images.load(url, avatarView, dp(getContext(), 50), 0);
             }
             repaint();
         }
