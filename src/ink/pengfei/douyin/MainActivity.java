@@ -314,7 +314,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void updateDockVisibility(boolean animate) {
         if (dockHost == null) return;
         boolean streamTab = selected == TAB_FEED || selected == TAB_LIVE;
-        final boolean show = !streamTab || dockOpen || streamChromeVisible;
+        // 触摸版顶栏常驻，不再跟着播放页控制层消失
+        final boolean show = Ui.hasTouch(this) || !streamTab || dockOpen || streamChromeVisible;
         dockHost.animate().cancel();
         if (!animate) {
             dockHost.setAlpha(show ? 1f : 0f);

@@ -130,14 +130,21 @@ public final class Ui {
     private static int sSysDensityDpi = -1;
 
     /** 有触摸屏的机器（车机、平板、手机）走触摸交互；电视盒子/电视没有触摸屏，行为完全不变。 */
+    private static int sTouch = -1;
+
     public static boolean hasTouch(android.content.Context c) {
         if (c == null) return false;
+        // hasSystemFeature 在 4.4 上是一次 Binder 调用，卡片测量/绘制里调用极频繁，缓存一次
+        int cached = sTouch;
+        if (cached >= 0) return cached == 1;
+        boolean touch = false;
         try {
-            return c.getPackageManager().hasSystemFeature(
+            touch = c.getPackageManager().hasSystemFeature(
                     android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
         } catch (Throwable ignored) {
-            return false;
         }
+        sTouch = touch ? 1 : 0;
+        return touch;
     }
 
     /** 强制保持横屏（含反向横屏）；触摸设备允许跟随传感器正反旋转。 */

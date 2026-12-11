@@ -15,8 +15,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 public final class Images {
+    // 老设备 CPU 核少，线程开太多只会互相抢时间片；按核数取 2~3 个
+    private static final int POOL_SIZE = Math.max(2, Math.min(3,
+            Runtime.getRuntime().availableProcessors()));
     private static final java.util.concurrent.ExecutorService IMAGE_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+            java.util.concurrent.Executors.newFixedThreadPool(POOL_SIZE, r -> {
                 Thread t = new Thread(r, "dytv-img");
                 t.setPriority(Thread.MIN_PRIORITY);
                 t.setDaemon(true);
@@ -30,6 +33,19 @@ public final class Images {
             return value == null || value.isRecycled() ? 0 : value.getByteCount();
         }
     };
+    /** 同一个 URL 正在加载时，后来的请求挂在这里等结果，避免重复下载和解码。 */
+    private static final java.util.Map<String, java.util.List<Runnable>> PENDING =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 下载/解码失败过的 key，短时间内不再重复尝试。 */
+    private static final java.util.Map<String, Long> FAILED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long FAIL_TTL_MS = 30_000L;
+    /** 触摸版滚动时不做淡入动画：老 GPU 上省掉大量临时重绘。 */
+    private static volatile boolean noFade = false;
+
+    public static void setNoFade(boolean value) {
+        noFade = value;
+    }
 
     private Images() {}
 
@@ -49,7 +65,22 @@ public final class Images {
         if (url == null || url.isEmpty()) return;
         final String key = url + "#" + widthPx + "#0";
         if (CACHE.get(key) != null) return;
-        IMAGE_POOL.execute(() -> fetchAndDecode(url, key, widthPx, 0));
+        if (recentlyFailed(key)) return;
+        synchronized (PENDING) {
+            if (PENDING.containsKey(key)) return;
+            PENDING.put(key, new java.util.ArrayList<Runnable>(1));
+        }
+        IMAGE_POOL.execute(() -> {
+            final Bitmap loaded = fetchAndDecode(url, key, widthPx, 0);
+            if (loaded == null) markFailed(key);
+            java.util.List<Runnable> pending;
+            synchronized (PENDING) {
+                pending = PENDING.remove(key);
+            }
+            if (pending != null) {
+                for (Runnable r : pending) Async.ui(r);
+            }
+        });
     }
 
     public static void load(final String url, final ImageView view, final int widthPx, final int radiusPx) {
@@ -63,24 +94,67 @@ public final class Images {
             view.setImageBitmap(cached);
             return;
         }
+        if (recentlyFailed(key)) {
+            view.setImageDrawable(null);
+            return;
+        }
         view.setImageDrawable(null);
+        // 加入同 key 的等待队列：只让第一个请求真正下载解码
+        Runnable apply = () -> {
+            final Bitmap loaded = CACHE.get(key);
+            if (loaded != null && !loaded.isRecycled() && key.equals(view.getTag())) {
+                view.animate().cancel();
+                if (!noFade) {
+                    view.setAlpha(0f);
+                    view.setImageBitmap(loaded);
+                    view.animate().alpha(1f).setDuration(160)
+                            .setInterpolator(ink.pengfei.douyin.ui.Ui.ease()).start();
+                } else {
+                    view.setAlpha(1f);
+                    view.setImageBitmap(loaded);
+                }
+            }
+        };
+        synchronized (PENDING) {
+            java.util.List<Runnable> list = PENDING.get(key);
+            if (list != null) {
+                list.add(apply);
+                return;
+            }
+            list = new java.util.ArrayList<>(2);
+            list.add(apply);
+            PENDING.put(key, list);
+        }
         IMAGE_POOL.execute(() -> {
             final Bitmap loaded = fetchAndDecode(url, key, widthPx, radiusPx);
-            Async.ui(() -> {
-                if (loaded != null && !loaded.isRecycled() && key.equals(view.getTag())) {
-                    view.animate().cancel();
-                    if (view.isShown()) {
-                        view.setAlpha(0f);
-                        view.setImageBitmap(loaded);
-                        view.animate().alpha(1f).setDuration(160)
-                                .setInterpolator(ink.pengfei.douyin.ui.Ui.ease()).start();
-                    } else {
-                        view.setAlpha(1f);
-                        view.setImageBitmap(loaded);
-                    }
-                }
-            });
+            java.util.List<Runnable> pending;
+            synchronized (PENDING) {
+                pending = PENDING.remove(key);
+            }
+            if (loaded == null) {
+                markFailed(key);
+                return;
+            }
+            // 等待队列里可能有多个 view，各自 setTag 校验后自己上屏
+            if (pending != null) {
+                for (Runnable r : pending) Async.ui(r);
+            } else {
+                Async.ui(apply);
+            }
         });
+    }
+
+    private static boolean recentlyFailed(String key) {
+        Long at = FAILED.get(key);
+        if (at == null) return false;
+        if (System.currentTimeMillis() - at < FAIL_TTL_MS) return true;
+        FAILED.remove(key);
+        return false;
+    }
+
+    private static void markFailed(String key) {
+        if (FAILED.size() > 256) FAILED.clear();
+        FAILED.put(key, System.currentTimeMillis());
     }
 
     private static Bitmap fetchAndDecode(String url, String key, int widthPx, int radiusPx) {

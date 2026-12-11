@@ -57,6 +57,8 @@ public class App extends Application {
         });
         store = new Store(this);
         api = new DouyinApi(new CookieStore(this));
+        // 触摸版滚动列表很长，逐张淡入在老 GPU 上很费，直接上屏
+        ink.pengfei.douyin.util.Images.setNoFade(ink.pengfei.douyin.ui.Ui.hasTouch(this));
         try {
             android.content.SharedPreferences up = getSharedPreferences("update_prefs", MODE_PRIVATE);
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);

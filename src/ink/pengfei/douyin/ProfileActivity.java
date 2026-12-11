@@ -131,7 +131,10 @@ public class ProfileActivity extends Activity {
         FocusScrollView sv = new FocusScrollView(this);
         sv.setFillViewport(true);
         LinearLayout col = Ui.column(this);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
         col.setPadding(Ui.dp(this, 54), Ui.dp(this, 26), Ui.dp(this, 54), Ui.dp(this, 30));
+        sv.setClipToPadding(false);
         sv.addView(col, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         Ui.enter(col, 0, 12, 200);
@@ -228,7 +231,10 @@ public class ProfileActivity extends Activity {
             grid.setOnPick(card -> PlayerActivity.openFeed(ProfileActivity.this,
                     posts, (Integer) card.payload, false, makePager(grid, title)));
             grid.setOnNearEnd(() -> loadMorePosts(grid, title));
-            col.addView(grid, Ui.lp(-1, -2));
+            // 触摸版作品卡片铺满屏幕左右，和「我的」页一致
+            col.addView(grid, Ui.hasTouch(this)
+                    ? Ui.margin(-1, -2, -Ui.dp(this, 54), 0, -Ui.dp(this, 54), 0)
+                    : Ui.lp(-1, -2));
             if (hasMorePosts && posts.size() <= 18) loadMorePosts(grid, title);
         }
         content.addView(sv, new FrameLayout.LayoutParams(

@@ -124,9 +124,32 @@ public class PlayerActivity extends Activity implements FeedView.Host {
         hint.setVisibility(View.GONE);
         root.addView(hint, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Ui.hasTouch(this)) addTouchBackButton(root);
         setContentView(root);
         feed.requestFocus();
         load();
+    }
+
+    /** 触摸设备（车机/平板）没有返回键：左上角常驻一个返回按钮，点一下退出播放页。 */
+    private void addTouchBackButton(FrameLayout root) {
+        FrameLayout box = new FrameLayout(this);
+        int boxPx = Ui.dp(this, 46);
+        box.setClickable(true);
+        box.setFocusable(false);
+        box.setContentDescription("返回");
+        ink.pengfei.douyin.ui.IconView icon =
+                new ink.pengfei.douyin.ui.IconView(this, ink.pengfei.douyin.ui.IconView.BACK, 26);
+        icon.setColor(0xFFFFFFFF);
+        icon.setFocusable(false);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 26), Ui.dp(this, 26), Gravity.CENTER);
+        box.addView(icon, ilp);
+        box.setOnClickListener(v -> finish());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(boxPx, boxPx, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = Ui.dp(this, 10);
+        lp.topMargin = Ui.dp(this, 8);
+        root.addView(box, lp);
+        box.bringToFront();
     }
 
     private void load() {

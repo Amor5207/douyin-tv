@@ -298,6 +298,8 @@ public class FeedView extends FrameLayout {
             closeMenu(true);
             return true;
         }
+        // 触摸版控制层常显、也不会真正隐藏，这里不能再吞掉返回键
+        if (Ui.hasTouch(getContext())) return false;
         VideoPage curPage = pages[curSlot];
         if (curPage != null && curPage.isChromeVisible()) {
             curPage.hideChromeImmediately(restoreFocus);
