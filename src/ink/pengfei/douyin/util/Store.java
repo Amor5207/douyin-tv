@@ -104,6 +104,7 @@ public final class Store {
             a.id = o.optString("id");
             a.desc = o.optString("desc");
             a.cover = o.optString("cover");
+            a.originCover = o.optString("originCover");
             a.authorName = o.optString("author");
             a.authorUid = o.optString("authorUid", "");
             a.authorSecUid = o.optString("secUid");
@@ -140,6 +141,7 @@ public final class Store {
         o.put("id", a.id);
         o.put("desc", a.desc);
         o.put("cover", a.cover);
+        o.put("originCover", a.originCover);
         o.put("author", a.authorName);
         o.put("authorUid", a.authorUid);
         o.put("secUid", a.authorSecUid);

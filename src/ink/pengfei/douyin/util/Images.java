@@ -195,7 +195,9 @@ public final class Images {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
-            int cap = widthPx > 420 ? Math.min(widthPx, 960) : 420;
+            // 上限给到 1600：全屏封面在 1080p/720p 电视上不会被二次放大发虚；
+            // 卡片传进来的宽度本来就小，不受这个上限影响。
+            int cap = widthPx > 420 ? Math.min(widthPx, 1600) : 420;
             int targetWidth = widthPx > 0 ? Math.min(widthPx, cap) : 420;
             int sample = 1;
             if (bounds.outWidth > 0) {
