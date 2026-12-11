@@ -58,7 +58,8 @@ public class SearchPage extends ShellPage {
     private boolean hasMore = false;
     private boolean loading = false;
     private int searchGeneration = 0;
-    private boolean qrExpanded = true;
+    /** 扫码输入默认收起，需要时点「手机扫码输入」再展开。 */
+    private boolean qrExpanded = false;
 
     public SearchPage(Context c, ShellHost host) {
         super(c);
