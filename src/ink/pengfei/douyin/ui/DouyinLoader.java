@@ -3,22 +3,30 @@ package ink.pengfei.douyin.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 
 /**
- * 抖音官方那款加载动画：左右两个小白球相向移动，移动过程中沿竖直方向压扁再复原，
- * 两个球相交时叠在一起，随后交换位置，如此反复。
- * 只用一个 Paint + 自绘循环，不用 ValueAnimator，老机器上开销也小。
+ * 抖音官方那款加载动画：青色、红色两颗等大球相切起步，相向移动，移动中压扁到 0.5 再复原，
+ * 两球重叠的区域压成黑色，相遇后交换位置，下一轮反向。
+ * 只用一个 Paint 组 + 自绘循环，不挂 ValueAnimator；交集 Path 复用，只在两球真正相交时才求交。
  */
 public class DouyinLoader extends View {
-    /** 每段动画：先停顿一下，再平移+压扁。 */
+    /** 每段动画：先停顿一下，再平移 + 压扁。 */
     private static final int WAIT = 160;
     private static final int MOVE = 380;
     private static final int CYCLE = WAIT + MOVE;
 
+    private static final int COLOR_CYAN = 0xFF25F4EE;
+    private static final int COLOR_RED = 0xFFFE2C55;
+    private static final int COLOR_BLACK = 0xFF000000;
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path pathA = new Path();
+    private final Path pathB = new Path();
+    private final Path inter = new Path();
     private long startTime;
     private boolean running;
 
@@ -37,7 +45,6 @@ public class DouyinLoader extends View {
     public DouyinLoader(Context c, AttributeSet attrs) {
         super(c, attrs);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFFFFFFF);
         setWillNotDraw(false);
     }
 
@@ -54,7 +61,7 @@ public class DouyinLoader extends View {
         if (size <= 0) return;
         float cx = getWidth() / 2f;
         float cy = getHeight() / 2f;
-        float r = size * 0.17f;            // 球的半径，两球相切时总跨度 4r
+        float r = size * 0.17f;            // 球半径，两球相切时总跨度 4r
 
         long elapsed = SystemClock.uptimeMillis() - startTime;
         long cycles = elapsed / CYCLE;
@@ -64,21 +71,33 @@ public class DouyinLoader extends View {
             float t = (phase - WAIT) / (float) MOVE;
             p = (1f - (float) Math.cos(Math.PI * t)) / 2f;   // 缓入缓出
         }
-        boolean ltr = cycles % 2 == 0;      // 每个周期换一次方向，看起来不会断
-        float move = 2f * r * p;            // 每个球的位移量
-        float ax = ltr ? cx - r + move : cx + r - move;
-        float bx = ltr ? cx + r - move : cx - r + move;
-        // 移动时压扁到 0.5 再复原
+        boolean ltr = cycles % 2 == 0;      // 每周期换一次方向，画面不断
+        float move = 2f * r * p;
+        float cyanX = ltr ? cx - r + move : cx + r - move;
+        float redX = ltr ? cx + r - move : cx - r + move;
         float squash = 1f - 0.5f * (float) Math.sin(Math.PI * p);
 
-        drawBall(canvas, ax, cy, r, squash);
-        drawBall(canvas, bx, cy, r, squash);
+        paint.setColor(COLOR_CYAN);
+        drawBall(canvas, cyanX, cy, r, squash, paint);
+        paint.setColor(COLOR_RED);
+        drawBall(canvas, redX, cy, r, squash, paint);
+
+        // 只有两球真正交叠时才构造交集，相切/分离时跳过求交
+        if (Math.abs(cyanX - redX) < 2f * r) {
+            pathA.reset();
+            pathB.reset();
+            pathA.addCircle(cyanX, cy, r, Path.Direction.CCW);
+            pathB.addCircle(redX, cy, r, Path.Direction.CCW);
+            inter.op(pathA, pathB, Path.Op.INTERSECT);
+            paint.setColor(COLOR_BLACK);
+            canvas.drawPath(inter, paint);
+        }
     }
 
-    private void drawBall(Canvas canvas, float x, float cy, float r, float squash) {
+    private void drawBall(Canvas canvas, float x, float cy, float r, float squash, Paint p) {
         canvas.save();
         canvas.scale(squash, 1f, x, cy);
-        canvas.drawCircle(x, cy, r, paint);
+        canvas.drawCircle(x, cy, r, p);
         canvas.restore();
     }
 

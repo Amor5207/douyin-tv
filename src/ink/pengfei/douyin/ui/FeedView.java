@@ -625,7 +625,8 @@ public class FeedView extends FrameLayout {
                 float slop = Ui.dp(this, 14);
                 if (touchMode == TOUCH_IDLE) {
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
-                        cancelTempSpeed();
+                        // 左右拖进度条不打断长按倍速，只是取消还没触发的长按任务
+                        handler.removeCallbacks(longSpeedTask);
                         touchMode = TOUCH_SEEK;
                         if (page != null) {
                             seekSpan = page.duration();
