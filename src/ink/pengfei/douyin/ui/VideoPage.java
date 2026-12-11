@@ -787,7 +787,7 @@ public class VideoPage extends FrameLayout {
             // 大屏抖音的样子：三列、卡片之间不留缝、直角，右边贴屏幕边
             int panelW = Math.round(c.getResources().getDisplayMetrics().widthPixels * COMMENT_PANEL_RATIO);
             int cardW = Math.max(1, panelW / 3);
-            int cardH = Math.round(cardW * 4f / 3f);
+            int cardH = Math.round(cardW * 16f / 9f);
             LinearLayout row = null;
             for (int i = 0; i < list.size(); i++) {
                 if (i % 3 == 0) {
@@ -937,7 +937,7 @@ public class VideoPage extends FrameLayout {
             row.setClickable(true);
             row.setClipChildren(false);
             ink.pengfei.douyin.compat.Compat.noFocusHighlight(row);
-            Ui.padding(row, 22, 12, 18, 12);
+            Ui.padding(row, 22, 8, 18, 8);
             row.setBackground(Ui.round(c, playing ? 0x1AFFFFFF : 0x00000000, 10));
 
             TextView no = Ui.text(c, "第" + (i + 1) + "集", 12f,
@@ -950,14 +950,17 @@ public class VideoPage extends FrameLayout {
             tv.setMaxLines(2);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
-            // 最左边是这一集的封面小图
-            int coverW = Ui.dp(c, 86);
-            int coverH = Ui.dp(c, 50);
+            // 最左边是这一集的封面小图：按视频本身的竖屏比例，不裁切
+            int coverH = Ui.dp(c, 74);
+            float ratio = ep != null && ep.videoWidth > 0 && ep.videoHeight > 0
+                    ? (float) ep.videoWidth / ep.videoHeight : 9f / 16f;
+            if (ratio < 0.35f || ratio > 1.2f) ratio = 9f / 16f;
+            int coverW = Math.max(Ui.dp(c, 26), Math.round(coverH * ratio));
             ImageView cover = new ImageView(c);
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
             cover.setBackgroundColor(0xFF232326);
             String coverUrl = ep == null || ep.cover == null ? "" : ep.cover;
-            if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, Ui.dp(c, 6));
+            if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, 0);
             LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);
             clp.rightMargin = Ui.dp(c, 10);
             row.addView(cover, clp);
