@@ -502,6 +502,16 @@ public class FeedView extends FrameLayout {
     private boolean handleTouch(MotionEvent e) {
         if (overlayOpen()) return false;
         final VideoPage page = pages[curSlot];
+        // 评论面板打开时，点面板以外的地方直接收起面板
+        if (page != null && page.isCommentsOpen()) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (!page.commentPanelContains(e.getX(), e.getY())) {
+                    page.closeComments();
+                    return true;
+                }
+            }
+            return false;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 touchDownX = e.getX();

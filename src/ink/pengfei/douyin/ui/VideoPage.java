@@ -408,7 +408,6 @@ public class VideoPage extends FrameLayout {
         details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
         bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
-        if (touchUi) bottomText.setVisibility(GONE);
 
         rightRail = Ui.column(c);
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -475,6 +474,15 @@ public class VideoPage extends FrameLayout {
 
     public boolean isCommentsOpen() {
         return commentsOpen;
+    }
+
+    /** 触摸点是否落在评论面板里（用于点击别处收起面板）。 */
+    public boolean commentPanelContains(float fx, float fy) {
+        if (commentPanel == null || commentPanel.getVisibility() != VISIBLE) return false;
+        float x = commentPanel.getLeft() + getX();
+        float y = commentPanel.getTop() + getY() + getTranslationY();
+        return fx >= x && fx <= x + commentPanel.getWidth()
+                && fy >= y && fy <= y + commentPanel.getHeight();
     }
 
     private void toggleComments() {
@@ -618,6 +626,8 @@ public class VideoPage extends FrameLayout {
     private View commentRow(ink.pengfei.douyin.model.CommentItem ci) {
         final Context c = getContext();
         LinearLayout row = Ui.row(c);
+        // 头像贴行首（顶部对齐），不随正文长短竖直居中
+        row.setGravity(Gravity.TOP);
         row.setFocusable(true);
         row.setClickable(true);
         row.setClipChildren(false);
@@ -1530,8 +1540,8 @@ public class VideoPage extends FrameLayout {
     private View[] chromeGroup() {
         boolean touchUi = Ui.hasTouch(getContext());
         if (touchUi) {
-            // 触屏版不显示底部那行文字，也不再有渐变；只留右栏和进度条
-            return new View[]{rightRail, centerToggle, seek};
+            // 触屏版没有渐变，但底部标题行保留
+            return new View[]{bottomText, rightRail, centerToggle, seek};
         }
         boolean keepSeek = false;
         try {

@@ -75,6 +75,8 @@ public class PosterCard extends LinearLayout {
         LinearLayout.LayoutParams tp = Ui.lp(cardW, -2);
         tp.topMargin = Ui.dp(c, 7);
         addView(titleView, tp);
+        // 触屏版卡片只留封面，不显示下面的标题
+        if (touchUi) titleView.setVisibility(GONE);
 
         setFocusable(true);
         setOnFocusChangeListener((v, hasFocus) -> {
