@@ -15,8 +15,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 public final class Images {
-    // 老设备 CPU 核少，线程开太多只会互相抢时间片；按核数取 2~3 个
-    private static final int POOL_SIZE = Math.max(2, Math.min(3,
+    // 按核数取 3~4 个：2 核老电视给 3，够首屏铺满又不至于互相抢时间片
+    private static final int POOL_SIZE = Math.max(3, Math.min(4,
             Runtime.getRuntime().availableProcessors()));
     private static final java.util.concurrent.ExecutorService IMAGE_POOL =
             java.util.concurrent.Executors.newFixedThreadPool(POOL_SIZE, r -> {
@@ -39,7 +39,7 @@ public final class Images {
     /** 下载/解码失败过的 key，短时间内不再重复尝试。 */
     private static final java.util.Map<String, Long> FAILED =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long FAIL_TTL_MS = 30_000L;
+    private static final long FAIL_TTL_MS = 8_000L;
     /** 触摸版滚动时不做淡入动画：老 GPU 上省掉大量临时重绘。 */
     private static volatile boolean noFade = false;
 
@@ -101,8 +101,9 @@ public final class Images {
         view.setImageDrawable(null);
         // 加入同 key 的等待队列：只让第一个请求真正下载解码
         Runnable apply = () -> {
+            if (!key.equals(view.getTag())) return;
             final Bitmap loaded = CACHE.get(key);
-            if (loaded != null && !loaded.isRecycled() && key.equals(view.getTag())) {
+            if (loaded != null && !loaded.isRecycled()) {
                 view.animate().cancel();
                 if (!noFade) {
                     view.setAlpha(0f);
@@ -113,6 +114,9 @@ public final class Images {
                     view.setAlpha(1f);
                     view.setImageBitmap(loaded);
                 }
+            } else {
+                // 这次没拿到图：保持空白，不留上一张的残影，等下次绑定重试
+                view.setImageDrawable(null);
             }
         };
         synchronized (PENDING) {
@@ -127,15 +131,12 @@ public final class Images {
         }
         IMAGE_POOL.execute(() -> {
             final Bitmap loaded = fetchAndDecode(url, key, widthPx, radiusPx);
+            if (loaded == null) markFailed(key);
             java.util.List<Runnable> pending;
             synchronized (PENDING) {
                 pending = PENDING.remove(key);
             }
-            if (loaded == null) {
-                markFailed(key);
-                return;
-            }
-            // 等待队列里可能有多个 view，各自 setTag 校验后自己上屏
+            // 不管成功失败都要唤醒队列，否则等着的封面会一直空着
             if (pending != null) {
                 for (Runnable r : pending) Async.ui(r);
             } else {
@@ -157,7 +158,19 @@ public final class Images {
         FAILED.put(key, System.currentTimeMillis());
     }
 
+    /** 网络偶发抖动很常见，失败再给一次机会，成功率高很多又不至于拖慢首屏。 */
     private static Bitmap fetchAndDecode(String url, String key, int widthPx, int radiusPx) {
+        Bitmap first = fetchOnce(url, key, widthPx, radiusPx);
+        if (first != null) return first;
+        try {
+            Thread.sleep(180L);
+        } catch (InterruptedException e) {
+            return null;
+        }
+        return fetchOnce(url, key, widthPx, radiusPx);
+    }
+
+    private static Bitmap fetchOnce(String url, String key, int widthPx, int radiusPx) {
         Bitmap cached = CACHE.get(key);
         if (cached != null && !cached.isRecycled()) return cached;
         try {
