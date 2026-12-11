@@ -787,7 +787,7 @@ public class VideoPage extends FrameLayout {
             // 大屏抖音的样子：三列、卡片之间不留缝、直角，右边贴屏幕边
             int panelW = Math.round(c.getResources().getDisplayMetrics().widthPixels * COMMENT_PANEL_RATIO);
             int cardW = Math.max(1, panelW / 3);
-            int cardH = Math.round(cardW * 16f / 9f);
+            int cardH = Math.round(cardW * 4f / 3f);
             LinearLayout row = null;
             for (int i = 0; i < list.size(); i++) {
                 if (i % 3 == 0) {
@@ -947,7 +947,7 @@ public class VideoPage extends FrameLayout {
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
             if (title.isEmpty()) title = "第 " + (i + 1) + " 集";
             TextView tv = Ui.text(c, title, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
-            tv.setMaxLines(2);
+            tv.setSingleLine(true);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
             // 最左边是这一集的封面小图：按视频本身的竖屏比例，不裁切

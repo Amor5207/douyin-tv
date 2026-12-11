@@ -74,9 +74,9 @@ public final class Ui {
     }
 
     // ---- 尺寸
-    /** 视频卡片按竖屏 9:16 出图，封面才不会被裁掉大半。 */
-    public static final int CARD_W = 9;
-    public static final int CARD_H = 16;
+    /** 视频卡片按抖音官方的 3:4 竖卡片出图。 */
+    public static final int CARD_W = 3;
+    public static final int CARD_H = 4;
     /** 视频卡片尺寸档位宽度（宽高比例沿用 CARD_H / CARD_W）。 */
     public static final int[] CARD_SIZE_W = {92, 134, 178, 222, 270};
     public static final String[] CARD_SIZE_LABELS = {"最小", "小", "中", "大", "最大"};
