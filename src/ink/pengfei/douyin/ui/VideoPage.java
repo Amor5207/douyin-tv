@@ -15,7 +15,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.google.android.exoplayer2.audio.AudioAttributes;
@@ -108,7 +107,7 @@ public class VideoPage extends FrameLayout {
     public Aweme item;
     private final android.widget.ImageView coverView;
     private final TextureView textureView;
-    private final ProgressBar spinner;
+    private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
     private final TextView author;
@@ -122,7 +121,7 @@ public class VideoPage extends FrameLayout {
     private LinearLayout commentListBox;
     private TextView commentTitle;
     private TextView commentCountText;
-    private ProgressBar commentSpinner;
+    private DouyinLoader commentSpinner;
     private FocusScrollView commentScroll;
     private boolean commentsOpen;
     private int commentGeneration;
@@ -383,10 +382,9 @@ public class VideoPage extends FrameLayout {
         danmaku.setTopInsetPx(Ui.dp(c, 58));
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        spinner = new ProgressBar(c);
+        spinner = new DouyinLoader(c);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36));
         sp.gravity = Gravity.CENTER;
-        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 
@@ -509,8 +507,7 @@ public class VideoPage extends FrameLayout {
         commentTitle.setSingleLine(true);
         commentTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(commentTitle, Ui.lp(0, -2, 1f));
-        commentSpinner = new ProgressBar(c);
-        ink.pengfei.douyin.compat.Compat.tintProgress(commentSpinner, Ui.PRIMARY);
+        commentSpinner = new DouyinLoader(c);
         commentSpinner.setVisibility(GONE);
         head.addView(commentSpinner, Ui.lp(Ui.dp(c, 16), Ui.dp(c, 16)));
         if (touchUi) {
@@ -707,8 +704,7 @@ public class VideoPage extends FrameLayout {
         creatorBody.addView(creatorHeader(c, a == null ? "" : a.authorName,
                 a == null ? "" : a.authorAvatar, "", "", ""),
                 Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), 0));
-        ProgressBar bar = new ProgressBar(c);
-        ink.pengfei.douyin.compat.Compat.tintProgress(bar, Ui.PRIMARY);
+        DouyinLoader bar = new DouyinLoader(c);
         LinearLayout.LayoutParams bp = Ui.lpm(Ui.dp(c, 30), Ui.dp(c, 30));
         bp.gravity = Gravity.CENTER_HORIZONTAL;
         bp.topMargin = Ui.dp(c, 10);
@@ -902,8 +898,7 @@ public class VideoPage extends FrameLayout {
         Context c = getContext();
         mixBody.removeAllViews();
         mixBody.addView(mixHeader(c, ""), Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), 0));
-        ProgressBar bar = new ProgressBar(c);
-        ink.pengfei.douyin.compat.Compat.tintProgress(bar, Ui.PRIMARY);
+        DouyinLoader bar = new DouyinLoader(c);
         LinearLayout.LayoutParams bp = Ui.lpm(Ui.dp(c, 30), Ui.dp(c, 30));
         bp.gravity = Gravity.CENTER_HORIZONTAL;
         bp.topMargin = Ui.dp(c, 12);

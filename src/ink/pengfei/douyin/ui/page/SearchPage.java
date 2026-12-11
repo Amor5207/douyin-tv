@@ -14,7 +14,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.App;
@@ -44,7 +43,7 @@ public class SearchPage extends ShellPage {
     private LinearLayout historyRow;
     private LinearLayout qrPanel;
     private TextView statusText;
-    private ProgressBar spinner;
+    private ink.pengfei.douyin.ui.DouyinLoader spinner;
     private CardGrid grid;
     private LinearLayout hotSection;
     private LinearLayout hotList;
@@ -160,8 +159,7 @@ public class SearchPage extends ShellPage {
         // 状态栏（加载中 / 结果数）
         LinearLayout statusRow = Ui.row(c);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        spinner = new ProgressBar(c);
-        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
+        spinner = new ink.pengfei.douyin.ui.DouyinLoader(c);
         spinner.setVisibility(GONE);
         statusRow.addView(spinner, Ui.margin(Ui.dp(c, 22), Ui.dp(c, 22), 0, 0, Ui.dp(c, 10), 0));
         statusText = Ui.text(c, "", 14, Ui.TEXT_2, false);

@@ -730,14 +730,14 @@ public class FeedView extends FrameLayout {
     }
 
     private void handleTap() {
+        // 单击已经让位给「按下即倍速」，抬手只恢复原速，不再暂停；双击仍然点赞
         long now = System.currentTimeMillis();
-        if (now - lastTapAt < 300 && lastTapAt > 0) {
+        if (now - lastTapAt < 320 && lastTapAt > 0) {
             lastTapAt = 0;
             removeCallbacks(tapToggle);
             toggleLike();
         } else {
             lastTapAt = now;
-            postDelayed(tapToggle, 260);
         }
     }
 
@@ -1170,6 +1170,8 @@ public class FeedView extends FrameLayout {
         }
         seekHud.setText((dir < 0 ? "« 快退" : "快进 »") + "   " + VideoPage.fmt(pos));
         seekHud.setVisibility(VISIBLE);
+        // 视频页会被提到最上层，HUD 必须重新提到它前面
+        bringChildToFront(seekHud);
         // 不管是遥控器按左右还是手指滑动，都统一在 1.4 秒后收掉，否则文字会一直挂在画面上
         hideSeekHudDelayed();
         if (menu != null) bringChildToFront(menu);
@@ -1194,6 +1196,8 @@ public class FeedView extends FrameLayout {
         }
         speedHud.setText(msg);
         speedHud.setVisibility(VISIBLE);
+        // 视频页面会被 bringChildToFront 提到最上层，提示要重新提到它前面才能看见
+        bringChildToFront(speedHud);
     }
 
     private void hideSpeedHud() {
