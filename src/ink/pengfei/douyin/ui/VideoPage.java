@@ -846,8 +846,9 @@ public class VideoPage extends FrameLayout {
         sv.addView(mixBody, new FrameLayout.LayoutParams(-1, -2));
         mixPanel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
         int sw = c.getResources().getDisplayMetrics().widthPixels;
+        // 合集面板宽度固定 400dp（窄屏仍按比例收，不会比原来宽）
         addView(mixPanel, new FrameLayout.LayoutParams(
-                Math.round(sw * COMMENT_PANEL_RATIO), -1, Gravity.END));
+                Math.min(Ui.dp(c, 400), Math.round(sw * COMMENT_PANEL_RATIO)), -1, Gravity.END));
     }
 
     private void toggleMixPanel() {
@@ -947,19 +948,25 @@ public class VideoPage extends FrameLayout {
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
             if (title.isEmpty()) title = "第 " + (i + 1) + " 集";
             TextView tv = Ui.text(c, title, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
-            tv.setSingleLine(true);
+            tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
-            // 最左边是这一集的封面小图：按视频本身的竖屏比例，不裁切
+            // 最左边是这一集的封面小图：按封面图自己的宽高摆，不留黑边
             int coverH = Ui.dp(c, 74);
-            float ratio = ep != null && ep.videoWidth > 0 && ep.videoHeight > 0
-                    ? (float) ep.videoWidth / ep.videoHeight : 9f / 16f;
-            if (ratio < 0.35f || ratio > 1.2f) ratio = 9f / 16f;
+            float ratio = 0f;
+            if (ep != null && ep.coverWidth > 0 && ep.coverHeight > 0) {
+                ratio = ep.coverWidth / (float) ep.coverHeight;
+            } else if (ep != null && ep.videoWidth > 0 && ep.videoHeight > 0) {
+                ratio = ep.videoWidth / (float) ep.videoHeight;
+            }
+            if (ratio < 0.3f || ratio > 1.4f) ratio = 3f / 4f;
             int coverW = Math.max(Ui.dp(c, 26), Math.round(coverH * ratio));
             ImageView cover = new ImageView(c);
-            cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF232326);
-            String coverUrl = ep == null || ep.cover == null ? "" : ep.cover;
+            String coverUrl = ep == null ? "" : (ep.originCover != null && !ep.originCover.isEmpty()
+                    ? ep.originCover : ep.cover);
+            if (coverUrl == null) coverUrl = "";
             if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, 0);
             LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);
             clp.rightMargin = Ui.dp(c, 10);
@@ -1824,6 +1831,8 @@ public class VideoPage extends FrameLayout {
         if (open) {
             int sw = getResources().getDisplayMetrics().widthPixels;
             int panelW = Math.round(sw * COMMENT_PANEL_RATIO);
+            // 合集面板是固定宽度，画面收窄要按它的实际宽度算，否则中间会露缝
+            if (mixOpen) panelW = Math.min(Ui.dp(getContext(), 400), panelW);
             mediaClipWidth = Math.max(Ui.dp(getContext(), 160), sw - panelW);
         } else {
             mediaClipWidth = -1;

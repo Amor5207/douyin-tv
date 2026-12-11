@@ -61,6 +61,9 @@ public class Aweme {
     /** 作者粉丝数：抖音 feed 的 author 对象自带，不用额外请求。 */
     public long authorFollowerCount;
     public String cover = "";
+    /** 封面图自身的像素尺寸，用来按原始比例摆封面（避免被拉成别的比例）。 */
+    public int coverWidth;
+    public int coverHeight;
     /** 原始封面，通常最接近视频画面（切集垫底用）。 */
     public String originCover = "";
     public long diggCount;
@@ -214,6 +217,10 @@ public class Aweme {
         }
         if (fresh.durationMs > 0) durationMs = fresh.durationMs;
         if (!fresh.cover.isEmpty()) cover = fresh.cover;
+        if (fresh.coverWidth > 0 && fresh.coverHeight > 0) {
+            coverWidth = fresh.coverWidth;
+            coverHeight = fresh.coverHeight;
+        }
         if (!fresh.originCover.isEmpty()) originCover = fresh.originCover;
     }
 
@@ -261,11 +268,23 @@ public class Aweme {
             a.videoWidth = video.optInt("width");
             a.videoHeight = video.optInt("height");
             a.cover = firstUrl(video.optJSONObject("cover"));
+            JSONObject coverObj = video.optJSONObject("cover");
+            if (coverObj != null) {
+                a.coverWidth = coverObj.optInt("width");
+                a.coverHeight = coverObj.optInt("height");
+            }
             if (a.cover.isEmpty()) a.cover = firstUrl(video.optJSONObject("origin_cover"));
             if (a.cover.isEmpty()) a.cover = firstUrl(video.optJSONObject("dynamic_cover"));
             // 原始封面（origin_cover）最接近视频本身的画面，切集时用它垫底，避免与首帧错位
             a.originCover = firstUrl(video.optJSONObject("origin_cover"));
             if (a.originCover.isEmpty()) a.originCover = a.cover;
+            if (a.coverWidth <= 0 || a.coverHeight <= 0) {
+                JSONObject oc = video.optJSONObject("origin_cover");
+                if (oc != null) {
+                    a.coverWidth = oc.optInt("width");
+                    a.coverHeight = oc.optInt("height");
+                }
+            }
             Set<String> urls = new LinkedHashSet<>();
             JSONObject play = video.optJSONObject("play_addr_h264");
             if (play == null) play = video.optJSONObject("play_addr");
