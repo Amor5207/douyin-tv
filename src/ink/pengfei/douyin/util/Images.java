@@ -138,7 +138,7 @@ public final class Images {
             PENDING.put(key, list);
         }
         IMAGE_POOL.execute(() -> {
-            Busy.yield();
+            // 这里不让路：这是当前视频的封面，用户正等着看
             final Bitmap loaded = fetchAndDecode(url, key, widthPx, radiusPx);
             if (loaded == null) markFailed(key);
             java.util.List<Runnable> pending;

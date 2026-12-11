@@ -78,7 +78,7 @@ public class FeedView extends FrameLayout {
 
     private static final long LONG_PRESS_SEEK_MS = 400L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
-    private static final long PRELOAD_DELAY_MS = 1500L;
+    private static final long PRELOAD_DELAY_MS = 2600L;
     /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
     /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
     private static final long PRELOAD_MIN_HEADROOM_MS = 2000L;
@@ -237,7 +237,7 @@ public class FeedView extends FrameLayout {
             if (a == null) continue;
             String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
             if (poster != null && !poster.isEmpty()) {
-                ink.pengfei.douyin.util.Images.preload(poster, 1280);
+                ink.pengfei.douyin.util.Images.preload(poster, 640);
             }
         }
         if (!App.get().store().preload() || index + 1 >= items.size()) return;
@@ -256,7 +256,7 @@ public class FeedView extends FrameLayout {
             Aweme a = items.get(k);
             if (a == null) continue;
             String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
-            if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
+            if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 640);
         }
         if (App.get().store().preload() && at + 1 < items.size()) {
             // 当前这条还没攒够缓冲就先别抢带宽去预载下一条，否则起播那几秒更容易掉帧；
