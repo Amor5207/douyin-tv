@@ -328,13 +328,30 @@ public final class Store {
         prefs.edit().putInt("card_size", value).apply();
     }
 
-    /** 播放条（进度条）是否常驻；默认跟随控制层一起隐藏。 */
+    /**
+     * 播放条（进度条）显示方式：0=跟随控制层显隐（默认），1=常驻，2=不显示（只有快进快退时闪出来）。
+     */
+    public int seekMode() {
+        if (!prefs.contains("seek_mode")) {
+            // 老版本只存过布尔值，迁移一次
+            return prefs.getBoolean("seek_persistent", false) ? 1 : 0;
+        }
+        int v = prefs.getInt("seek_mode", 0);
+        return v < 0 || v > 2 ? 0 : v;
+    }
+
+    public void setSeekMode(int value) {
+        int v = value < 0 ? 0 : (value > 2 ? 2 : value);
+        prefs.edit().putInt("seek_mode", v).putBoolean("seek_persistent", v == 1).apply();
+    }
+
+    /** 播放条是否常驻（仅模式 1）。 */
     public boolean seekPersistent() {
-        return prefs.getBoolean("seek_persistent", false);
+        return seekMode() == 1;
     }
 
     public void setSeekPersistent(boolean value) {
-        prefs.edit().putBoolean("seek_persistent", value).apply();
+        setSeekMode(value ? 1 : 0);
     }
 
     public void setStandbyPreload(boolean value) {

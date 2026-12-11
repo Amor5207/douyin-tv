@@ -684,8 +684,12 @@ public final class Ui {
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
 
-            int iconDp = overlay ? (hasTouch(c) ? 30 : 23) : 20;
+            int iconDp = overlay ? (hasTouch(c) ? 34 : 23) : 20;
             icon = new IconView(c, iconType, iconDp);
+            if (overlay && hasTouch(c)) {
+                // 触屏版：图标自带一点点投影（和文字阴影同观感），底盘尺寸不变
+                icon.setSoftShadow(0x99000000, 0f, 1f);
+            }
             if (overlay) {
                 iconBadge = new android.widget.FrameLayout(c);
                 int badgePx = dp(c, 44);

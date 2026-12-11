@@ -690,15 +690,15 @@ public class MePage extends ShellPage {
                         refreshSettingsValue(row, () -> App.get().store().autoNext() ? "开启" : "关闭");
                     });
         });
-        addSettingRow(list, "seek_persist", "播放条常驻", () -> App.get().store().seekPersistent() ? "常驻" : "跟随隐藏", false, row -> {
-            boolean on = App.get().store().seekPersistent();
-            TvDialog.choose(act, "播放条常驻", "关闭时进度条跟随下方文字和右侧按钮一起隐藏",
-                    new String[]{"常驻", "跟随隐藏"}, on ? 0 : 1, row, idx -> {
-                        App.get().store().setSeekPersistent(idx == 0);
-                        host.refreshPlaybackSettings();
-                        refreshSettingsValue(row, () -> App.get().store().seekPersistent() ? "常驻" : "跟随隐藏");
-                    });
-        });
+        addSettingRow(list, "seek_persist", "播放条",
+                () -> ink.pengfei.douyin.ui.VideoPage.seekModeLabel(App.get().store().seekMode()), false, row ->
+                TvDialog.choose(act, "播放条", "不显示时进度条只在快进快退时闪一下",
+                        new String[]{"跟随菜单", "常驻", "不显示"}, App.get().store().seekMode(), row, idx -> {
+                            App.get().store().setSeekMode(idx);
+                            host.refreshPlaybackSettings();
+                            refreshSettingsValue(row,
+                                    () -> ink.pengfei.douyin.ui.VideoPage.seekModeLabel(App.get().store().seekMode()));
+                        }));
         addSettingRow(list, "live_q", "直播清晰度", () -> LIVE_Q_LABELS[liveQualityIndex()], false, row ->
                 TvDialog.choose(act, "直播清晰度", null, LIVE_Q_LABELS, liveQualityIndex(), row, idx -> {
                     App.get().store().setLiveQuality(LIVE_Q_KEYS[idx]);

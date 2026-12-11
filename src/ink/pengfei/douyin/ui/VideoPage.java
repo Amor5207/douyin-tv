@@ -127,6 +127,9 @@ public class VideoPage extends FrameLayout {
 
     private int rotationDegrees = 0;
     private int videoW = 0, videoH = 0;
+    /** 触屏版打开评论面板时的画面可用宽度（-1 = 全宽）。 */
+    private int mediaClipWidth = -1;
+    static final float COMMENT_PANEL_RATIO = 0.44f;
     private final TextView time;
     private TextView errorTitle;
     private TextView errorHint;
@@ -317,6 +320,13 @@ public class VideoPage extends FrameLayout {
         return SPEED_LABELS[speedIndex()];
     }
 
+    /** 播放条三种显示方式的文案，索引与 Store.seekMode 一致。 */
+    public static String seekModeLabel(int mode) {
+        if (mode == 1) return "常驻";
+        if (mode == 2) return "不显示";
+        return "跟随菜单";
+    }
+
     public VideoPage(Context c) {
         super(c);
         setBackgroundColor(Color.BLACK);
@@ -362,7 +372,7 @@ public class VideoPage extends FrameLayout {
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        int ctIconDp = touchUi ? 44 : 32;
+        int ctIconDp = touchUi ? 52 : 32;
         centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
         centerToggle.addView(centerToggleIcon,
                 new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
@@ -388,11 +398,13 @@ public class VideoPage extends FrameLayout {
         Ui.padding(bottomText, 20, 14, 140, 16);
 
         desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
-        desc.setMaxLines(1);
+        // 最多两行、宽度只占屏幕约六成，避免长标题横穿到视频字幕上
+        desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
         desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         desc.setIncludeFontPadding(false);
-        bottomText.addView(desc, Ui.lp(-1, -2));
+        int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
+        bottomText.addView(desc, Ui.lp(Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.60f)), -2));
 
         LinearLayout details = Ui.row(c);
         details.setGravity(Gravity.CENTER_VERTICAL);
@@ -428,7 +440,6 @@ public class VideoPage extends FrameLayout {
         seek = new SeekLine(c);
         seek.setEdgeToEdge(true);
         addView(seek, new LayoutParams(-1, Ui.dp(c, 3), Gravity.BOTTOM));
-
         // 评论面板按需创建（见 ensureCommentPanel）：大多数视频不会打开评论
         // 触屏版一进来就把菜单展开，并且一直显示
         applyChromeVisibilityNow(Ui.hasTouch(c), false);
@@ -445,7 +456,8 @@ public class VideoPage extends FrameLayout {
         commentPanel.setVisibility(GONE);
 
         LinearLayout box = Ui.column(c);
-        box.setBackground(Ui.round(c, 0xF2161719, 20));
+        // 触屏版贴边铺满，用直角；电视版仍是浮起的圆角卡片
+        box.setBackground(Ui.round(c, 0xF2161719, Ui.hasTouch(c) ? 0 : 20));
         Ui.padding(box, 26, 22, 26, 18);
 
         LinearLayout head = Ui.row(c);
@@ -468,10 +480,12 @@ public class VideoPage extends FrameLayout {
 
         int screenW = c.getResources().getDisplayMetrics().widthPixels;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                Math.round(screenW * 0.44f), -1, Gravity.END);
-        lp.topMargin = Ui.dp(c, 14);
-        lp.bottomMargin = Ui.dp(c, 14);
-        lp.rightMargin = Ui.dp(c, 14);
+                Math.round(screenW * COMMENT_PANEL_RATIO), -1, Gravity.END);
+        // 触屏版：卡片贴满右侧全高，不留四周白边
+        int m = Ui.hasTouch(c) ? 0 : Ui.dp(c, 14);
+        lp.topMargin = m;
+        lp.bottomMargin = m;
+        lp.rightMargin = m;
         commentPanel.addView(box, new FrameLayout.LayoutParams(-1, -1));
         addView(commentPanel, lp);
     }
@@ -497,6 +511,7 @@ public class VideoPage extends FrameLayout {
     public void openComments() {
         if (commentsOpen) return;
         ensureCommentPanel();
+        applyCommentLayout(true);
         commentsOpen = true;
         hideChrome();
         commentPanel.setVisibility(VISIBLE);
@@ -518,6 +533,7 @@ public class VideoPage extends FrameLayout {
         commentsOpen = false;
         commentGeneration++;
         if (commentPanel != null) commentPanel.setVisibility(GONE);
+        applyCommentLayout(false);
         if (!requestFocus()) {
             android.view.ViewParent p = getParent();
             if (p instanceof View) ((View) p).requestFocus();
@@ -824,6 +840,7 @@ public class VideoPage extends FrameLayout {
             commentsOpen = false;
             commentGeneration++;
             if (commentPanel != null) commentPanel.setVisibility(GONE);
+            applyCommentLayout(false);
         }
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
@@ -851,8 +868,9 @@ public class VideoPage extends FrameLayout {
         fitMedia(videoW, videoH);
         desc.setText(a == null ? "" : a.desc);
         author.setText(a == null ? "" : "@" + (a.authorName == null ? "抖音作者" : a.authorName));
-        meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
-                + " · 分享 " + Ui.count(a.shareCount));
+        // 点赞/评论/分享的数字已经在右侧按钮上，副标题只留作者名和进度
+        meta.setText("");
+        meta.setVisibility(GONE);
         setDigg(a == null ? 0 : a.diggCount, liked);
         if (authorLabel != null) {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
@@ -1254,7 +1272,9 @@ public class VideoPage extends FrameLayout {
         }
         textureView.setRotation(rotationDegrees);
         int width = -1, height = -1;
-        int pw = getWidth(), ph = getHeight();
+        // 触屏版打开评论面板时，画面收进左侧，右侧整块让给评论
+        int pw = mediaClipWidth > 0 ? mediaClipWidth : getWidth();
+        int ph = getHeight();
         if (videoW > 0 && videoH > 0 && pw > 0 && ph > 0) {
             boolean swapped = (rotationDegrees % 180) != 0;
             float scale = swapped
@@ -1263,7 +1283,35 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
-        textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        textureView.setLayoutParams(new LayoutParams(width, height,
+                mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER));
+    }
+
+    /** 触屏版评论面板开合时，把画面和底部文字收进左侧区域。 */
+    private void applyCommentLayout(boolean open) {
+        if (!Ui.hasTouch(getContext())) return;
+        if (open) {
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int panelW = Math.round(sw * COMMENT_PANEL_RATIO);
+            mediaClipWidth = Math.max(Ui.dp(getContext(), 160), sw - panelW);
+        } else {
+            mediaClipWidth = -1;
+        }
+        fitMedia(videoW, videoH);
+        int w = mediaClipWidth > 0 ? mediaClipWidth : LayoutParams.MATCH_PARENT;
+        int g = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
+        LayoutParams clp = (LayoutParams) coverView.getLayoutParams();
+        if (clp != null) {
+            clp.width = w;
+            clp.gravity = g;
+            coverView.setLayoutParams(clp);
+        }
+        LayoutParams blp = (LayoutParams) bottomText.getLayoutParams();
+        if (blp != null) {
+            blp.width = w;
+            blp.gravity = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.BOTTOM) : Gravity.BOTTOM;
+            bottomText.setLayoutParams(blp);
+        }
     }
 
     public boolean hasRenderedFrame() {
@@ -1301,10 +1349,6 @@ public class VideoPage extends FrameLayout {
         setLiked(value);
         diggLabel.setLabelText(Ui.count(count));
         diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
-        if (item != null) {
-            meta.setText("赞 " + Ui.count(count) + " · 评论 " + Ui.count(item.commentCount)
-                    + " · 分享 " + Ui.count(item.shareCount));
-        }
     }
 
     /** 弹幕单页约 10 条，最多翻这么多页（≈120 条），避免热门视频把请求打爆。 */
@@ -1610,33 +1654,39 @@ public class VideoPage extends FrameLayout {
         }
     }
 
-    /** 与控制层一起显隐的视图；「播放条常驻」开启时进度条不在其中。 */
-    private View[] chromeGroup() {
-        boolean touchUi = Ui.hasTouch(getContext());
-        if (touchUi) {
-            // 触屏版没有渐变，但底部标题行保留
-            return new View[]{bottomText, rightRail, centerToggle, seek};
-        }
-        boolean keepSeek = false;
+    /** 播放条显示方式：0 跟随控制层、1 常驻、2 不显示（只有快进快退时闪一下）。 */
+    private int seekMode() {
         try {
-            keepSeek = App.get().store().seekPersistent();
-        } catch (Throwable ignored) {}
-        return keepSeek
-                ? new View[]{bottomGrad, bottomText, rightRail, centerToggle}
-                : new View[]{bottomGrad, bottomText, rightRail, centerToggle, seek};
+            return App.get().store().seekMode();
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
-    /** 切换「播放条常驻」后立即生效。 */
+    /** 与控制层一起显隐的视图；常驻/不显示模式下进度条不在其中。 */
+    private View[] chromeGroup() {
+        boolean touchUi = Ui.hasTouch(getContext());
+        boolean withSeek = seekMode() == 0;
+        if (touchUi) {
+            // 触屏版没有渐变，但底部标题行保留
+            return withSeek ? new View[]{bottomText, rightRail, centerToggle, seek}
+                    : new View[]{bottomText, rightRail, centerToggle};
+        }
+        return withSeek ? new View[]{bottomGrad, bottomText, rightRail, centerToggle, seek}
+                : new View[]{bottomGrad, bottomText, rightRail, centerToggle};
+    }
+
+    /** 切换播放条显示方式后立即生效。 */
     public void applyChromeSettings() {
         if (seekFlashActive) return;   // 快进提示还在亮，等它自己收
-        boolean keepSeek = false;
-        try {
-            keepSeek = App.get().store().seekPersistent();
-        } catch (Throwable ignored) {}
+        int mode = seekMode();
         seek.animate().cancel();
-        if (keepSeek) {
+        if (mode == 1) {
             seek.setAlpha(1f);
             seek.setVisibility(VISIBLE);
+        } else if (mode == 2) {
+            seek.setAlpha(0f);
+            seek.setVisibility(INVISIBLE);
         } else {
             seek.setAlpha(chromeVisible ? 1f : 0f);
             seek.setVisibility(chromeVisible ? VISIBLE : INVISIBLE);
@@ -1910,11 +1960,7 @@ public class VideoPage extends FrameLayout {
         @Override public void run() {
             seekFlashActive = false;
             restoreSeekLayout();
-            boolean keep = false;
-            try {
-                keep = App.get().store().seekPersistent();
-            } catch (Throwable ignored) {}
-            if (keep) {
+            if (seekMode() == 1) {   // 只有「常驻」才留着
                 seek.setAlpha(1f);
                 seek.setVisibility(VISIBLE);
                 return;

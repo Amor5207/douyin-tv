@@ -18,21 +18,46 @@ public class IconView extends View {
             FULLSCREEN = 47, EXIT_FULLSCREEN = 48;
 
     private final IconDrawable icon;
+    private int baseColor;
+    private int shadowColor;
+    private float shadowDx, shadowDy;
 
     public IconView(Context c, int type, int sizeDp) {
         super(c);
-        icon = new IconDrawable(type, Ui.TEXT_2);
+        baseColor = Ui.TEXT_2;
+        icon = new IconDrawable(type, baseColor);
         int size = Ui.dp(c, sizeDp);
         setLayoutParams(new LinearLayout.LayoutParams(size, size));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    public void setColor(int color) { icon.setColor(color); invalidate(); }
+    public void setColor(int color) { baseColor = color; icon.setColor(color); invalidate(); }
     public void setType(int type) { icon.setType(type); invalidate(); }
     public void setFilled(boolean filled) { icon.setFilled(filled); invalidate(); }
 
+    /**
+     * 轻量投影：4.4 的硬件加速不支持给路径加 setShadowLayer，所以自己先画一遍深色偏移轮廓当阴影。
+     * 只在需要时开启（触屏版右侧按钮），多一次绘制、换一点立体感。
+     */
+    public void setSoftShadow(int color, float dxDp, float dyDp) {
+        shadowColor = color;
+        shadowDx = Ui.dp(getContext(), dxDp);
+        shadowDy = Ui.dp(getContext(), dyDp);
+        invalidate();
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         icon.setBounds(0, 0, getWidth(), getHeight());
+        if ((shadowColor >>> 24) != 0) {
+            int save = canvas.save();
+            canvas.translate(shadowDx, shadowDy);
+            icon.setColor(shadowColor);
+            icon.setBounds(0, 0, getWidth(), getHeight());
+            icon.draw(canvas);
+            canvas.restoreToCount(save);
+            icon.setColor(baseColor);
+            icon.setBounds(0, 0, getWidth(), getHeight());
+        }
         icon.draw(canvas);
     }
 

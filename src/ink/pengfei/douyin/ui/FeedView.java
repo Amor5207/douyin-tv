@@ -1176,13 +1176,13 @@ public class FeedView extends FrameLayout {
         final boolean dmOn = DanmakuView.enabled();
         final String[] dmAlphas = new String[DanmakuView.ALPHAS.length];
         for (int i = 0; i < DanmakuView.ALPHAS.length; i++) dmAlphas[i] = DanmakuView.ALPHAS[i] + "%";
-        final boolean seekPersist = App.get().store().seekPersistent();
+        final int seekMode = App.get().store().seekMode();
         String[] rows = {
                 "自动连播\t" + (auto ? "开启" : "关闭"),
                 "播放倍速\t" + VideoPage.speedLabel(),
                 "清晰度\t" + qLabels[curQ],
                 "画面旋转\t" + VideoPage.rotationLabel(curRot),
-                "播放条常驻\t" + (seekPersist ? "常驻" : "跟随隐藏"),
+                "播放条\t" + VideoPage.seekModeLabel(seekMode),
                 "弹幕显示\t" + (dmOn ? "开启" : "关闭"),
                 "弹幕速度\t" + DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()],
                 "弹幕字号\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
@@ -1227,10 +1227,11 @@ public class FeedView extends FrameLayout {
                                     openPlaybackSettings(3);
                                 }, () -> openPlaybackSettings(3));
                     } else if (idx == 4) {
-                        int cur = seekPersist ? 0 : 1;
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放条常驻", null,
-                                new String[]{"常驻", "跟随隐藏"}, cur, cur, null, k -> {
-                                    App.get().store().setSeekPersistent(k == 0);
+                        int curMode = App.get().store().seekMode();
+                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放条", null,
+                                new String[]{"跟随菜单", "常驻", "不显示"}, curMode, curMode, null, k -> {
+                                    App.get().store().setSeekMode(k);
+                                    for (VideoPage p : pages) if (p != null) p.applyChromeSettings();
                                     refreshPlaybackSettings();
                                     openPlaybackSettings(4);
                                 }, () -> openPlaybackSettings(4));
