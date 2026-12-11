@@ -903,6 +903,12 @@ public class MainActivity extends Activity implements FeedView.Host {
             lastBackAt = 0L;
             return;
         }
+        // 合集 / 作者作品这类子列表，返回先退回上一层列表
+        if (feed != null && feed.hasSubList()) {
+            feed.popSubList();
+            lastBackAt = 0L;
+            return;
+        }
         View focus = getCurrentFocus();
         boolean inBar = dockOpen || (focus != null && isUnder(dockHost, focus));
         if (!inBar) {

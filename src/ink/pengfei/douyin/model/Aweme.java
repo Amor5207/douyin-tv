@@ -66,6 +66,11 @@ public class Aweme {
     public long diggCount;
     public long commentCount;
     public long shareCount;
+    /** 合集信息：mixId 非空表示这条视频属于某个合集（抖音的「合集」/短剧）。 */
+    public String mixId = "";
+    public String mixName = "";
+    public int mixEpisode;
+    public int mixTotal;
     public int userDigged;
     public boolean images;
     public boolean isAd;
@@ -225,6 +230,21 @@ public class Aweme {
             a.diggCount = stats.optLong("digg_count");
             a.commentCount = stats.optLong("comment_count");
             a.shareCount = stats.optLong("share_count");
+        }
+        JSONObject mix = o.optJSONObject("mix_info");
+        if (mix == null) mix = o.optJSONObject("mixInfo");
+        if (mix != null) {
+            a.mixId = optId(mix, "mix_id");
+            if (a.mixId.isEmpty()) a.mixId = mix.optString("mixId", "");
+            a.mixName = mix.optString("mix_name", "");
+            if (a.mixName.isEmpty()) a.mixName = mix.optString("mixName", "");
+            JSONObject st = mix.optJSONObject("statis");
+            if (st == null) st = mix.optJSONObject("statistics");
+            if (st != null) {
+                a.mixEpisode = st.optInt("current_episode", 0);
+                a.mixTotal = st.optInt("updated_to_episode", 0);
+                if (a.mixTotal <= 0) a.mixTotal = st.optInt("collect_count", 0);
+            }
         }
         JSONObject author = o.optJSONObject("author");
         if (author != null) {

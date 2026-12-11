@@ -78,6 +78,13 @@ public class FeedView extends FrameLayout {
     private Aweme menuAweme;
     private boolean resumeAfterPanel;
 
+    /** 子列表（合集/作者作品）返回栈：进入下一层时把当前列表与位置压进去。 */
+    private final List<List<Aweme>> subLists = new ArrayList<>();
+    private final List<Integer> subIndexes = new ArrayList<>();
+    private final List<String> subTitles = new ArrayList<>();
+    private FrameLayout subBackButton;
+    private TextView subTitleView;
+
     private static final long LONG_PRESS_SEEK_MS = 400L;
     /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
     private static final long PRELOAD_DELAY_MS = 2600L;
@@ -193,7 +200,12 @@ public class FeedView extends FrameLayout {
                 }
                 @Override public void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {
                     if (posts == null || posts.isEmpty()) return;
-                    showItems(posts, Math.max(0, Math.min(posts.size() - 1, index)));
+                    Aweme a = current();
+                    String title = a == null || a.authorName == null ? "" : a.authorName.trim();
+                    pushSubList(posts, index, title.isEmpty() ? "作品" : title + "的作品");
+                }
+                @Override public void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName) {
+                    pushSubList(episodes, index, mixName == null || mixName.trim().isEmpty() ? "合集" : mixName.trim());
                 }
             });
             page.setOnEnded(() -> {
@@ -381,6 +393,13 @@ public class FeedView extends FrameLayout {
             if (curPage.handleCommentKey(event)) return true;
             return super.dispatchKeyEvent(event);
         }
+        if (curPage != null && curPage.isMixOpen()) {
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) curPage.closeMixPanel();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
             return handleHorizontalKey(event, curPage, key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
         }
@@ -433,7 +452,7 @@ public class FeedView extends FrameLayout {
     /** 当前视频的评论面板是否打开（Activity 返回键要用）。 */
     public boolean hasOpenComments() {
         VideoPage cur = pages[curSlot];
-        return cur != null && (cur.isCommentsOpen() || cur.isCreatorOpen());
+        return cur != null && (cur.isCommentsOpen() || cur.isCreatorOpen() || cur.isMixOpen());
     }
 
     /** 按返回键关右侧面板：二级回复先回一级，返回 true 表示还没关干净。 */
@@ -442,6 +461,10 @@ public class FeedView extends FrameLayout {
         if (cur == null) return false;
         if (cur.isCreatorOpen()) {
             cur.closeCreatorPanel();
+            return false;
+        }
+        if (cur.isMixOpen()) {
+            cur.closeMixPanel();
             return false;
         }
         if (!cur.isCommentsOpen()) return false;
@@ -559,6 +582,16 @@ public class FeedView extends FrameLayout {
                     && !page.commentPanelContains(e.getX(), e.getY())) {
                 page.closeComments();
                 // 这一下的后续 MOVE/UP 全部吞掉，否则会被当成横滑/单击，把视频拖回开头
+                swallowTouch = true;
+                touchMode = TOUCH_IDLE;
+                return true;
+            }
+            return false;
+        }
+        if (page != null && page.isMixOpen()) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN
+                    && !page.mixPanelContains(e.getX(), e.getY())) {
+                page.closeMixPanel();
                 swallowTouch = true;
                 touchMode = TOUCH_IDLE;
                 return true;
@@ -859,6 +892,82 @@ public class FeedView extends FrameLayout {
             }
         }
         if (!items.isEmpty()) showAt(Math.max(0, Math.min(start, items.size() - 1)));
+    }
+
+    // ------------------------------------------------------------ 子列表（合集 / 作者作品）
+
+    public boolean hasSubList() {
+        return !subLists.isEmpty();
+    }
+
+    /**
+     * 进入一层子列表（合集集数、作者作品）：先把当前列表和位置压栈，
+     * 左上角出现返回按钮，点返回（或返回键）回到原来的列表和位置。
+     */
+    public void pushSubList(List<Aweme> list, int start, String title) {
+        if (list == null || list.isEmpty()) return;
+        if (!items.isEmpty()) {
+            subLists.add(new ArrayList<>(items));
+            subIndexes.add(index);
+            subTitles.add(title == null ? "" : title);
+        }
+        showItems(list, start);
+        updateSubListBar();
+    }
+
+    public boolean popSubList() {
+        if (subLists.isEmpty()) return false;
+        List<Aweme> prev = subLists.remove(subLists.size() - 1);
+        int idx = subIndexes.remove(subIndexes.size() - 1);
+        subTitles.remove(subTitles.size() - 1);
+        showItems(prev, Math.max(0, idx));
+        updateSubListBar();
+        return true;
+    }
+
+    private void updateSubListBar() {
+        if (subLists.isEmpty() || !Ui.hasTouch(getContext())) {
+            if (subBackButton != null) subBackButton.setVisibility(GONE);
+            if (subTitleView != null) subTitleView.setVisibility(GONE);
+            return;
+        }
+        ensureSubListBar();
+        subBackButton.setVisibility(VISIBLE);
+        subBackButton.bringToFront();
+        String title = subTitles.get(subTitles.size() - 1);
+        subTitleView.setText(title == null ? "" : title);
+        subTitleView.setVisibility(title == null || title.isEmpty() ? GONE : VISIBLE);
+        subTitleView.bringToFront();
+    }
+
+    /** 子列表的返回按钮：左上角一个小圆钮，点一下回到上一层列表。 */
+    private void ensureSubListBar() {
+        if (subBackButton != null) return;
+        Context c = getContext();
+        subBackButton = new FrameLayout(c);
+        int box = Ui.dp(c, 40);
+        subBackButton.setClickable(true);
+        subBackButton.setFocusable(false);
+        subBackButton.setContentDescription("返回上一级");
+        subBackButton.setBackground(Ui.round(c, 0x66000000, 20));
+        IconView icon = new IconView(c, IconView.BACK, 22);
+        icon.setColor(0xFFFFFFFF);
+        icon.setFocusable(false);
+        subBackButton.addView(icon, new LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22), Gravity.CENTER));
+        subBackButton.setOnClickListener(v -> popSubList());
+        LayoutParams lp = new LayoutParams(box, box, Gravity.TOP | Gravity.START);
+        lp.leftMargin = Ui.dp(c, 16);
+        lp.topMargin = Ui.dp(c, 64);
+        addView(subBackButton, lp);
+
+        subTitleView = Ui.text(c, "", 13f, 0xF0FFFFFF, false);
+        subTitleView.setSingleLine(true);
+        subTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Ui.shadowText(subTitleView);
+        LayoutParams tlp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        tlp.leftMargin = Ui.dp(c, 64);
+        tlp.topMargin = Ui.dp(c, 74);
+        addView(subTitleView, tlp);
     }
 
     public void clearItems() {

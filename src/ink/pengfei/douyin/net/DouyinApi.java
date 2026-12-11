@@ -637,6 +637,17 @@ public final class DouyinApi {
         return new AwemePage(o, "max_cursor", false);
     }
 
+    /** 合集（mix）里的视频列表：/aweme/v1/web/mix/aweme/，游标字段是 cursor。 */
+    public AwemePage mixPage(String mixId, long cursor) throws IOException {
+        Map<String, String> p = base();
+        p.put("mix_id", mixId);
+        p.put("cursor", String.valueOf(cursor));
+        p.put("count", "20");
+        p.put("msToken", cookies.get("msToken"));
+        JSONObject o = json(getJson(HOST, "/aweme/v1/web/mix/aweme/", p, HOST + "/collection/" + mixId, true));
+        return new AwemePage(o, "cursor", false);
+    }
+
     public Aweme detail(String awemeId) {
         if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return null;
         try {
