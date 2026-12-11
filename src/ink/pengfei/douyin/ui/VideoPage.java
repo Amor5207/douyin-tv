@@ -429,13 +429,16 @@ public class VideoPage extends FrameLayout {
         seek.setEdgeToEdge(true);
         addView(seek, new LayoutParams(-1, Ui.dp(c, 3), Gravity.BOTTOM));
 
-        buildCommentPanel(c);
-
+        // 评论面板按需创建（见 ensureCommentPanel）：大多数视频不会打开评论
         // 触屏版一进来就把菜单展开，并且一直显示
         applyChromeVisibilityNow(Ui.hasTouch(c), false);
     }
 
     // ------------------------------------------------------------ 评论面板
+
+    private void ensureCommentPanel() {
+        if (commentPanel == null) buildCommentPanel(getContext());
+    }
 
     private void buildCommentPanel(Context c) {
         commentPanel = new FrameLayout(c);
@@ -493,6 +496,7 @@ public class VideoPage extends FrameLayout {
 
     public void openComments() {
         if (commentsOpen) return;
+        ensureCommentPanel();
         commentsOpen = true;
         hideChrome();
         commentPanel.setVisibility(VISIBLE);
@@ -513,7 +517,7 @@ public class VideoPage extends FrameLayout {
         if (!commentsOpen) return;
         commentsOpen = false;
         commentGeneration++;
-        commentPanel.setVisibility(GONE);
+        if (commentPanel != null) commentPanel.setVisibility(GONE);
         if (!requestFocus()) {
             android.view.ViewParent p = getParent();
             if (p instanceof View) ((View) p).requestFocus();
@@ -819,7 +823,7 @@ public class VideoPage extends FrameLayout {
         if (commentsOpen) {
             commentsOpen = false;
             commentGeneration++;
-            commentPanel.setVisibility(GONE);
+            if (commentPanel != null) commentPanel.setVisibility(GONE);
         }
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
@@ -1492,8 +1496,6 @@ public class VideoPage extends FrameLayout {
             return;
         }
         try {
-            // 起播敏感期：解码器、音频输出、首帧渲染都在抢 CPU，先让封面和预载靠边站 3 秒
-            ink.pengfei.douyin.util.Busy.defer(3000L);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();

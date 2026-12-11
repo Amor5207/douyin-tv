@@ -200,9 +200,6 @@ public final class VideoCache {
         final Context app = c.getApplicationContext();
         EXEC.execute(() -> {
             if (SEQ.get() != token) return;
-            // 正在起播的那两三秒先别抢磁盘和带宽，否则开头声音容易卡一下
-            Busy.yield();
-            if (SEQ.get() != token) return;
             CacheWriter writer = null;
             try {
                 SimpleCache sc = cache(app);
