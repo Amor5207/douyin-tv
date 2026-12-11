@@ -253,7 +253,7 @@ public class MePage extends ShellPage {
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
             tabRow.addView(tab, tlp);
         }
-        col.addView(tabRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
+        col.addView(tabRow, Ui.margin(-1, -2, -Ui.dp(c, 56), 0, -Ui.dp(c, 56), Ui.dp(c, 6)));
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
         tabSummary.setGravity(Gravity.RIGHT);
         tabSummary.setVisibility(View.GONE);
@@ -447,14 +447,19 @@ public class MePage extends ShellPage {
             tabLabels[i].setText(TAB_NAMES[i]);
         }
         if (tabSummary != null) {
-            // 版本号从标签行里挪出来了，只在「关于」页露一行
+            // 版本号下面已经有，标签行这里不再重复显示
             if (activeTab == TAB_ABOUT) {
-                tabSummary.setText(UpdateManager.versionLabel(c));
-                tabSummary.setVisibility(View.VISIBLE);
-            } else {
                 tabSummary.setVisibility(View.GONE);
             }
         }
+    }
+
+    /** 标签栏右侧的统计文字：空串直接隐藏，关于页不再显示版本号。 */
+    private void setTabSummary(String text) {
+        if (tabSummary == null) return;
+        String s = text == null ? "" : text;
+        tabSummary.setText(s);
+        tabSummary.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void syncUpdateState() {
@@ -474,12 +479,13 @@ public class MePage extends ShellPage {
         Context c = getContext();
         int tab = activeTab;
         if (tab == TAB_ABOUT) {
-            tabSummary.setText(UpdateManager.versionLabel(c));
+            // 版本号在下面的关于条目里已经有了，标签行不再重复
+            setTabSummary("");
             renderSettingsAndAbout();
             return;
         }
         if (tab == TAB_RECENT) {
-            tabSummary.setText(recents.isEmpty() ? "" : "共 " + recents.size() + " 条观看记录");
+            setTabSummary(recents.isEmpty() ? "" : "共 " + recents.size() + " 条观看记录");
             if (recents.isEmpty()) {
                 contentHost.addView(emptyCard("暂无最近观看", "观看推荐或朋友分享的视频后，会记录在这里。"));
                 return;
@@ -489,7 +495,7 @@ public class MePage extends ShellPage {
         }
 
         if (!logged()) {
-            tabSummary.setText("");
+            setTabSummary("");
             LinearLayout empty = emptyCard("登录后查看「" + TAB_NAMES[tab] + "」",
                     "扫码登录抖音账号即可同步作品、喜欢与收藏。");
             TextView login = Ui.action(c, "扫码登录", IconView.USER, false);
@@ -500,13 +506,13 @@ public class MePage extends ShellPage {
         }
 
         if (!loaded[tab] && !failed[tab]) {
-            tabSummary.setText("");
+            setTabSummary("");
             contentHost.addView(Ui.skeletonGrid(c, 7, 2));
             return;
         }
 
         if (failed[tab] && !loaded[tab]) {
-            tabSummary.setText("加载失败");
+            setTabSummary("加载失败");
             LinearLayout empty = emptyCard("加载失败", "网络波动或账号验证过期，请重试。");
             TextView retry = Ui.action(c, "重试", IconView.REFRESH, false);
             retry.setOnClickListener(v -> {
@@ -521,7 +527,7 @@ public class MePage extends ShellPage {
 
         List<Aweme> data = listOf(tab);
         if (data.isEmpty() && !moreAvailable[tab]) {
-            tabSummary.setText("共 0 个视频");
+            setTabSummary("共 0 个视频");
             String sub = tab == TAB_WORKS ? "在手机抖音发布作品后，会显示在这里。"
                     : tab == TAB_LIKES ? "双击确认键点赞的视频，会同步显示在这里。"
                     : "在抖音里收藏的视频会同步显示在这里。";
@@ -529,7 +535,7 @@ public class MePage extends ShellPage {
             return;
         }
 
-        tabSummary.setText(summaryText(tab, data.size()));
+        setTabSummary(summaryText(tab, data.size()));
         showGrid(tab, data);
     }
 
@@ -559,7 +565,7 @@ public class MePage extends ShellPage {
         if (tab < 3 && moreAvailable[tab] && !loading[tab] && data.size() <= 18) {
             loadNextPage(tab);
         }
-        contentHost.addView(box, Ui.lp(-1, -2));
+        contentHost.addView(box, Ui.margin(-1, -2, -Ui.dp(c, 56), 0, -Ui.dp(c, 56), 0));
         Ui.enter(box, 0, 10, 180);
     }
 
@@ -623,7 +629,7 @@ public class MePage extends ShellPage {
                     for (Aweme a : added) if (known.add(a.id)) target.add(a);
                     if (activeTab == tab && activeGrid != null) {
                         if (target.size() > start) activeGrid.append(gridEntries(tab, target, start));
-                        tabSummary.setText(summaryText(tab, target.size()));
+                        setTabSummary(summaryText(tab, target.size()));
                     }
                     paintTabs();
                 });
@@ -899,7 +905,7 @@ public class MePage extends ShellPage {
             for (Aweme item : page.items) if (known.add(item.id)) list.add(item);
             if (activeTab == index && activeGrid != null) {
                 activeGrid.append(gridEntries(index, list, start));
-                tabSummary.setText(summaryText(index, list.size()));
+                setTabSummary(summaryText(index, list.size()));
                 paintTabs();
             } else {
                 paintTabs();
