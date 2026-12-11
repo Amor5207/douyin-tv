@@ -1430,6 +1430,8 @@ public class VideoPage extends FrameLayout {
             return;
         }
         try {
+            // 起播敏感期：解码器、音频输出、首帧渲染都在抢 CPU，先让封面和预载靠边站 3 秒
+            ink.pengfei.douyin.util.Busy.defer(3000L);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();

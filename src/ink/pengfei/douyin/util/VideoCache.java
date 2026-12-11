@@ -93,7 +93,7 @@ public final class VideoCache {
      * 启动早期调用（必须早于任何播放、SimpleCache 还没建立）：目录真实占用超过上限的 1.5 倍就整体清空。
      * 索引损坏或索引丢失时旧分片会变成孤儿文件，只有这样才能把它们收回来。
      */
-    public static void trimOnStart(Context c) {
+    public static synchronized void trimOnStart(Context c) {
         if (instance != null) return;
         try {
             Context app = c.getApplicationContext();
@@ -197,6 +197,9 @@ public final class VideoCache {
         if (ACTIVE_WRITERS.containsKey(targetUrl)) return;
         final Context app = c.getApplicationContext();
         EXEC.execute(() -> {
+            if (SEQ.get() != token) return;
+            // 正在起播的那两三秒先别抢磁盘和带宽，否则开头声音容易卡一下
+            Busy.yield();
             if (SEQ.get() != token) return;
             CacheWriter writer = null;
             try {

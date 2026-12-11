@@ -71,6 +71,7 @@ public final class Images {
             PENDING.put(key, new java.util.ArrayList<Runnable>(1));
         }
         IMAGE_POOL.execute(() -> {
+            Busy.yield();
             final Bitmap loaded = fetchAndDecode(url, key, widthPx, 0);
             if (loaded == null) markFailed(key);
             java.util.List<Runnable> pending;
@@ -130,6 +131,7 @@ public final class Images {
             PENDING.put(key, list);
         }
         IMAGE_POOL.execute(() -> {
+            Busy.yield();
             final Bitmap loaded = fetchAndDecode(url, key, widthPx, radiusPx);
             if (loaded == null) markFailed(key);
             java.util.List<Runnable> pending;

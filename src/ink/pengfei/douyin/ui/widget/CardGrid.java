@@ -237,7 +237,8 @@ public class CardGrid extends LinearLayout {
 
     private void addBatch() {
         if (data.isEmpty()) return;
-        int step = Math.max(batch, cols * 4);
+        // 首批只铺三行：冷启动时一次解码二十多张封面会拖慢首屏，剩下的由滚动/聚焦补批
+        int step = Math.max(Math.min(batch, cols * 3), cols);
         int rem = step % cols;
         if (rem != 0) step += cols - rem;
         int end = Math.min(data.size(), shown + step);
