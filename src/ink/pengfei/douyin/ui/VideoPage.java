@@ -362,7 +362,7 @@ public class VideoPage extends FrameLayout {
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        int ctIconDp = touchUi ? 44 : 28;
+        int ctIconDp = touchUi ? 44 : 32;
         centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
         centerToggle.addView(centerToggleIcon,
                 new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
@@ -1625,6 +1625,7 @@ public class VideoPage extends FrameLayout {
 
     /** 切换「播放条常驻」后立即生效。 */
     public void applyChromeSettings() {
+        if (seekFlashActive) return;   // 快进提示还在亮，等它自己收
         boolean keepSeek = false;
         try {
             keepSeek = App.get().store().seekPersistent();
@@ -1645,6 +1646,7 @@ public class VideoPage extends FrameLayout {
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
         for (View v : chromeGroup()) {
+            if (v == seek && seekFlashActive) continue;   // 快进提示正亮着，别被控制层同步掐掉
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -1898,20 +1900,27 @@ public class VideoPage extends FrameLayout {
     /** 遥控器左右短按的步长。 */
     public static final long SEEK_STEP_MS = 5000L;
 
+    /** 快进快退时临时亮出的进度条状态：亮着的时候控制层显隐同步不碰它，免得被提前掐掉或一直留着。 */
+    private boolean seekFlashActive = false;
+
     private final Runnable hideSeekFlash = new Runnable() {
         @Override public void run() {
+            seekFlashActive = false;
+            restoreSeekLayout();
             boolean keep = false;
             try {
                 keep = App.get().store().seekPersistent();
             } catch (Throwable ignored) {}
-            if (keep || chromeVisible) {
-                // 常驻或者控制层还开着：只把进度条缩回原样，不隐藏
-                restoreSeekLayout();
+            if (keep) {
+                seek.setAlpha(1f);
+                seek.setVisibility(VISIBLE);
                 return;
             }
+            // 不是常驻：跳转提示放完就收掉，不管控制层是否还开着（要它一直显示得开「播放条常驻」）
             seek.animate().cancel();
-            seek.animate().alpha(0f).setDuration(200)
-                    .withEndAction(() -> restoreSeekLayout()).start();
+            seek.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+                if (!seekFlashActive) seek.setVisibility(INVISIBLE);
+            }).start();
         }
     };
 
@@ -1926,6 +1935,7 @@ public class VideoPage extends FrameLayout {
     }
 
     private void flashSeek() {
+        seekFlashActive = true;
         seek.animate().cancel();
         seek.setVisibility(VISIBLE);
         seek.setAlpha(1f);
