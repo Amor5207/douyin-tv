@@ -118,8 +118,8 @@ public class FeedView extends FrameLayout {
             if (overlayOpen()) return;
             VideoPage p = pages[curSlot];
             if (p == null) return;
-            if (p.isChromeVisible()) p.hideChrome();
-            else p.revealControls();
+            // 触摸屏单击 = 暂停/继续（同时把控制层带出来），双击才是点赞
+            p.togglePlayPauseAndReveal();
         }
     };
 
@@ -481,40 +481,135 @@ public class FeedView extends FrameLayout {
 
     // ------------------------------------------------------------ touch
 
+    /** 触摸手势：横滑拖进度、单击暂停、长按倍速、竖滑跟手切换。遥控器路径完全不受影响。 */
+    private static final int TOUCH_IDLE = 0, TOUCH_SEEK = 1, TOUCH_VERT = 2;
+    private int touchMode = TOUCH_IDLE;
+    private float touchDownX, touchDownY;
+    private long seekBasePos, seekSpan, lastSeekAt;
+    private boolean seekResume, longSpeedOn;
+
+    private final Runnable longSpeedTask = new Runnable() {
+        @Override public void run() {
+            VideoPage p = pages[curSlot];
+            if (p == null || touchMode != TOUCH_IDLE || transitioning) return;
+            if (!p.isPlaying()) return;
+            longSpeedOn = true;
+            p.setTempSpeed(2f);
+            flash("2× 倍速播放中");
+        }
+    };
+
     private boolean handleTouch(MotionEvent e) {
         if (overlayOpen()) return false;
+        final VideoPage page = pages[curSlot];
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = e.getX();
-                downY = e.getY();
-                tapCandidate = true;
+                touchDownX = e.getX();
+                touchDownY = e.getY();
+                touchMode = TOUCH_IDLE;
+                longSpeedOn = false;
+                lastSeekAt = 0;
                 if (!hasFocus()) requestFocus();
+                handler.removeCallbacks(longSpeedTask);
+                handler.postDelayed(longSpeedTask, 520);
                 return true;
-            case MotionEvent.ACTION_MOVE:
-                if (Math.abs(e.getY() - downY) > Ui.dp(this, 60)
-                        || Math.abs(e.getX() - downX) > Ui.dp(this, 100)) {
-                    tapCandidate = false;
+            case MotionEvent.ACTION_MOVE: {
+                float dx = e.getX() - touchDownX;
+                float dy = e.getY() - touchDownY;
+                float slop = Ui.dp(this, 14);
+                if (touchMode == TOUCH_IDLE) {
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                        handler.removeCallbacks(longSpeedTask);
+                        touchMode = TOUCH_SEEK;
+                        if (page != null) {
+                            seekSpan = page.duration();
+                            seekBasePos = page.position();
+                            seekResume = page.isPlaying();
+                            // 静默暂停：不用 pause()，否则会顺手把整层控制弹出来
+                            if (seekResume) page.pauseSilently();
+                        }
+                    } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                        handler.removeCallbacks(longSpeedTask);
+                        touchMode = TOUCH_VERT;
+                    }
+                }
+                if (touchMode == TOUCH_SEEK && page != null && seekSpan > 0) {
+                    // 拖动全程约 0.85 个屏宽对应整段视频，细节区域更跟手
+                    long target = (long) (seekBasePos + dx / Math.max(1f, getWidth() * 0.85f) * seekSpan);
+                    target = Math.max(0, Math.min(seekSpan, target));
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - lastSeekAt > 70) {
+                        lastSeekAt = now;
+                        page.touchSeekTo(target);
+                        showSeekHud(dx < 0 ? -1 : 1, target);
+                    }
+                } else if (touchMode == TOUCH_VERT && page != null) {
+                    page.setTranslationY(dy);
                 }
                 return true;
-            case MotionEvent.ACTION_UP:
-                float dx = e.getX() - downX;
-                float dy = e.getY() - downY;
-                if (Math.abs(dy) > Ui.dp(this, 90) && Math.abs(dy) > Math.abs(dx)) {
-                    navigate(index + (dy < 0 ? 1 : -1), dy < 0 ? 1 : -1);
-                    tapCandidate = false;
+            }
+            case MotionEvent.ACTION_UP: {
+                handler.removeCallbacks(longSpeedTask);
+                float dx = e.getX() - touchDownX;
+                float dy = e.getY() - touchDownY;
+                float slop = Ui.dp(this, 14);
+                if (longSpeedOn) {
+                    longSpeedOn = false;
+                    if (page != null) page.setTempSpeed(0f);
+                    touchMode = TOUCH_IDLE;
                     return true;
                 }
-                if (Math.abs(dx) > Ui.dp(this, 110) && Math.abs(dx) > Math.abs(dy)) {
-                    if (host != null) host.onTabStep(dx < 0 ? 1 : -1);
-                    tapCandidate = false;
+                if (touchMode == TOUCH_SEEK) {
+                    if (page != null && seekSpan > 0) {
+                        long target = (long) (seekBasePos + dx / Math.max(1f, getWidth() * 0.85f) * seekSpan);
+                        target = Math.max(0, Math.min(seekSpan, target));
+                        page.touchSeekTo(target);
+                        if (seekResume) page.play();
+                    }
+                    hideSeekHudDelayed();
+                    touchMode = TOUCH_IDLE;
                     return true;
                 }
-                if (tapCandidate) handleTap();
-                tapCandidate = false;
+                if (touchMode == TOUCH_VERT) {
+                    float h = getHeight() > 0 ? getHeight() : Ui.dp(this, 720);
+                    if (page != null) {
+                        if (Math.abs(dy) > h * 0.15f) {
+                            int dir = dy < 0 ? 1 : -1;
+                            page.setTranslationY(0f);
+                            navigate(index + dir, dir);
+                        } else {
+                            page.animate().translationY(0f).setDuration(150).start();
+                        }
+                    }
+                    touchMode = TOUCH_IDLE;
+                    return true;
+                }
+                if (Math.abs(dx) < slop && Math.abs(dy) < slop) handleTap();
+                touchMode = TOUCH_IDLE;
                 return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                handler.removeCallbacks(longSpeedTask);
+                if (longSpeedOn && page != null) page.setTempSpeed(0f);
+                longSpeedOn = false;
+                if (touchMode == TOUCH_VERT && page != null) {
+                    page.animate().translationY(0f).setDuration(150).start();
+                }
+                touchMode = TOUCH_IDLE;
+                return true;
+            }
         }
         return false;
     }
+
+    private void hideSeekHudDelayed() {
+        handler.removeCallbacks(hideSeekHudTask);
+        handler.postDelayed(hideSeekHudTask, 1400);
+    }
+
+    private final Runnable hideSeekHudTask = new Runnable() {
+        @Override public void run() { hideSeekHud(); }
+    };
 
     @Override public boolean dispatchHoverEvent(MotionEvent event) {
         return super.dispatchHoverEvent(event);

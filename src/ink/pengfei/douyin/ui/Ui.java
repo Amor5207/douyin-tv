@@ -129,12 +129,26 @@ public final class Ui {
     private static float sSysDensity = -1f, sSysScaledDensity = -1f;
     private static int sSysDensityDpi = -1;
 
-    /** 强制保持横屏（含反向横屏），防止手机或紧凑设备落入竖屏状态。 */
+    /** 有触摸屏的机器（车机、平板、手机）走触摸交互；电视盒子/电视没有触摸屏，行为完全不变。 */
+    public static boolean hasTouch(android.content.Context c) {
+        if (c == null) return false;
+        try {
+            return c.getPackageManager().hasSystemFeature(
+                    android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 强制保持横屏（含反向横屏）；触摸设备允许跟随传感器正反旋转。 */
     public static void enforceLandscape(android.app.Activity activity) {
         if (activity == null) return;
         try {
-            if (activity.getRequestedOrientation() != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            int want = hasTouch(activity)
+                    ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            if (activity.getRequestedOrientation() != want) {
+                activity.setRequestedOrientation(want);
             }
         } catch (Throwable ignored) {}
     }

@@ -146,6 +146,8 @@ public class VideoPage extends FrameLayout {
     private List<String> urls = new ArrayList<>();
     private int urlIndex = 0;
     private boolean prepared;
+    /** 触摸屏长按临时倍速（0 = 用设置里的倍速）。 */
+    private float tempSpeed;
     private boolean renderedFirstFrame;
     private boolean failed;
     private boolean wantPlay;
@@ -748,8 +750,32 @@ public class VideoPage extends FrameLayout {
     private void applySpeed() {
         if (player == null) return;
         try {
-            player.setPlaybackSpeed(SPEEDS[speedIndex()]);
+            // 长按临时倍速优先，松手后回落到设置里的常驻倍速
+            player.setPlaybackSpeed(tempSpeed > 0f ? tempSpeed : SPEEDS[speedIndex()]);
         } catch (Exception ignored) {}
+    }
+
+    /** 触摸屏长按倍速：传 0 恢复成设置里的倍速。 */
+    public void setTempSpeed(float speed) {
+        tempSpeed = speed <= 0f ? 0f : speed;
+        applySpeed();
+    }
+
+    public float tempSpeed() {
+        return tempSpeed;
+    }
+
+    /** 手指拖动进度：直接跳到绝对位置，并把进度条抬起来显示落点。 */
+    public void touchSeekTo(long posMs) {
+        if (player == null || !prepared) return;
+        long dur = duration();
+        if (posMs < 0) posMs = 0;
+        if (dur > 0 && posMs > dur - 300) posMs = Math.max(0, dur - 300);
+        try {
+            player.seekTo(posMs);
+        } catch (Throwable ignored) {}
+        if (dur > 0) seek.setProgress((int) (1000L * posMs / dur));
+        flashSeek();
     }
 
     public synchronized void setAweme(Aweme a, boolean autoPlay) {

@@ -36,6 +36,12 @@ public final class Theme {
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ink.pengfei.douyin.compat.Compat.transparentBars(w);
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ink.pengfei.douyin.ui.Ui.BG));
+        if (ink.pengfei.douyin.ui.Ui.hasTouch(a)) {
+            // 车机/平板：保留系统状态栏与通知栏，方便下拉看通知、看时间电量
+            w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 19) {
             w.getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
