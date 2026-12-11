@@ -1212,6 +1212,7 @@ public class VideoPage extends FrameLayout {
         danmakuPos = 0;
         danmakuLastPos = -1L;
         danmakuPageOffset = 0;
+        danmakuRequested = false;
         danmaku.clear();
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
@@ -1424,18 +1425,7 @@ public class VideoPage extends FrameLayout {
                         return;
                     }
                     hideLoadingSpinner();
-                    if (wantPlay && item != null && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
-                        // 起播后 1.2s 再拉弹幕：这段时间音频轨/解码器还在稳，弹幕是全屏逐帧重绘，
-                        // 一上来就开滚会和起播抢 GPU，正好把前几帧挤掉。
-                        final Aweme target = item;
-                        final long gen = itemGeneration;
-                        handler.postDelayed(() -> {
-                            if (released || gen != itemGeneration || target == null) return;
-                            if (wantPlay && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
-                                loadDanmaku(target);
-                            }
-                        }, DANMAKU_START_DELAY_MS);
-                    }
+                    maybeLoadDanmaku();
                     if (actions != null) actions.onVideoPlaying();
                 }
 
@@ -1697,8 +1687,36 @@ public class VideoPage extends FrameLayout {
     private int danmakuPageOffset;
     /** 去重键（时间+文本）：服务端万一对 offset 不认，翻页会重复返回同一批，这里兜住。 */
     private final java.util.HashSet<String> danmakuSeen = new java.util.HashSet<>();
+    /** 本条视频是否已经发起过弹幕请求（切换视频时重置）。 */
+    private boolean danmakuRequested;
+
+    /**
+     * 按需拉一次弹幕。预热页（standby）渲染首帧时不会走到这里，
+     * 所以切集/从后台回来这些"已经渲染过首帧"的路径也要单独调一次，否则弹幕永远不出现。
+     */
+    private void maybeLoadDanmaku() {
+        if (!wantPlay || item == null) return;
+        if (!App.get().store().danmakuOn()) return;
+        if (!danmakuTimeline.isEmpty()) {
+            // 已经拉过（典型是从后台回来）：只需要把滚动线程续上
+            handler.removeCallbacks(danmakuPump);
+            handler.postDelayed(danmakuPump, 450);
+            return;
+        }
+        if (danmakuRequested) return;
+        final Aweme target = item;
+        final long gen = itemGeneration;
+        danmakuRequested = true;
+        handler.postDelayed(() -> {
+            if (released || gen != itemGeneration || target == null) return;
+            if (!wantPlay || !App.get().store().danmakuOn()) return;
+            if (!danmakuTimeline.isEmpty()) return;
+            loadDanmaku(target);
+        }, DANMAKU_START_DELAY_MS);
+    }
 
     private void loadDanmaku(final Aweme a) {
+        danmakuRequested = true;
         final long gen = ++danmakuGeneration;
         final long dur = a.durationMs > 0 ? a.durationMs : duration();
         danmakuTimeline.clear();
@@ -1833,6 +1851,10 @@ public class VideoPage extends FrameLayout {
     public void play() {
         // 静默期内不再往下走，起播由 quietWatch 负责触发
         if (quietActive) return;
+        // 触屏版：从后台回来时控制层要还在（后台只该停播放，不该收起菜单）
+        if (Ui.hasTouch(getContext()) && !chromeVisible) {
+            applyChromeVisibilityNow(true, false);
+        }
         if (!sFirstPlayHeld && !standbyMode && item != null) {
             sFirstPlayHeld = true;
             quietActive = true;
@@ -1887,12 +1909,7 @@ public class VideoPage extends FrameLayout {
             if (renderedFirstFrame) {
                 hideCoverMask();
                 hideLoadingSpinner();
-                if (item != null && danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
-                    loadDanmaku(item);
-                } else if (!danmakuTimeline.isEmpty() && App.get().store().danmakuOn()) {
-                    handler.removeCallbacks(danmakuPump);
-                    handler.postDelayed(danmakuPump, 450);
-                }
+                maybeLoadDanmaku();
                 if (wasStandby && actions != null) actions.onVideoPlaying();
                 startTicker();
             } else {
@@ -1953,7 +1970,8 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacks(danmakuPump);
         handler.removeCallbacks(hideChromeTask);
         danmaku.setPaused(true);
-        applyChromeVisibilityNow(false, false);
+        // 触屏版控制层常显：切后台只停播放，菜单不能跟着消失
+        applyChromeVisibilityNow(Ui.hasTouch(getContext()), false);
         hideLoadingSpinner();
         releasePlayer();
     }
