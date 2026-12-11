@@ -119,9 +119,16 @@ public final class Ui {
 
     public static int alpha(int rgb, int a) { return (rgb & 0x00FFFFFF) | (a << 24); }
 
+    private static float sDensity = 0f;
+
     public static int dp(Context c, float v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                c.getResources().getDisplayMetrics());
+        float d = sDensity;
+        if (d <= 0f) {
+            d = c.getResources().getDisplayMetrics().density;
+            if (d <= 0f) d = 1f;
+            sDensity = d;
+        }
+        return (int) (v * d);
     }
 
     public static int dp(View v, float val) { return dp(v.getContext(), val); }

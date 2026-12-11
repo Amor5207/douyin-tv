@@ -52,22 +52,46 @@ public final class Store {
     }
 
     private final SharedPreferences prefs;
+    /** 最近观看的后台写线程：JSON 解析/序列化不进主线程。 */
+    private static final java.util.concurrent.ExecutorService RECENT_EXEC =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "recent-writer");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+    /** 已看过的 feed 集合常驻内存，避免每切一条视频都重新 split 上千个 id。 */
+    private String seenCacheKey;
+    private LinkedHashSet<String> seenCache;
 
     public Store(Context c) {
         prefs = c.getSharedPreferences("data", Context.MODE_PRIVATE);
     }
 
-    public void addRecent(Aweme a) {        if (a == null) return;
+    public void addRecent(Aweme a) {
+        if (a == null || a.id == null || a.id.isEmpty()) return;
+        final JSONObject item;
         try {
-            JSONArray arr = recentJson();
-            JSONArray out = new JSONArray();
-            out.put(awemeJson(a));
-            for (int i = 0; i < arr.length() && out.length() < 60; i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && !a.id.equals(o.optString("id"))) out.put(o);
+            item = awemeJson(a);
+        } catch (Exception e) {
+            return;
+        }
+        if (item == null) return;
+        final String id = a.id;
+        // 解析旧列表 + 重新序列化 60 条都在后台做，切视频时不再占用主线程
+        RECENT_EXEC.execute(() -> {
+            try {
+                JSONArray arr = recentJson();
+                JSONArray out = new JSONArray();
+                out.put(item);
+                for (int i = 0; i < arr.length() && out.length() < 60; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null && !id.equals(o.optString("id"))) out.put(o);
+                }
+                prefs.edit().putString("recent", out.toString()).apply();
+            } catch (Exception ignored) {
             }
-            prefs.edit().putString("recent", out.toString()).apply();
-        } catch (Exception ignored) {}
+        });
     }
 
     public List<Aweme> recent() {
@@ -433,8 +457,16 @@ public final class Store {
         return seen;
     }
 
+    /** 已看集合只解析一次，之后挂在内存里增量维护。 */
+    private LinkedHashSet<String> seenFor(String key) {
+        if (seenCache != null && key.equals(seenCacheKey)) return seenCache;
+        seenCache = readSeenFeedIds(key);
+        seenCacheKey = key;
+        return seenCache;
+    }
+
     public synchronized Set<String> seenFeedIds() {
-        Set<String> seen = readSeenFeedIds("feed_seen_" + feedAccountKey());
+        Set<String> seen = new LinkedHashSet<>(seenFor("feed_seen_" + feedAccountKey()));
         for (Aweme a : recent()) seen.add(a.id);
         return seen;
     }
@@ -446,7 +478,7 @@ public final class Store {
     public synchronized void markFeedSeen(Collection<String> ids) {
         if (ids == null || ids.isEmpty()) return;
         String key = "feed_seen_" + feedAccountKey();
-        LinkedHashSet<String> seen = readSeenFeedIds(key);
+        LinkedHashSet<String> seen = seenFor(key);
         boolean changed = false;
         for (String id : ids) {
             if (id != null && !id.isEmpty() && id.indexOf(',') < 0 && seen.add(id)) changed = true;

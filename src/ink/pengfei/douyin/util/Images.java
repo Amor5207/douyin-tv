@@ -95,6 +95,11 @@ public final class Images {
         if (url == null || url.isEmpty()) return;
         final String key = url + "#" + widthPx + "#" + radiusPx;
         final Bitmap cached = CACHE.get(key);
+        // 已经在显示同一张图：不再碰 ImageView（省掉 setImageBitmap 触发的重绘与动画取消）
+        if (cached != null && !cached.isRecycled() && key.equals(view.getTag())
+                && view.getDrawable() != null && view.getAlpha() == 1f) {
+            return;
+        }
         view.setTag(key);
         view.animate().cancel();
         if (cached != null && !cached.isRecycled()) {

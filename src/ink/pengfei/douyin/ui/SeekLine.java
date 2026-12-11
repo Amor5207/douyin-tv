@@ -10,6 +10,7 @@ public class SeekLine extends View {
     private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.RectF rr = new android.graphics.RectF();
     private float trackH;
     private final float dotR;
     private final float inset;
@@ -65,7 +66,7 @@ public class SeekLine extends View {
         if (right <= left) return;
         float x = left + (right - left) * (progress / (float) max);
         float half = trackH / 2f;
-        android.graphics.RectF rr = new android.graphics.RectF(left, cy - half, right, cy + half);
+        rr.set(left, cy - half, right, cy + half);
         canvas.drawRoundRect(rr, half, half, track);
         rr.right = x;
         canvas.drawRoundRect(rr, half, half, fill);
