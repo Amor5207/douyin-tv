@@ -84,8 +84,10 @@ public class VideoPage extends FrameLayout {
     private static final long STARTUP_MAX_WAIT_MS = 45000L;
     /** 已起播后重新缓冲：缓冲位置持续不增长才换源。 */
     private static final long REBUFFER_WATCHDOG_MS = 15000L;
-    /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。 */
-    private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
+    /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。低端机放宽，别误判成坏源。 */
+    private static long firstFrameWatchdogMs() {
+        return Ui.lowEnd() ? 18000L : 10000L;
+    }
     /** 首帧之后推迟多久再开滚动弹幕，避开起播时解码器/音频轨爬坡那一段。 */
     private static final long DANMAKU_START_DELAY_MS = 1200L;
     private static final long BUFFER_PROGRESS_BYTES = 128L * 1024L;
@@ -180,7 +182,6 @@ public class VideoPage extends FrameLayout {
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
-    private boolean rebufferPaused;
     private boolean standbyMode;
     private boolean detailRefreshed;
     private long itemGeneration;
@@ -296,7 +297,7 @@ public class VideoPage extends FrameLayout {
     private void scheduleFirstFrameWatchdog() {
         handler.removeCallbacks(firstFrameTimeout);
         if (released || standbyMode || !wantPlay || renderedFirstFrame || failed) return;
-        handler.postDelayed(firstFrameTimeout, FIRST_FRAME_WATCHDOG_MS);
+        handler.postDelayed(firstFrameTimeout, firstFrameWatchdogMs());
     }
 
     private static long safeBufferedPosition(ExoPlayer p) {
@@ -1631,10 +1632,10 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    // 4.4 电视起播时解码器/音频轨还在爬坡：低端机把开画门槛加到 3s、
-                    // 缓冲中断后要攒到 4.5s 才续播，免得刚续上又断，来回抖。
+                    // 4.4 电视起播时解码器/音频轨还在爬坡：低端机把开画门槛加到 2.5s，
+                    // 缓冲中断后要攒到 4s 才续播，免得刚续上又断，来回抖。
                     .setBufferDurationsMs(25000, Ui.lowEnd() ? 45000 : 50000,
-                            Ui.lowEnd() ? 3000 : 2200, Ui.lowEnd() ? 4500 : 4000)
+                            Ui.lowEnd() ? 2500 : 2200, 4000)
                     // 字节上限从 64MB 降到 32MB（低端机 24MB），避免 512MB~1GB 内存的机器被 GC 打断
                     .setTargetBufferBytes((Ui.lowEnd() ? 24 : 32) * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(true)
@@ -1677,7 +1678,8 @@ public class VideoPage extends FrameLayout {
                     if (player != exo || released) return;
                     if (playbackState == Player.STATE_BUFFERING && wantPlay && !standbyMode) {
                         if (prepared && renderedFirstFrame) {
-                            VideoCache.cancelPreload();
+                            // 只是让预载让路几秒，别整队取消：取消了排队里的下一条就白垫了
+                            VideoCache.holdPreload(6000L);
                             spinner.setVisibility(VISIBLE);
                         } else {
                             scheduleLoadingSpinner();
@@ -1713,10 +1715,9 @@ public class VideoPage extends FrameLayout {
                 @Override public void onIsPlayingChanged(boolean isPlaying) {
                     if (player != exo || released) return;
                     if (isPlaying && !standbyMode) {
-                        rebufferPaused = false;
                         if (renderedFirstFrame) hideLoadingSpinner();
                         startTicker();
-                    } else if (!rebufferPaused) {
+                    } else {
                         stopTicker();
                     }
                 }
@@ -2211,7 +2212,6 @@ public class VideoPage extends FrameLayout {
             quietStart = SystemClock.uptimeMillis();
             wantPlay = true;
             userPaused = false;
-            rebufferPaused = false;
             showCoverMask();
             scheduleLoadingSpinner();
             handler.postDelayed(quietWatch, STARTUP_QUIET_POLL_MS);
@@ -2223,7 +2223,6 @@ public class VideoPage extends FrameLayout {
     private void playNow() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
-        rebufferPaused = false;
         wantPlay = true;
         userPaused = false;
         paintCenterToggle();
@@ -2286,7 +2285,6 @@ public class VideoPage extends FrameLayout {
             quietIdleTicks = 0;
             handler.removeCallbacks(quietWatch);
         }
-        rebufferPaused = false;
         userPaused = !silent;
         stopTicker();
         paintCenterToggle();
@@ -2762,7 +2760,6 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void releasePlayer() {
-        rebufferPaused = false;
         stopTicker();
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
@@ -2824,40 +2821,9 @@ public class VideoPage extends FrameLayout {
             try {
                 long pos = Math.max(0, player.getCurrentPosition());
                 long dur = player.getDuration();
-                long buf = safeBufferedPosition(player);
-                long ahead = buf - pos;
-
-                if (rebufferPaused) {
-                    if (!wantPlay || userPaused || standbyMode
-                            || player.getPlaybackState() == Player.STATE_ENDED) {
-                        rebufferPaused = false;
-                        tickerRunning = false;
-                        return;
-                    }
-                    boolean nearEnd = dur > 0 && (dur - pos) <= 5500L && buf >= dur - 500L;
-                    if (ahead >= 5000L || nearEnd) {
-                        rebufferPaused = false;
-                        hideLoadingSpinner();
-                        player.setPlayWhenReady(true);
-                        Diag.i("player", "low-buffer-resume pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 500);
-                    } else {
-                        handler.postDelayed(this, 250);
-                    }
-                    return;
-                }
+                long ahead = safeBufferedPosition(player) - pos;
 
                 if (player.isPlaying()) {
-                    if (prepared && renderedFirstFrame && wantPlay && !userPaused && !standbyMode
-                            && dur > 8000L && (dur - pos) > 6000L && ahead < 500L) {
-                        rebufferPaused = true;
-                        VideoCache.cancelPreload();
-                        player.setPlayWhenReady(false);
-                        spinner.setVisibility(VISIBLE);
-                        Diag.i("player", "low-buffer-pause pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 250);
-                        return;
-                    }
                     updateProgress(pos, dur);
                     handler.postDelayed(this, ahead < 2000L ? 250 : 500);
                 } else {

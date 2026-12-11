@@ -91,7 +91,7 @@ public class FeedView extends FrameLayout {
      * 低端机（老盒子）起播那几秒 CPU 和网络都很紧，再往后压一点。
      */
     private static long preloadDelayMs() {
-        return Ui.lowEnd() ? 3000L : 900L;
+        return Ui.lowEnd() ? 1800L : 900L;
     }
 
     /**
@@ -99,8 +99,11 @@ public class FeedView extends FrameLayout {
      * 低端机上余量要求更厚：它那一路下载慢，垫 1MB 就能把正在播的那条拖到缓冲。
      */
     private static long preloadHeadroomMs() {
-        return Ui.lowEnd() ? 5000L : 2000L;
+        return Ui.lowEnd() ? 3000L : 2000L;
     }
+
+    /** 低于这个余量连最小一份都不垫了，先保当前这条。 */
+    private static final long PRELOAD_MIN_SAFE_MS = 1200L;
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -257,35 +260,16 @@ public class FeedView extends FrameLayout {
         handler.postDelayed(pendingPreload, preloadDelayMs());
     }
 
-    /**
-     * 冷启动第一次播放专用：不等首帧、不等缓冲，直接把相邻封面和下一条视频片段拉下来。
-     * 配合 VideoPage 的起播静默期，等这些活干完再真正起播。
-     */
-    private static boolean sStartupWarmed = false;
-
-    private void warmUpForStartup() {
-        if (index < 0 || items.isEmpty()) return;
-        // 只垫下一条的封面：再往后那几张等真滑过去再取，少一半图片请求
-        int k = index + 1;
-        if (k < items.size()) {
-            Aweme a = items.get(k);
-            if (a != null) {
-                String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
-                if (poster != null && !poster.isEmpty()) {
-                    // 与起播垫图同宽，切过去直接命中缓存
-                    ink.pengfei.douyin.util.Images.preload(poster, 1280);
-                }
-            }
-        }
-        if (!App.get().store().preload() || index + 1 >= items.size()) return;
-        VideoCache.preloadUpcoming(getContext(), items.get(index + 1),
-                index + 2 < items.size() ? items.get(index + 2) : null);
-    }
-
     private void preloadAround(int at) {
         if (at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
         if (cur == null || !cur.hasRenderedFrame()) return;
+        // 门限只有一道：当前这条自己都要见底了，封面和片段一律先不取
+        long ahead = cur.bufferedAheadMs();
+        if (ahead < PRELOAD_MIN_SAFE_MS) {
+            schedulePreloadAround(at);
+            return;
+        }
         // 预取下一条的原始封面（切集垫底图），避免切过去才临时下载
         if (at + 1 < items.size()) {
             Aweme a = items.get(at + 1);
@@ -293,23 +277,22 @@ public class FeedView extends FrameLayout {
                     : (a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover);
             if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
         }
-        if (App.get().store().preload() && at + 1 < items.size()) {
-            // 当前这条还没攒够缓冲就先别抢带宽去预载下一条，否则起播那几秒更容易掉帧；
-            // 缓冲够了再排一次，最多晚一会儿，切页时该有的预载还是有。
-            if (cur.bufferedAheadMs() < preloadHeadroomMs()) {
-                schedulePreloadAround(at);
-                return;
-            }
-            preload(1 - curSlot, at + 1);
-            // 下一条按 3MB 足量垫，再下一条只垫 1MB（连滑两下时也不至于空等）；
-            // standby 解码器已经在替下一条缓冲时就不再对它发一路同源请求。
-            if (VideoPage.canUseStandbyDecoder()) {
-                VideoCache.preloadUpcoming(getContext(), null,
-                        at + 2 < items.size() ? items.get(at + 2) : null);
-            } else {
-                VideoCache.preloadUpcoming(getContext(), items.get(at + 1),
-                        at + 2 < items.size() ? items.get(at + 2) : null);
-            }
+        if (!App.get().store().preload() || at + 1 >= items.size()) return;
+        Aweme next = items.get(at + 1);
+        if (ahead < preloadHeadroomMs()) {
+            // 缓冲不算厚：只给下一条垫最小一份（低端 512KB / 正常 1MB）。
+            // 以前这里是直接不垫，结果切过去从零开始拉，看着比现在更慢。
+            VideoCache.preloadUpcomingBrief(getContext(), next);
+            return;
+        }
+        // 下一条按 3MB 足量垫，再下一条只垫 1MB（连滑两下时也不至于空等）；
+        // standby 解码器已经在替下一条缓冲时就不再对它发一路同源请求。
+        if (VideoPage.canUseStandbyDecoder()) {
+            VideoCache.preloadUpcoming(getContext(), null,
+                    at + 2 < items.size() ? items.get(at + 2) : null);
+        } else {
+            VideoCache.preloadUpcoming(getContext(), next,
+                    at + 2 < items.size() ? items.get(at + 2) : null);
         }
     }
 
@@ -1040,29 +1023,15 @@ public class FeedView extends FrameLayout {
         schedulePreloadAround(i);
     }
 
-    private void preload(int slot, int at) {
+    /**
+     * 把另一页清干净。双解码器预热默认关着，所以另一页不需要预装任何东西——
+     * 以前这里会给它 setAweme()，白让另一页也去发详情/评论请求，切过去还要再解一遍码。
+     */
+    private void clearStandby(int slot) {
         VideoPage p = pages[slot];
-        if (at >= 0 && at < items.size()) {
-            boolean fresh = slotIndex[slot] != at;
-            if (fresh) {
-                p.setAweme(items.get(at), false);
-                slotIndex[slot] = at;
-            }
-            if (VideoPage.canUseStandbyDecoder()) {
-                // 保持在视口内 (translationY=0) 且位于当前播放页下方被完全遮挡，
-                // 让 TextureView 立刻分配 SurfaceTexture 并完成首帧解码，切入时 0ms 直出真画面。
-                p.setTranslationY(0f);
-                p.setAlpha(1f);
-                p.setVisibility(VISIBLE);
-                p.prepareStandby();
-            } else {
-                p.setVisibility(INVISIBLE);
-            }
-        } else {
-            slotIndex[slot] = -1;
-            p.setVisibility(GONE);
-            p.releasePlayer();
-        }
+        slotIndex[slot] = -1;
+        p.setVisibility(GONE);
+        p.releasePlayer();
     }
 
     // ------------------------------------------------------------ like
@@ -1532,16 +1501,10 @@ public class FeedView extends FrameLayout {
             pages[curSlot].play();
         }
         if (App.get().store().preload() && index >= 0 && index + 1 < items.size()) {
-            if (!sStartupWarmed) {
-                // 冷启动第一条：立刻把封面和下一条片段排上，起播静默期等的就是这些活
-                sStartupWarmed = true;
-                cancelPendingPreload();
-                handler.post(this::warmUpForStartup);
-            } else {
-                schedulePreloadAround(index);
-            }
+            // 起播和预载走同一个门限：缓冲够厚才垫，冷启动第一条也一样，不再单独抢跑
+            schedulePreloadAround(index);
         } else {
-            preload(1 - curSlot, -1);
+            clearStandby(1 - curSlot);
         }
     }
 

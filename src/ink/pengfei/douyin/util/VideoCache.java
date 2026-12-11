@@ -45,6 +45,11 @@ public final class VideoCache {
         return ink.pengfei.douyin.ui.Ui.lowEnd() ? 0L : 1024L * 1024L;
     }
 
+    /** 缓冲偏薄时给下一条垫的最小一份。 */
+    private static long preloadBriefBytes() {
+        return ink.pengfei.douyin.ui.Ui.lowEnd() ? 512L * 1024L : 1024L * 1024L;
+    }
+
     private static SimpleCache instance;
     // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
     private static final java.util.concurrent.ThreadPoolExecutor EXEC =
@@ -168,6 +173,18 @@ public final class VideoCache {
         }
     }
 
+    /**
+     * 让预载给正在播的这条让路一段时间，到点自己接着干。
+     * 播放缓冲见底时如果用 cancelPreload()，排队的那几路就彻底没了，
+     * 切到下一条只能从零开始拉——那才是"切过去很慢"的真正原因。
+     */
+    private static volatile long holdUntil = 0L;
+
+    public static void holdPreload(long ms) {
+        long next = System.currentTimeMillis() + Math.max(1000L, ms);
+        if (next > holdUntil) holdUntil = next;
+    }
+
     /** 仅取消当前准备开播 URL 的预载写入，保留后续视频的并发预载任务。 */
     public static void cancelPreloadFor(String url) {
         if (url == null || url.isEmpty()) return;
@@ -186,6 +203,16 @@ public final class VideoCache {
         if (second != null && far > 0) submitPreload(c, second, token, far);
     }
 
+    /**
+     * 只给下一条垫"够开播"的最小一份（低端 512KB / 正常 1MB）。
+     * 当前这条缓冲不算厚的时候用：既不把带宽抢走，切过去也不用从零开始。
+     */
+    public static void preloadUpcomingBrief(Context c, Aweme next) {
+        if (!App.get().store().preload() || next == null) return;
+        final int token = SEQ.incrementAndGet();
+        submitPreload(c, next, token, preloadBriefBytes());
+    }
+
     private static void submitPreload(Context c, Aweme item, final int token, final long bytes) {
         if (item == null) return;
         final List<String> candidates = item.playCandidates(App.get().store().quality());
@@ -202,6 +229,11 @@ public final class VideoCache {
         if (ACTIVE_WRITERS.containsKey(targetUrl)) return;
         final Context app = c.getApplicationContext();
         EXEC.execute(() -> {
+            // 让路期：正在播的这条缓冲见底时先等它缓过来，别把带宽和磁盘都占了
+            long wait = holdUntil - System.currentTimeMillis();
+            if (wait > 0) {
+                try { Thread.sleep(Math.min(wait, 4000L)); } catch (InterruptedException ignored) {}
+            }
             if (SEQ.get() != token) return;
             CacheWriter writer = null;
             try {
