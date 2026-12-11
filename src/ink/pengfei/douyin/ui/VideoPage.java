@@ -941,30 +941,27 @@ public class VideoPage extends FrameLayout {
             Ui.padding(row, 22, 8, 18, 8);
             row.setBackground(Ui.round(c, playing ? 0x1AFFFFFF : 0x00000000, 10));
 
-            TextView no = Ui.text(c, "第" + (i + 1) + "集", 12f,
-                    playing ? 0xFFFFFFFF : 0x8AFFFFFF, false);
-            no.setSingleLine(true);
-
+            // 集数放在标题开头，整行只有"封面 + 一行文字"
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
-            if (title.isEmpty()) title = "第 " + (i + 1) + " 集";
-            TextView tv = Ui.text(c, title, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
+            String line = title.isEmpty() ? "第" + (i + 1) + "集" : "第" + (i + 1) + "集  " + title;
+            TextView tv = Ui.text(c, line, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
             tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
-            // 最左边是这一集的封面小图：统一按 3:4 摆格子（和卡片一致）
+            // 最左边是这一集的封面小图：竖 3:4 格子（宽 56dp / 高 74dp），和卡片同一比例
+            int coverW = Ui.dp(c, 56);
             int coverH = Ui.dp(c, 74);
-            int coverW = Math.round(coverH * 3f / 4f);
             ImageView cover = new ImageView(c);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF232326);
-            String coverUrl = ep == null ? "" : (ep.originCover != null && !ep.originCover.isEmpty()
-                    ? ep.originCover : ep.cover);
+            // 优先用抖音已经裁成竖版的 cover，原始封面比例不一，填进竖格子容易裁错
+            String coverUrl = ep == null ? "" : (ep.cover != null && !ep.cover.isEmpty()
+                    ? ep.cover : ep.originCover);
             if (coverUrl == null) coverUrl = "";
             if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, 0);
             LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);
             clp.rightMargin = Ui.dp(c, 10);
             row.addView(cover, clp);
-            row.addView(no, Ui.lp(Ui.dp(c, 50), -2));
             row.addView(tv, Ui.lp(0, -2, 1f));
 
             row.setOnFocusChangeListener((v, has) ->
