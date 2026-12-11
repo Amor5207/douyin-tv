@@ -14,7 +14,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -73,7 +72,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private int feedNoGrowthRetries;
     private String lastFeedError = "";
     private static int feedHistorySyncedSession;
-    private ProgressBar loadingSpinner;
+    private ink.pengfei.douyin.ui.DouyinLoader loadingSpinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable startupDockAutoHide = new Runnable() {
         @Override public void run() {
@@ -361,10 +360,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         loadingLayer.setBackgroundColor(Ui.BG);
         LinearLayout center = Ui.column(this);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        loadingSpinner = new ProgressBar(this);
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            ink.pengfei.douyin.compat.Compat.tintProgress(loadingSpinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
-        }
+        loadingSpinner = new ink.pengfei.douyin.ui.DouyinLoader(this);
         center.addView(loadingSpinner, Ui.lp(Ui.dp(this, 32), Ui.dp(this, 32)));
         loadingText = Ui.text(this, "", 13, Ui.TEXT_3, false);
         loadingText.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 12));

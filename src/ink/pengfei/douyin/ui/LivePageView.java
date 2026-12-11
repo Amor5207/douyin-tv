@@ -10,7 +10,6 @@ import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.google.android.exoplayer2.audio.AudioAttributes;
@@ -63,7 +62,7 @@ public class LivePageView extends FrameLayout {
 
     private final android.widget.ImageView coverView;
     private final TextureView surface;
-    private final ProgressBar spinner;
+    private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
     private final TextView error;
@@ -224,8 +223,7 @@ public class LivePageView extends FrameLayout {
         danmaku.setTopInsetPx(Ui.dp(c, 58));
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        spinner = new ProgressBar(c);
-        ink.pengfei.douyin.compat.Compat.tintProgress(spinner, ink.pengfei.douyin.ui.Ui.PRIMARY);
+        spinner = new DouyinLoader(c);
         spinner.setVisibility(GONE);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 42), Ui.dp(c, 42));
         sp.gravity = Gravity.CENTER;

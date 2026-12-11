@@ -46,7 +46,9 @@ EXO_DIR="${EXO_DIR:-$ROOT/libs/media3}"
 EXO_FETCHER="${EXO_FETCHER:-FetchMedia3}"
 MIN_API="${MIN_API:-23}"
 
-rm -rf "$OUT"
+# Windows 上偶尔有进程（杀毒/索引）临时占着 build 目录句柄导致删不掉，
+# 只要目录已经是空的就继续，避免整次构建被打断。
+rm -rf "$OUT" 2>/dev/null || { [ -z "$(ls -A "$OUT" 2>/dev/null)" ] || exit 1; }
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
 if [ ! -d "$EXO_DIR/jars" ] || [ -z "$(ls -A "$EXO_DIR/jars" 2>/dev/null)" ]; then

@@ -8,7 +8,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.App;
@@ -27,7 +26,7 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
     private final ShellHost host;
     private final LiveFeedView feed;
     private final FrameLayout loadingLayer;
-    private final ProgressBar loadingBar;
+    private final ink.pengfei.douyin.ui.DouyinLoader loadingBar;
     private final TextView loadingText;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable delayedLoadingBar = new Runnable() {
@@ -59,9 +58,8 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         loadingLayer = new FrameLayout(c);
         loadingLayer.setClickable(true);
         LinearLayoutBox box = new LinearLayoutBox(c);
-        ProgressBar bar = new ProgressBar(c);
+        ink.pengfei.douyin.ui.DouyinLoader bar = new ink.pengfei.douyin.ui.DouyinLoader(c);
         loadingBar = bar;
-        ink.pengfei.douyin.compat.Compat.tintProgress(bar, ink.pengfei.douyin.ui.Ui.PRIMARY);
         box.addView(bar, Ui.lp(Ui.dp(c, 34), Ui.dp(c, 34)));
         loadingText = Ui.text(c, "", 13, Ui.TEXT_3, false);
         loadingText.setGravity(Gravity.CENTER);

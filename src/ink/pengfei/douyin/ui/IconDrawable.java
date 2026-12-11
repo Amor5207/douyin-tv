@@ -71,6 +71,12 @@ public final class IconDrawable extends Drawable {
         paint.setStrokeJoin(Paint.Join.ROUND);
         stroke();
         path.reset();
+        // 侧栏这几枚换成抖音官方 SVG 形状
+        if (OfficialIcons.has(type)) {
+            OfficialIcons.draw(canvas, paint, type, color, filled);
+            canvas.restoreToCount(save);
+            return;
+        }
         switch (type) {
             case IconView.HOME:
                 path.moveTo(3.5f, 10.4f); path.lineTo(12, 3.6f); path.lineTo(20.5f, 10.4f);
@@ -95,16 +101,6 @@ public final class IconDrawable extends Drawable {
             case IconView.HISTORY:
                 path.addCircle(12, 12, 8.8f, Path.Direction.CW);
                 path.moveTo(12, 7.4f); path.lineTo(12, 12); path.lineTo(15.2f, 14); break;
-            case IconView.STAR:
-                for (int i = 0; i < 10; i++) {
-                    double a = -Math.PI / 2 + i * Math.PI / 5;
-                    float r = i % 2 == 0 ? 9.2f : 4.4f;
-                    float x = 12 + r * (float) Math.cos(a), y = 12.6f + r * (float) Math.sin(a);
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-                }
-                path.close();
-                if (filled) fill(softer); else paint.setPathEffect(softer);
-                break;
             case IconView.SETTING:
                 for (int k = 0; k < 8; k++) {
                     double a = Math.toRadians(k * 45);
@@ -125,11 +121,6 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(10.6f, 18.2f); path.lineTo(13.4f, 18.2f); break;
             case IconView.REFRESH:
                 arcArrow(canvas, 12, 12, 8.3f, 18, 300); break;
-            case IconView.COMMENT:
-                path.moveTo(7.2f, 4); path.lineTo(16.8f, 4); path.quadTo(20.5f, 4, 20.5f, 7.7f);
-                path.lineTo(20.5f, 12.8f); path.quadTo(20.5f, 16.5f, 16.8f, 16.5f);
-                path.lineTo(11.2f, 16.5f); path.lineTo(7.2f, 20); path.lineTo(7.2f, 16.5f);
-                path.quadTo(3.5f, 16.5f, 3.5f, 12.8f); path.lineTo(3.5f, 7.7f); path.quadTo(3.5f, 4, 7.2f, 4); path.close(); break;
             case IconView.PLAY:
                 path.moveTo(8.5f, 5.0f); path.lineTo(19.0f, 12.0f); path.lineTo(8.5f, 19.0f); path.close();
                 fill(soft); break;
@@ -186,11 +177,6 @@ public final class IconDrawable extends Drawable {
                 canvas.restoreToCount(layer);
                 break;
             }
-            case IconView.MORE:
-                path.addCircle(12, 12, 8.6f, Path.Direction.CW); flush(canvas);
-                fill(null);
-                for (int k = -1; k <= 1; k++) path.addCircle(12 + k * 3.6f, 12, 1.25f, Path.Direction.CW);
-                flush(canvas); stroke(); break;
             case IconView.LOGOUT:
                 path.moveTo(10.5f, 4f); path.lineTo(6.2f, 4f); path.quadTo(4f, 4f, 4f, 6.2f);
                 path.lineTo(4f, 17.8f); path.quadTo(4f, 20f, 6.2f, 20f); path.lineTo(10.5f, 20f);
@@ -244,13 +230,6 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(5, 12.6f); path.lineTo(9.6f, 17.2f); path.lineTo(19, 7.4f); break;
             case IconView.PLUS:
                 path.moveTo(12, 5); path.lineTo(12, 19); path.moveTo(5, 12); path.lineTo(19, 12); break;
-            case IconView.HEART:
-                path.moveTo(12, 20.2f);
-                path.cubicTo(12, 20.2f, 3.6f, 15.3f, 3.6f, 9.3f); path.cubicTo(3.6f, 6.6f, 5.6f, 4.6f, 8.1f, 4.6f);
-                path.cubicTo(9.8f, 4.6f, 11.2f, 5.5f, 12, 6.9f); path.cubicTo(12.8f, 5.5f, 14.2f, 4.6f, 15.9f, 4.6f);
-                path.cubicTo(18.4f, 4.6f, 20.4f, 6.6f, 20.4f, 9.3f); path.cubicTo(20.4f, 15.3f, 12, 20.2f, 12, 20.2f); path.close();
-                if (filled) fill(null);
-                break;
             case IconView.TRASH:
                 path.moveTo(4, 6.8f); path.lineTo(20, 6.8f);
                 path.moveTo(9.4f, 6.8f); path.lineTo(9.4f, 4.9f); path.quadTo(9.4f, 4, 10.3f, 4); path.lineTo(13.7f, 4); path.quadTo(14.6f, 4, 14.6f, 4.9f); path.lineTo(14.6f, 6.8f);
@@ -297,13 +276,6 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(3.4f, 19.8f); path.cubicTo(3.4f, 16.4f, 5.9f, 14.4f, 9, 14.4f); path.cubicTo(12.1f, 14.4f, 14.6f, 16.4f, 14.6f, 19.8f);
                 path.moveTo(15.2f, 5.9f); path.cubicTo(17.0f, 6.2f, 18.3f, 7.7f, 18.3f, 9.5f); path.cubicTo(18.3f, 11.3f, 17.0f, 12.8f, 15.2f, 13.1f);
                 path.moveTo(17.0f, 14.8f); path.cubicTo(19.4f, 15.5f, 20.8f, 17.3f, 20.8f, 19.8f);
-                break;
-            }
-            case IconView.SHARE: {   // 分享：向上箭头 + 开口托盘
-                path.moveTo(12, 15.2f); path.lineTo(12, 4.2f);
-                path.moveTo(8.2f, 8f); path.lineTo(12, 4.2f); path.lineTo(15.8f, 8f);
-                path.moveTo(5.6f, 12.4f); path.lineTo(5.6f, 17.4f); path.quadTo(5.6f, 19.6f, 7.8f, 19.6f);
-                path.lineTo(16.2f, 19.6f); path.quadTo(18.4f, 19.6f, 18.4f, 17.4f); path.lineTo(18.4f, 12.4f);
                 break;
             }
             case IconView.FULLSCREEN:
