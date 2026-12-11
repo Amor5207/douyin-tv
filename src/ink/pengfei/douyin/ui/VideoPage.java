@@ -414,6 +414,7 @@ public class VideoPage extends FrameLayout {
         // 最多两行、宽度只占屏幕约六成，避免长标题横穿到视频字幕上
         desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // 主标题阴影比副文字重一档，压在亮画面上也不糊
         desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         desc.setIncludeFontPadding(false);
         int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
@@ -422,14 +423,14 @@ public class VideoPage extends FrameLayout {
         LinearLayout details = Ui.row(c);
         details.setGravity(Gravity.CENTER_VERTICAL);
         author = Ui.text(c, "", 11.5f, 0xB8FFFFFF, false);
-        author.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
+        Ui.shadowMeta(author);
         details.addView(author, Ui.lp(-2, -2));
         meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
-        meta.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
+        Ui.shadowMeta(meta);
         details.addView(meta, Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
         ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
-        time.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
+        Ui.shadowMeta(time);
         details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
         bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));

@@ -643,6 +643,16 @@ public final class Ui {
     public static void hide(View v) { if (v != null) v.setVisibility(View.GONE); }
     public static void show(View v) { if (v != null) v.setVisibility(View.VISIBLE); }
 
+    /** 压在画面上的主文字投影（标题）：2dp 模糊、下移 1dp、纯黑八成。 */
+    public static void shadowText(TextView v) {
+        if (v != null) v.setShadowLayer(dp(v, 2), 0, dp(v, 1), 0x80000000);
+    }
+
+    /** 压在画面上的副文字投影（作者、时间、统计）：比主文字淡一点，避免糊成一片。 */
+    public static void shadowMeta(TextView v) {
+        if (v != null) v.setShadowLayer(dp(v, 2), 0, dp(v, 1), 0x77000000);
+    }
+
     /** 供旧代码调用：窗口底色（深色）。 */
     public static int bg(Context c) { return BG; }
     public static int text(Context c) { return TEXT; }

@@ -76,6 +76,11 @@ public class LivePageView extends FrameLayout {
     private final Ui.IconButton settingsButton;
     private final Ui.IconButton fullscreenButton;
     private final Ui.IconButton authorButton;
+    private final Ui.IconButton danmakuButton;
+    /** 触屏版：右栏按钮 + 控制层常显；电视版保持底部横排 + 自动隐藏。 */
+    private final boolean touchUi;
+    private final LinearLayout rightRail;
+    private boolean danmakuVisible = true;
     private final List<Ui.IconButton> controlButtons = new ArrayList<>();
     private final View bottomShade;
     private Actions actions;
@@ -205,6 +210,7 @@ public class LivePageView extends FrameLayout {
         super(c);
         setBackgroundColor(Color.BLACK);
         setClipChildren(true);
+        touchUi = Ui.hasTouch(c);
 
         // 封面层放在 TextureView 下方，TextureView 通过 alpha 0f -> 1f 控制显隐，
         // 避免上层不透明 View 遮挡导致部分设备 HWUI 裁剪 TextureView 黑屏。
@@ -229,15 +235,17 @@ public class LivePageView extends FrameLayout {
         sp.gravity = Gravity.CENTER;
         addView(spinner, sp);
 
-        // 中间播放/暂停圆形按钮
+        // 中间播放/暂停圆形按钮（触屏版：图标更大、无底盘，播放中直接不出现）
         centerToggle = new FrameLayout(c);
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        centerToggleIcon = new IconView(c, IconView.PAUSE, 28);
-        centerToggle.addView(centerToggleIcon, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER));
+        int ctIconDp = touchUi ? 52 : 28;
+        centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
+        centerToggle.addView(centerToggleIcon,
+                new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
         centerToggle.setOnClickListener(v -> {
             if (actions != null) actions.onPlayPause();
             resetInfoTimeout();
@@ -262,7 +270,8 @@ public class LivePageView extends FrameLayout {
 
         info = Ui.row(c);
         info.setGravity(Gravity.BOTTOM);
-        Ui.padding(info, 20, 14, 24, 16);
+        // 触屏版右栏压在右下角，底部信息给它让出位置
+        Ui.padding(info, 20, 14, touchUi ? 110 : 24, 16);
         LinearLayout meta = Ui.column(c);
         LinearLayout line = Ui.row(c);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -273,53 +282,91 @@ public class LivePageView extends FrameLayout {
         line.addView(live);
         nickView = Ui.text(c, "", 14.5f, 0xD9FFFFFF, false);
         nickView.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        nickView.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x80000000);
+        Ui.shadowText(nickView);
         line.addView(nickView);
         viewersView = Ui.text(c, "", 11f, 0x99FFFFFF, false);
         viewersView.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        viewersView.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x80000000);
+        Ui.shadowMeta(viewersView);
         line.addView(viewersView);
         meta.addView(line);
-        titleView = Ui.text(c, "", 12f, 0xB0FFFFFF, false);
-        titleView.setMaxLines(1);
+        // 触屏版标题与点播页同号、最多两行；电视版保持单行小字
+        titleView = Ui.text(c, "", touchUi ? 13.5f : 12f, 0xB0FFFFFF, false);
+        titleView.setMaxLines(touchUi ? 2 : 1);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleView.setPadding(0, Ui.dp(c, 5), Ui.dp(c, 20), 0);
-        titleView.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x80000000);
+        Ui.shadowText(titleView);
         meta.addView(titleView);
         info.addView(meta, Ui.lp(0, -2, 1f));
 
-        LinearLayout controls = Ui.row(c);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.setClipChildren(false);
+        // 触屏版按钮走右侧竖栏（和点播页一致），电视版仍是底部横排
+        rightRail = touchUi ? Ui.column(c) : null;
+        if (rightRail != null) {
+            rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
+            rightRail.setClipChildren(false);
+            rightRail.setClipToPadding(false);
+        }
+        LinearLayout buttonHost = touchUi ? rightRail : Ui.row(c);
+        buttonHost.setGravity(touchUi ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
+        buttonHost.setClipChildren(false);
         // 主播位：圆形头像 + 昵称，点了进主播主页（和点播页右栏的作者位一致）
-        authorButton = liveButton(controls, "", "主播主页", IconView.USER, () -> {
+        authorButton = liveButton(buttonHost, "主播", "主播主页", IconView.USER, () -> {
             if (actions != null) actions.onProfile();
         });
-        settingsButton = liveButton(controls, "设置", "播放与弹幕设置", IconView.SLIDERS, () -> actions.onPlaybackSettings());
-        fullscreenButton = liveButton(controls, "重连", "重连当前直播", IconView.REFRESH,
+        danmakuButton = touchUi ? liveButton(buttonHost, "弹幕", "显示或隐藏弹幕", IconView.DANMAKU,
+                this::toggleDanmakuVisible) : null;
+        settingsButton = liveButton(buttonHost, "设置", "播放与弹幕设置", IconView.SLIDERS, () -> actions.onPlaybackSettings());
+        fullscreenButton = liveButton(buttonHost, "重连", "重连当前直播", IconView.REFRESH,
                 () -> {
                     reloadStream();
-                    hideInfoImmediately();
+                    if (!touchUi) hideInfoImmediately();
                 });
-        info.addView(controls, Ui.lp(-2, -2));
+        if (touchUi) {
+            liveButton(rightRail, "全屏", "全屏或退出全屏", IconView.FULLSCREEN, () -> {
+                if (actions != null) actions.onToggleFullscreen();
+            });
+            LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            railLp.rightMargin = Ui.dp(c, 26);
+            railLp.bottomMargin = Ui.dp(c, 22);
+            addView(rightRail, railLp);
+        } else {
+            info.addView(buttonHost, Ui.lp(-2, -2));
+        }
 
         LayoutParams ip = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         ip.gravity = Gravity.BOTTOM;
         addView(info, ip);
 
-        applyInfoVisibilityNow(false, false);
+        // 触屏版菜单常显，电视版进页面先收起
+        applyInfoVisibilityNow(touchUi, false);
+    }
+
+    /** 触屏版：直播弹幕的显示开关（关闭时按钮变暗表示当前是关的）。 */
+    private void toggleDanmakuVisible() {
+        danmakuVisible = !danmakuVisible;
+        danmaku.setVisibility(danmakuVisible ? VISIBLE : GONE);
+        if (danmakuButton != null) danmakuButton.setAlpha(danmakuVisible ? 1f : 0.45f);
+        if (!danmakuVisible) stopDanmaku();
+        else if (wantPlay) startDanmaku();
     }
 
     private void paintCenterToggle() {
         Context c = getContext();
-        boolean focused = centerToggle.hasFocus();
         boolean showPlay = !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
+        centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
+        if (touchUi) {
+            // 触屏版：无底盘大图标，播放中不出现任何中间按钮（和点播页一致）
+            centerToggle.setBackground(null);
+            centerToggleIcon.setColor(0xFFFFFFFF);
+            centerToggleIcon.setSoftShadow(0x99000000, 0f, 1f);
+            centerToggle.setVisibility(room != null && !wantPlay ? VISIBLE : INVISIBLE);
+            return;
+        }
+        boolean focused = centerToggle.hasFocus();
         centerToggle.setBackground(focused
                 ? Ui.pill(c, 0xFFFFFFFF)
                 : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
         centerToggleIcon.setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
-        centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
     }
 
     private Ui.IconButton liveButton(LinearLayout row, String label, String description,
@@ -334,7 +381,10 @@ public class LivePageView extends FrameLayout {
             if (hasFocus) resetInfoTimeout();
         });
         controlButtons.add(button);
-        row.addView(button, Ui.margin(-2, -2, 0, 0, Ui.dp(context, 14), 0));
+        // 触屏版右栏竖排：靠上下间距分开；电视版底部横排：靠左右间距
+        row.addView(button, touchUi
+                ? Ui.margin(-2, -2, 0, Ui.dp(context, 6), 0, 0)
+                : Ui.margin(-2, -2, 0, 0, Ui.dp(context, 14), 0));
         return button;
     }
 
@@ -357,12 +407,18 @@ public class LivePageView extends FrameLayout {
         }
     }
 
+    /** 需要一起显示/隐藏的层：触屏版菜单常显，中间的播放按钮由 paintCenterToggle 单独决定。 */
+    private View[] chromeViews() {
+        return touchUi ? new View[]{info, bottomShade}
+                : new View[]{info, bottomShade, centerToggle};
+    }
+
     private void applyInfoVisibilityNow(boolean visible, boolean notifyHost) {
         infoVisible = visible;
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{info, bottomShade, centerToggle}) {
+        for (View v : chromeViews()) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -377,6 +433,11 @@ public class LivePageView extends FrameLayout {
 
     public void hideInfoImmediately(boolean restoreFocus) {
         handler.removeCallbacks(hideInfo);
+        if (touchUi) {
+            // 触屏版菜单常显（和点播页一致），任何路径都不收起
+            applyInfoVisibilityNow(true, false);
+            return;
+        }
         boolean wasVisible = infoVisible;
         boolean hadFocus = hasControlFocus();
         applyInfoVisibilityNow(false, wasVisible);
@@ -427,12 +488,13 @@ public class LivePageView extends FrameLayout {
         infoVisible = true;
         setControlsFocusable(true);
         paintCenterToggle();
-        for (View v : new View[]{info, bottomShade, centerToggle}) {
+        for (View v : chromeViews()) {
             v.animate().cancel();
             if (opening) v.setAlpha(0f);
             v.setVisibility(VISIBLE);
             v.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         }
+        paintCenterToggle();
         if (actions != null) actions.onChromeVisibilityChanged(true);
         if (autoHide) resetInfoTimeout();
     }
@@ -463,6 +525,7 @@ public class LivePageView extends FrameLayout {
 
     public void resetInfoTimeout() {
         handler.removeCallbacks(hideInfo);
+        if (touchUi) return;
         if (infoVisible && wantPlay) {
             handler.postDelayed(hideInfo, INFO_TIMEOUT_MS);
         }
@@ -470,11 +533,12 @@ public class LivePageView extends FrameLayout {
 
     private void hideInfoLayer() {
         handler.removeCallbacks(hideInfo);
+        if (touchUi) return;
         boolean wasVisible = infoVisible;
         boolean hadFocus = hasControlFocus();
         infoVisible = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{info, bottomShade, centerToggle}) {
+        for (final View v : chromeViews()) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {
@@ -596,7 +660,7 @@ public class LivePageView extends FrameLayout {
         coverView.setImageDrawable(null);
         if (r == null) {
             hideCoverMask();
-            applyInfoVisibilityNow(false, false);
+            applyInfoVisibilityNow(touchUi, false);
             return;
         }
         wantPlay = autoplay;
@@ -618,7 +682,9 @@ public class LivePageView extends FrameLayout {
         urls = r.urlList(App.get().store().liveQuality(), App.get().store().liveProtocol() == 1);
         urlIndex = 0;
         applyDanmakuSettings();
-        applyInfoVisibilityNow(false, false);
+        danmaku.setVisibility(danmakuVisible ? VISIBLE : GONE);
+        if (danmakuButton != null) danmakuButton.setAlpha(danmakuVisible ? 1f : 0.45f);
+        applyInfoVisibilityNow(touchUi, false);
         if (!autoplay) return;
         scheduleLoadingSpinner();
         if (urls.length > 0) {
@@ -870,11 +936,11 @@ public class LivePageView extends FrameLayout {
         hideLoadingSpinner();
         releasePlayer();
         if (silent) {
-            applyInfoVisibilityNow(false, false);
+            applyInfoVisibilityNow(touchUi, false);
             return;
         }
         showInfo();
-        if (!hasControlFocus()) focusCenterToggle();
+        if (!touchUi && !hasControlFocus()) focusCenterToggle();
     }
 
     public void flash(String msg) {
