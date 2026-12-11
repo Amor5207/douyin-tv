@@ -62,7 +62,7 @@ public final class VideoCache {
 
     /**
      * 只分两档：空间够就给足 192MB（预载留得住，往下刷不再现拉），空间紧就退到 96MB。
-     * 另加一条兜底：最多只占剩余空间的四分之一，至少留 48MB，免得又把电视塞满。
+     * 兜底：最多只占剩余空间的一半，最少留 48MB，免得又把电视塞满。
      */
     private static long cacheBudgetBytes(Context c) {
         long budget = MAX_BYTES;
@@ -70,7 +70,7 @@ public final class VideoCache {
             android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
             long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
             budget = free > 1024L * 1024 * 1024 ? 192L * 1024 * 1024 : 96L * 1024 * 1024;
-            long cap = free / 4L;
+            long cap = free / 2L;
             if (cap < budget) budget = Math.max(48L * 1024 * 1024, cap);
         } catch (Throwable ignored) {}
         return budget;

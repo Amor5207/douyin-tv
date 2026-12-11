@@ -253,7 +253,9 @@ public class MePage extends ShellPage {
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
             tabRow.addView(tab, tlp);
         }
-        col.addView(tabRow, Ui.margin(-1, -2, -Ui.dp(c, 56), 0, -Ui.dp(c, 56), Ui.dp(c, 6)));
+        // 触摸版标签铺到屏幕两边；电视版保留原来的左右留白（遥控焦点更好看）
+        int outTab = Ui.hasTouch(c) ? -Ui.dp(c, 56) : 0;
+        col.addView(tabRow, Ui.margin(-1, -2, outTab, 0, outTab, Ui.dp(c, 6)));
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
         tabSummary.setGravity(Gravity.RIGHT);
         tabSummary.setVisibility(View.GONE);
@@ -565,7 +567,9 @@ public class MePage extends ShellPage {
         if (tab < 3 && moreAvailable[tab] && !loading[tab] && data.size() <= 18) {
             loadNextPage(tab);
         }
-        contentHost.addView(box, Ui.margin(-1, -2, -Ui.dp(c, 56), 0, -Ui.dp(c, 56), 0));
+        // 触摸版作品网格撑满屏幕；电视版保留左右留白
+        int outGrid = Ui.hasTouch(c) ? -Ui.dp(c, 56) : 0;
+        contentHost.addView(box, Ui.margin(-1, -2, outGrid, 0, outGrid, 0));
         Ui.enter(box, 0, 10, 180);
     }
 
