@@ -256,11 +256,9 @@ public class LivePageView extends FrameLayout {
         ep.gravity = Gravity.CENTER;
         addView(error, ep);
 
+        // 底部不再铺黑色渐变，靠文字自身投影
         bottomShade = new View(c);
-        bottomShade.setBackground(Ui.scrimBottom(c));
-        LayoutParams bp = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 155));
-        bp.gravity = Gravity.BOTTOM;
-        addView(bottomShade, bp);
+        addView(bottomShade, new LayoutParams(LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM));
 
         info = Ui.row(c);
         info.setGravity(Gravity.BOTTOM);

@@ -32,11 +32,14 @@ public class PosterCard extends LinearLayout {
         setOrientation(VERTICAL);
         setClipChildren(false);
         setClipToPadding(false);
-        setPadding(Ui.dp(c, 2), Ui.dp(c, 2), Ui.dp(c, 2), 0);
+        boolean touchUi = Ui.hasTouch(c);
+        setPadding(Ui.dp(c, touchUi ? 0 : 2), Ui.dp(c, touchUi ? 0 : 2),
+                Ui.dp(c, touchUi ? 0 : 2), 0);
         cardW = Ui.dp(c, widthDp);
         cardH = Ui.dp(c, heightDp);
 
-        frame = new RoundFrame(c, 9);
+        // 触屏版卡片彼此不留缝：直角、无内缩
+        frame = new RoundFrame(c, touchUi ? 0 : 9);
         frame.setBackgroundColor(Ui.SKELETON);
         addView(frame, new LinearLayout.LayoutParams(cardW, cardH));
 
@@ -50,12 +53,15 @@ public class PosterCard extends LinearLayout {
         frame.addView(missing, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        View gradient = new View(c);
-        gradient.setBackground(Ui.scrimBottom(c));
-        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 84));
-        gp.gravity = Gravity.BOTTOM;
-        frame.addView(gradient, gp);
+        if (!touchUi) {
+            // 触屏版不要卡片封面上的黑色渐变
+            View gradient = new View(c);
+            gradient.setBackground(Ui.scrimBottom(c));
+            FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 84));
+            gp.gravity = Gravity.BOTTOM;
+            frame.addView(gradient, gp);
+        }
 
         topBadge = makeCornerBadge(c, Gravity.TOP | Gravity.LEFT);
         frame.addView(topBadge, badgeParams(c, Gravity.TOP | Gravity.LEFT));

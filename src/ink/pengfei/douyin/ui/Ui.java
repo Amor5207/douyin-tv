@@ -670,7 +670,7 @@ public final class Ui {
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
 
-            int iconDp = overlay ? 23 : 20;
+            int iconDp = overlay ? (hasTouch(c) ? 30 : 23) : 20;
             icon = new IconView(c, iconType, iconDp);
             if (overlay) {
                 iconBadge = new android.widget.FrameLayout(c);
@@ -750,7 +750,8 @@ public final class Ui {
 
             if (overlay && iconBadge != null) {
                 padding(this, 4, 2, 4, 2);
-                float scale = focused ? 1.08f : 1f;
+                boolean touchRail = hasTouch(c);
+                float scale = focused ? (touchRail ? 1.14f : 1.08f) : 1f;
                 animate().cancel();
                 animate().scaleX(scale).scaleY(scale).setDuration(120).setInterpolator(ease()).start();
 
@@ -758,6 +759,17 @@ public final class Ui {
                     // 头像态：不加底色胶囊，只描一圈白边（常驻，和下面按钮的圆环一致）
                     iconBadge.setBackground(null);
                     avatarBox.setRing(true, focused ? 0xFFFFFFFF : 0x55FFFFFF, focused ? 2f : 1f);
+                    return;
+                }
+
+                if (touchRail) {
+                    // 触屏版：按钮不要底盘，只留更大的图标 + 数字，靠放大和纯白表示焦点
+                    iconBadge.setBackground(null);
+                    boolean hot = likeStyle && active;
+                    icon.setColor(hot ? VIDEO_ACCENT : (focused ? 0xFFFFFFFF : 0xF0FFFFFF));
+                    label.setTextColor(hot ? 0xFFFF5C77 : (focused ? 0xFFFFFFFF : 0xE6FFFFFF));
+                    label.setTypeface(Typeface.defaultFromStyle(
+                            (focused || hot) ? Typeface.BOLD : Typeface.NORMAL));
                     return;
                 }
 

@@ -290,7 +290,8 @@ public class MainActivity extends Activity implements FeedView.Host {
             dockHost.bringToFront();
         }
         if (streamTab) {
-            dockHost.setBackground(Ui.scrimTop(this));
+            // 顶部不再铺黑色渐变，标签文字靠自身投影压住画面
+            dockHost.setBackground(null);
             dockPillGroup.setBackground(null);
             dockDivider.setVisibility(View.GONE);
         } else {

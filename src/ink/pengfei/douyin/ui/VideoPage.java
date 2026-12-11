@@ -339,11 +339,9 @@ public class VideoPage extends FrameLayout {
         coverView.setVisibility(VISIBLE);
         addView(coverView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
+        // 不再铺底部黑色渐变：文字靠自身轻微的投影保持可读
         bottomGrad = new View(c);
-        bottomGrad.setBackground(Ui.scrimBottom(c));
-        LayoutParams bpGrad = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 170));
-        bpGrad.gravity = Gravity.BOTTOM;
-        addView(bottomGrad, bpGrad);
+        addView(bottomGrad, new LayoutParams(LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM));
 
         danmaku = new DanmakuView(c);
         danmaku.setTopInsetPx(Ui.dp(c, 58));
@@ -356,15 +354,18 @@ public class VideoPage extends FrameLayout {
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 
-        // 中间播放/暂停圆形按钮
+        // 中间播放按钮：触屏版只在暂停时露出一个大的播放图标，播放中不出现任何按钮
+        final boolean touchUi = Ui.hasTouch(c);
         centerToggle = new FrameLayout(c);
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        centerToggleIcon = new IconView(c, IconView.PAUSE, 28);
-        centerToggle.addView(centerToggleIcon, new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER));
+        int ctIconDp = touchUi ? 44 : 28;
+        centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
+        centerToggle.addView(centerToggleIcon,
+                new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
         centerToggle.setOnClickListener(v -> {
             if (actions != null) actions.onPlayPause();
             resetChromeTimeout();
@@ -407,6 +408,7 @@ public class VideoPage extends FrameLayout {
         details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
         bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
+        if (touchUi) bottomText.setVisibility(GONE);
 
         rightRail = Ui.column(c);
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -669,14 +671,30 @@ public class VideoPage extends FrameLayout {
 
     private void paintCenterToggle() {
         Context c = getContext();
+        boolean touchUi = Ui.hasTouch(c);
         boolean focused = centerToggle.hasFocus();
         boolean showPlay = userPaused || !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
+        if (touchUi) {
+            // 触屏版：无底盘，只留一个大号白色播放图标；播放中整个按钮不出现
+            centerToggle.setBackground(null);
+            centerToggleIcon.setColor(0xFFFFFFFF);
+            centerToggle.setContentDescription(showPlay ? "继续播放" : "播放");
+            syncTouchCenterToggle();
+            return;
+        }
         centerToggle.setBackground(focused
                 ? Ui.pill(c, 0xFFFFFFFF)
                 : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
         centerToggleIcon.setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
+    }
+
+    /** 触屏版只在暂停时显示中间的播放图标。 */
+    private void syncTouchCenterToggle() {
+        if (!Ui.hasTouch(getContext())) return;
+        boolean showPlay = userPaused || !wantPlay;
+        centerToggle.setVisibility(chromeVisible && showPlay ? VISIBLE : INVISIBLE);
     }
 
     private Ui.IconButton actionButton(LinearLayout col, String label, String description,
@@ -1510,6 +1528,11 @@ public class VideoPage extends FrameLayout {
 
     /** 与控制层一起显隐的视图；「播放条常驻」开启时进度条不在其中。 */
     private View[] chromeGroup() {
+        boolean touchUi = Ui.hasTouch(getContext());
+        if (touchUi) {
+            // 触屏版不显示底部那行文字，也不再有渐变；只留右栏和进度条
+            return new View[]{rightRail, centerToggle, seek};
+        }
         boolean keepSeek = false;
         try {
             keepSeek = App.get().store().seekPersistent();
@@ -1566,6 +1589,7 @@ public class VideoPage extends FrameLayout {
             v.setVisibility(VISIBLE);
             v.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         }
+        syncTouchCenterToggle();
         if (actions != null) actions.onChromeVisibilityChanged(true);
         if (autoHide) resetChromeTimeout();
     }
@@ -1652,6 +1676,8 @@ public class VideoPage extends FrameLayout {
 
     public void resetChromeTimeout() {
         handler.removeCallbacks(hideChromeTask);
+        // 触屏版不自动收菜单：用户点一下才收
+        if (Ui.hasTouch(getContext())) return;
         if (chromeVisible && !userPaused && wantPlay) {
             handler.postDelayed(hideChromeTask, CHROME_TIMEOUT_MS);
         }

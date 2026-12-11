@@ -61,7 +61,7 @@ public class CardGrid extends LinearLayout {
         setClipChildren(false);
         setClipToPadding(false);
         density = c.getResources().getDisplayMetrics().density;
-        rowGap = Ui.dp(c, 22);
+        rowGap = Ui.dp(c, Ui.hasTouch(c) ? 0 : 22);
         columnGap = Ui.dp(c, 16);
         focusWatcher = (oldFocus, newFocus) -> {
             if (newFocus == null || !isDescendant(newFocus)) return;
@@ -172,9 +172,17 @@ public class CardGrid extends LinearLayout {
 
     public static Metrics measureMetrics(Context c, int width) {
         float density = c.getResources().getDisplayMetrics().density;
-        int gap = Ui.dp(c, 16);
+        final boolean touchUi = Ui.hasTouch(c);
+        int gap = Ui.dp(c, touchUi ? 0 : 16);
         final int cardWidthDp = Ui.cardWidthDp();
         final int cardHeightDp = Ui.cardHeightDp();
+        if (touchUi) {
+            // 触屏版：卡片彼此紧贴、无内外留白
+            int columns = Math.max(1, width / Math.max(1, Ui.dp(c, cardWidthDp)));
+            int wdp = Math.max(72, (int) ((width / (float) columns) / density));
+            int hdp = Math.round(wdp * (float) cardHeightDp / cardWidthDp);
+            return new Metrics(columns, wdp, hdp, 0, 0);
+        }
         int columns = Math.max(1, (width + gap) / (Ui.dp(c, cardWidthDp + 4) + gap));
         int wdp = Math.max(72, Math.min(cardWidthDp + 20,
                 (int) (((width - gap * (columns - 1)) / columns - Ui.dp(c, 4)) / density)));
@@ -255,8 +263,9 @@ public class CardGrid extends LinearLayout {
     }
 
     private LinearLayout.LayoutParams cardParams(int col) {
+        boolean touchUi = Ui.hasTouch(getContext());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                Ui.dp(getContext(), cardW + 4), LayoutParams.WRAP_CONTENT);
+                Ui.dp(getContext(), cardW + (touchUi ? 0 : 4)), LayoutParams.WRAP_CONTENT);
         lp.leftMargin = col == 0 ? 0 : columnGap;
         return lp;
     }
