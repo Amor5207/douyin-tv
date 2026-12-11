@@ -615,9 +615,9 @@ public class FeedView extends FrameLayout {
                 longSpeedOn = false;
                 lastSeekAt = 0;
                 if (!hasFocus()) requestFocus();
-                // 按下即倍速，不等长按判定
+                // 长按 300ms 才倍速，避免轻点误触
                 handler.removeCallbacks(longSpeedTask);
-                handler.post(longSpeedTask);
+                handler.postDelayed(longSpeedTask, 300);
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = e.getX() - touchDownX;
@@ -663,13 +663,9 @@ public class FeedView extends FrameLayout {
                     longSpeedOn = false;
                     if (page != null) page.setTempSpeed(0f);
                     hideSpeedHud();
-                    // 按住是倍速；轻点还是要走单击（暂停/播放）
-                    boolean tap = touchMode == TOUCH_IDLE
-                            && Math.abs(dx) < slop && Math.abs(dy) < slop;
-                    if (!tap) {
-                        touchMode = TOUCH_IDLE;
-                        return true;
-                    }
+                    // 长按倍速松手：只恢复原速，不再当成单击
+                    touchMode = TOUCH_IDLE;
+                    return true;
                 }
                 if (touchMode == TOUCH_SEEK) {
                     if (page != null && seekSpan > 0) {
@@ -730,14 +726,15 @@ public class FeedView extends FrameLayout {
     }
 
     private void handleTap() {
-        // 单击已经让位给「按下即倍速」，抬手只恢复原速，不再暂停；双击仍然点赞
+        // 单击 = 暂停/继续，双击 = 点赞；长按才是倍速（见 longSpeedTask）
         long now = System.currentTimeMillis();
-        if (now - lastTapAt < 320 && lastTapAt > 0) {
+        if (now - lastTapAt < 300 && lastTapAt > 0) {
             lastTapAt = 0;
             removeCallbacks(tapToggle);
             toggleLike();
         } else {
             lastTapAt = now;
+            postDelayed(tapToggle, 260);
         }
     }
 
