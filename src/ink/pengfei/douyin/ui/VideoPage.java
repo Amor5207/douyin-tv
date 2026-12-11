@@ -889,8 +889,8 @@ public class VideoPage extends FrameLayout {
         String poster = a == null ? "" : (a.originCover != null && !a.originCover.isEmpty()
                 ? a.originCover : a.cover);
         if (poster != null && !poster.isEmpty()) {
-            // 640 足够垫一下画面，1280 的解码在 4.4 电视上要几百毫秒，正好和起播抢 CPU
-            ink.pengfei.douyin.util.Images.load(poster, coverView, 640, 0);
+            // 1280 宽度：大屏上 640 一眼能看出糊。起播静默期会等图片队列空闲，所以这张在起播前就解好了
+            ink.pengfei.douyin.util.Images.load(poster, coverView, 1280, 0);
         }
         String q = a == null ? "720p" : App.get().store().quality();
         urls = a != null ? a.playCandidates(q) : new ArrayList<>();

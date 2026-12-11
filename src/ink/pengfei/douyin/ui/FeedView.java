@@ -237,7 +237,8 @@ public class FeedView extends FrameLayout {
             if (a == null) continue;
             String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
             if (poster != null && !poster.isEmpty()) {
-                ink.pengfei.douyin.util.Images.preload(poster, 640);
+                // 与起播垫图同宽，切过去直接命中缓存
+                ink.pengfei.douyin.util.Images.preload(poster, 1280);
             }
         }
         if (!App.get().store().preload() || index + 1 >= items.size()) return;
@@ -256,7 +257,7 @@ public class FeedView extends FrameLayout {
             Aweme a = items.get(k);
             if (a == null) continue;
             String poster = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
-            if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 640);
+            if (poster != null && !poster.isEmpty()) ink.pengfei.douyin.util.Images.preload(poster, 1280);
         }
         if (App.get().store().preload() && at + 1 < items.size()) {
             // 当前这条还没攒够缓冲就先别抢带宽去预载下一条，否则起播那几秒更容易掉帧；
