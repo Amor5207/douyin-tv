@@ -66,6 +66,12 @@ public class VideoPage extends FrameLayout {
         void onVideoPlaying();
         void onChromeHidden();
         void onChromeVisibilityChanged(boolean visible);
+
+        /** 右侧面板（评论/创作者）开合：宿主据此把顶栏收进左侧。 */
+        default void onSidePanelChanged(boolean open) {}
+
+        /** 创作者面板里点了某个作品：把该作者的作品列表从这一条开始播。 */
+        default void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {}
     }
 
     private static final long CHROME_TIMEOUT_MS = 4500L;
@@ -116,6 +122,11 @@ public class VideoPage extends FrameLayout {
     private boolean commentsOpen;
     private int commentGeneration;
     private String commentLoadedId = "";
+    /** 触屏版：右侧创作者面板（和评论面板同一位置，二选一）。 */
+    private FrameLayout creatorPanel;
+    private LinearLayout creatorBody;
+    private boolean creatorOpen;
+    private String creatorSecUid = "";
     /** 一级评论缓存，用于从二级回复里退回。 */
     private final List<ink.pengfei.douyin.model.CommentItem> rootComments = new ArrayList<>();
     private final List<ink.pengfei.douyin.model.CommentItem> replyComments = new ArrayList<>();
@@ -129,7 +140,8 @@ public class VideoPage extends FrameLayout {
     private int videoW = 0, videoH = 0;
     /** 触屏版打开评论面板时的画面可用宽度（-1 = 全宽）。 */
     private int mediaClipWidth = -1;
-    static final float COMMENT_PANEL_RATIO = 0.44f;
+    /** 触屏版右侧面板占屏幕宽度的比例（评论、创作者共用）。 */
+    public static final float COMMENT_PANEL_RATIO = 0.44f;
     private final TextView time;
     private TextView errorTitle;
     private TextView errorHint;
@@ -426,7 +438,11 @@ public class VideoPage extends FrameLayout {
         rightRail.setClipChildren(false);
         rightRail.setClipToPadding(false);
         // 右栏三个按钮只显示数字（抖音手机版的观感），数字取自作品统计，见 setAweme
-        authorLabel = actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> actions.onProfile());
+        authorLabel = actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> {
+            // 触屏版在右侧滑出创作者面板，视频继续播；电视版仍整页打开
+            if (Ui.hasTouch(getContext())) openCreatorPanel();
+            else actions.onProfile();
+        });
         diggLabel = actionButton(rightRail, "0", "点赞", IconView.HEART, true, () -> actions.onLike());
         commentLabel = actionButton(rightRail, "0", "评论", IconView.COMMENT, false, () -> toggleComments());
         shareLabel = actionButton(rightRail, "0", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
@@ -510,11 +526,13 @@ public class VideoPage extends FrameLayout {
 
     public void openComments() {
         if (commentsOpen) return;
+        if (creatorOpen) closeCreatorPanel();
         ensureCommentPanel();
         applyCommentLayout(true);
         commentsOpen = true;
         hideChrome();
         commentPanel.setVisibility(VISIBLE);
+        if (actions != null) actions.onSidePanelChanged(true);
         if (item != null && !item.id.equals(commentLoadedId)) {
             commentLoadedId = item.id;
             commentListBox.removeAllViews();
@@ -533,11 +551,199 @@ public class VideoPage extends FrameLayout {
         commentsOpen = false;
         commentGeneration++;
         if (commentPanel != null) commentPanel.setVisibility(GONE);
-        applyCommentLayout(false);
+        applyCommentLayout(creatorOpen);
+        if (actions != null) actions.onSidePanelChanged(creatorOpen);
         if (!requestFocus()) {
             android.view.ViewParent p = getParent();
             if (p instanceof View) ((View) p).requestFocus();
         }
+    }
+
+    // ------------------------------------------------------------ 创作者面板（触屏版）
+
+    public boolean isCreatorOpen() {
+        return creatorOpen;
+    }
+
+    public boolean creatorPanelContains(float fx, float fy) {
+        if (creatorPanel == null || creatorPanel.getVisibility() != VISIBLE) return false;
+        float x = creatorPanel.getLeft() + getX();
+        float y = creatorPanel.getTop() + getY() + getTranslationY();
+        return fx >= x && fx <= x + creatorPanel.getWidth()
+                && fy >= y && fy <= y + creatorPanel.getHeight();
+    }
+
+    private void ensureCreatorPanel() {
+        if (creatorPanel != null) return;
+        Context c = getContext();
+        creatorPanel = new FrameLayout(c);
+        creatorPanel.setVisibility(GONE);
+        creatorPanel.setBackgroundColor(0xF2161719);
+        FocusScrollView sv = new FocusScrollView(c);
+        sv.setFillViewport(true);
+        sv.setVerticalScrollBarEnabled(false);
+        creatorBody = Ui.column(c);
+        Ui.padding(creatorBody, 22, 18, 22, 24);
+        sv.addView(creatorBody, new FrameLayout.LayoutParams(-1, -2));
+        creatorPanel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        int sw = c.getResources().getDisplayMetrics().widthPixels;
+        addView(creatorPanel, new FrameLayout.LayoutParams(
+                Math.round(sw * COMMENT_PANEL_RATIO), -1, Gravity.END));
+    }
+
+    private void openCreatorPanel() {
+        if (creatorOpen) return;
+        String secUid = item == null || item.authorSecUid == null ? "" : item.authorSecUid.trim();
+        if (secUid.isEmpty()) {
+            if (actions != null) actions.onProfile();
+            return;
+        }
+        if (commentsOpen) closeComments();
+        ensureCreatorPanel();
+        creatorOpen = true;
+        creatorSecUid = secUid;
+        applyCommentLayout(true);
+        creatorPanel.setVisibility(VISIBLE);
+        creatorPanel.bringToFront();
+        if (actions != null) actions.onSidePanelChanged(true);
+        renderCreatorLoading();
+        loadCreator(secUid);
+    }
+
+    public void closeCreatorPanel() {
+        if (!creatorOpen) return;
+        creatorOpen = false;
+        creatorSecUid = "";
+        if (creatorPanel != null) creatorPanel.setVisibility(GONE);
+        applyCommentLayout(commentsOpen);
+        if (actions != null) actions.onSidePanelChanged(commentsOpen);
+        if (!requestFocus()) {
+            android.view.ViewParent p = getParent();
+            if (p instanceof View) ((View) p).requestFocus();
+        }
+    }
+
+    private void renderCreatorLoading() {
+        Context c = getContext();
+        creatorBody.removeAllViews();
+        Aweme a = item;
+        creatorBody.addView(creatorHeader(c, a == null ? "" : a.authorName,
+                a == null ? "" : a.authorAvatar, "", "", ""),
+                new LinearLayout.LayoutParams(-1, -2));
+        ProgressBar bar = new ProgressBar(c);
+        ink.pengfei.douyin.compat.Compat.tintProgress(bar, Ui.PRIMARY);
+        LinearLayout.LayoutParams bp = Ui.lpm(Ui.dp(c, 30), Ui.dp(c, 30));
+        bp.gravity = Gravity.CENTER_HORIZONTAL;
+        bp.topMargin = Ui.dp(c, 10);
+        creatorBody.addView(bar, bp);
+    }
+
+    private LinearLayout creatorHeader(Context c, String name, String avatar,
+                                       String stats, String signature, String secUid) {
+        LinearLayout col = Ui.column(c);
+        LinearLayout row = Ui.row(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ink.pengfei.douyin.ui.widget.RoundFrame box = ink.pengfei.douyin.ui.widget.RoundFrame.circle(c);
+        box.setBackgroundColor(0xFF2A2A2E);
+        android.widget.ImageView iv = new android.widget.ImageView(c);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        int av = Ui.dp(c, 62);
+        row.addView(box, Ui.margin(av, av, 0, 0, Ui.dp(c, 14), 0));
+        if (avatar != null && !avatar.isEmpty()) ink.pengfei.douyin.util.Images.load(avatar, iv, av, 0);
+        LinearLayout info = Ui.column(c);
+        TextView nick = Ui.bold(c, name == null || name.isEmpty() ? "抖音创作者" : name, 17, Ui.TEXT);
+        nick.setSingleLine(true);
+        nick.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(nick, Ui.lp(-1, -2));
+        if (secUid != null && !secUid.isEmpty()) {
+            TextView sid = Ui.text(c, "@" + secUid, 11, Ui.TEXT_3, false);
+            sid.setSingleLine(true);
+            sid.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(sid, Ui.margin(-1, -2, 0, Ui.dp(c, 3), 0, 0));
+        }
+        row.addView(info, Ui.lp(0, -2, 1f));
+        col.addView(row, Ui.lp(-1, -2));
+        if (stats != null && !stats.isEmpty()) {
+            TextView s = Ui.text(c, stats, 12, Ui.TEXT_2, false);
+            col.addView(s, Ui.margin(-1, -2, 0, Ui.dp(c, 10), 0, 0));
+        }
+        if (signature != null && !signature.isEmpty()) {
+            TextView sg = Ui.text(c, signature, 12, Ui.TEXT_3, false);
+            sg.setMaxLines(3);
+            sg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            col.addView(sg, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
+        }
+        return col;
+    }
+
+    private void loadCreator(final String secUid) {
+        Async.run(new Async.Fn<Object[]>() {
+            @Override public Object[] run() throws Exception {
+                ink.pengfei.douyin.model.UserProfile p = App.get().api().profile(secUid);
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = App.get().api().postPage(secUid, 0);
+                return new Object[]{p, page};
+            }
+        }, (value, error) -> {
+            if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
+            Context c = getContext();
+            ink.pengfei.douyin.model.UserProfile p = value == null ? null
+                    : (ink.pengfei.douyin.model.UserProfile) value[0];
+            ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
+                    : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
+            List<Aweme> posts = new ArrayList<>();
+            if (page != null && page.items != null) posts.addAll(page.items);
+
+            creatorBody.removeAllViews();
+            Aweme cur = item;
+            String name = p != null && p.nickname != null && !p.nickname.isEmpty() ? p.nickname
+                    : (cur == null ? "" : cur.authorName);
+            String avatar = p != null && p.avatar != null && !p.avatar.isEmpty() ? p.avatar
+                    : (cur == null ? "" : cur.authorAvatar);
+            String stats = p == null ? "" : ("作品 " + Ui.count(p.awemes) + " · 粉丝 " + Ui.count(p.followers)
+                    + " · 获赞 " + Ui.count(p.likes));
+            creatorBody.addView(creatorHeader(c, name, avatar, stats,
+                    p == null ? "" : p.signature, p == null ? secUid : p.secUid),
+                    Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 16)));
+
+            if (posts.isEmpty()) {
+                TextView empty = Ui.text(c, "这个作者暂时没有可播放的作品", 13, Ui.TEXT_3, false);
+                creatorBody.addView(empty, Ui.margin(-1, -2, 0, Ui.dp(c, 10), 0, 0));
+                return;
+            }
+            final List<Aweme> list = posts;
+            int panelW = Math.round(c.getResources().getDisplayMetrics().widthPixels * COMMENT_PANEL_RATIO);
+            int gap = Ui.dp(c, 10);
+            int cardW = Math.max(Ui.dp(c, 70), (panelW - Ui.dp(c, 44) - gap) / 2);
+            int cardH = Math.round(cardW * 4f / 3f);
+            float dens = density(c);
+            LinearLayout row = null;
+            for (int i = 0; i < list.size(); i++) {
+                if (i % 2 == 0) {
+                    row = Ui.row(c);
+                    creatorBody.addView(row, Ui.margin(-1, -2, 0, i == 0 ? 0 : gap, 0, 0));
+                }
+                Aweme a = list.get(i);
+                // PosterCard 的宽高参数是 dp，这里把像素换算回 dp
+                ink.pengfei.douyin.ui.widget.PosterCard card =
+                        new ink.pengfei.douyin.ui.widget.PosterCard(c,
+                                Math.round(cardW / dens), Math.round(cardH / dens));
+                card.bind(a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover,
+                        a.desc, "");
+                final int index = i;
+                card.setOnClickListener(v -> {
+                    if (actions != null) actions.onCreatorPostPicked(list, index);
+                    closeCreatorPanel();
+                });
+                row.addView(card, Ui.margin(cardW, cardH, 0, 0, (i % 2 == 0 ? gap : 0), 0));
+                if (i % 2 == 1) row = null;
+            }
+        });
+    }
+
+    private static float density(Context c) {
+        float d = c.getResources().getDisplayMetrics().density;
+        return d <= 0f ? 1f : d;
     }
 
     private void loadComments(final Aweme a, final int gen) {
@@ -1287,7 +1493,10 @@ public class VideoPage extends FrameLayout {
                 mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER));
     }
 
-    /** 触屏版评论面板开合时，把画面和底部文字收进左侧区域。 */
+    /**
+     * 触屏版右侧面板（评论 / 创作者）开合时，把画面、底部标题、进度条都收进左侧区域，
+     * 并通知宿主把顶部菜单也一起收窄。
+     */
     private void applyCommentLayout(boolean open) {
         if (!Ui.hasTouch(getContext())) return;
         if (open) {
@@ -1306,11 +1515,18 @@ public class VideoPage extends FrameLayout {
             clp.gravity = g;
             coverView.setLayoutParams(clp);
         }
+        int bg = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.BOTTOM) : Gravity.BOTTOM;
         LayoutParams blp = (LayoutParams) bottomText.getLayoutParams();
         if (blp != null) {
             blp.width = w;
-            blp.gravity = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.BOTTOM) : Gravity.BOTTOM;
+            blp.gravity = bg;
             bottomText.setLayoutParams(blp);
+        }
+        LayoutParams slp = (LayoutParams) seek.getLayoutParams();
+        if (slp != null) {
+            slp.width = w;
+            slp.gravity = bg;
+            seek.setLayoutParams(slp);
         }
     }
 

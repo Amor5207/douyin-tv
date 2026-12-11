@@ -46,6 +46,8 @@ public class FeedView extends FrameLayout {
         void onToggleFullscreen();
         void onPlaybackError(Aweme a);
         default void onChromeVisibilityChanged(boolean visible) {}
+        /** 触屏版右侧面板（评论/创作者）开合：宿主把顶部菜单也收进左侧。 */
+        default void onSidePanelChanged(boolean open) {}
     }
 
     private final List<Aweme> items = new ArrayList<>();
@@ -185,6 +187,13 @@ public class FeedView extends FrameLayout {
                 }
                 @Override public void onChromeVisibilityChanged(boolean visible) {
                     if (host != null) host.onChromeVisibilityChanged(visible);
+                }
+                @Override public void onSidePanelChanged(boolean open) {
+                    if (host != null) host.onSidePanelChanged(open);
+                }
+                @Override public void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {
+                    if (posts == null || posts.isEmpty()) return;
+                    showItems(posts, Math.max(0, Math.min(posts.size() - 1, index)));
                 }
             });
             page.setOnEnded(() -> {
@@ -424,13 +433,18 @@ public class FeedView extends FrameLayout {
     /** 当前视频的评论面板是否打开（Activity 返回键要用）。 */
     public boolean hasOpenComments() {
         VideoPage cur = pages[curSlot];
-        return cur != null && cur.isCommentsOpen();
+        return cur != null && (cur.isCommentsOpen() || cur.isCreatorOpen());
     }
 
-    /** 按返回键关评论面板：二级回复先回一级，返回 true 表示还没关干净。 */
+    /** 按返回键关右侧面板：二级回复先回一级，返回 true 表示还没关干净。 */
     public boolean backComments() {
         VideoPage cur = pages[curSlot];
-        if (cur == null || !cur.isCommentsOpen()) return false;
+        if (cur == null) return false;
+        if (cur.isCreatorOpen()) {
+            cur.closeCreatorPanel();
+            return false;
+        }
+        if (!cur.isCommentsOpen()) return false;
         if (cur.commentBack()) return true;
         cur.closeComments();
         return false;
@@ -529,7 +543,17 @@ public class FeedView extends FrameLayout {
     private boolean handleTouch(MotionEvent e) {
         if (overlayOpen()) return false;
         final VideoPage page = pages[curSlot];
-        // 评论面板打开时，点面板以外的地方直接收起面板
+        // 右侧面板（评论/创作者）打开时，点面板以外的地方直接收起面板
+        if (page != null && page.isCreatorOpen()) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN
+                    && !page.creatorPanelContains(e.getX(), e.getY())) {
+                page.closeCreatorPanel();
+                swallowTouch = true;
+                touchMode = TOUCH_IDLE;
+                return true;
+            }
+            return false;
+        }
         if (page != null && page.isCommentsOpen()) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN
                     && !page.commentPanelContains(e.getX(), e.getY())) {

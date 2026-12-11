@@ -732,7 +732,27 @@ public class MainActivity extends Activity implements FeedView.Host {
             @Override public void onChromeVisibilityChanged(boolean visible) {
                 MainActivity.this.onChromeVisibilityChanged(visible);
             }
+            @Override public void onSidePanelChanged(boolean open) {
+                MainActivity.this.onSidePanelChanged(open);
+            }
         };
+    }
+
+    /** 触屏版右侧面板打开时，把顶部菜单也收进左侧画面区，右侧整块让给面板。 */
+    @Override
+    public void onSidePanelChanged(boolean open) {
+        if (dockHost == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dockHost.getLayoutParams();
+        if (lp == null) return;
+        if (open && Ui.hasTouch(this)) {
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            lp.width = Math.round(sw * (1f - ink.pengfei.douyin.ui.VideoPage.COMMENT_PANEL_RATIO));
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.TOP;
+        }
+        dockHost.setLayoutParams(lp);
     }
 
     @Override

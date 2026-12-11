@@ -25,4 +25,7 @@ public interface ShellHost {
     void onToggleFullscreen();
 
     default void onChromeVisibilityChanged(boolean visible) {}
+
+    /** 触屏版右侧面板开合：主框架把顶部菜单收进左侧。 */
+    default void onSidePanelChanged(boolean open) {}
 }
