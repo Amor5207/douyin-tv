@@ -107,9 +107,6 @@ public class VideoPage extends FrameLayout {
     public Aweme item;
     private final android.widget.ImageView coverView;
     private final TextureView textureView;
-    /** 暂停时贴住的最后一帧，兜住老车机 TextureView 暂停丢画面的黑屏。 */
-    private android.graphics.Bitmap holdFrame;
-    private boolean holdFrameShown;
     private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -224,57 +221,7 @@ public class VideoPage extends FrameLayout {
         // 避免"直接撤掉封面"把上一段视频的残留帧露出来。
         // 淡出期间是整屏 RGBA 混合，老 GPU 吃不住，110ms 足够遮住切换又少画几帧。
         coverView.animate().alpha(0f).setDuration(110)
-                .withEndAction(() -> {
-                    coverView.setVisibility(GONE);
-                    releaseHoldFrame();
-                }).start();
-    }
-
-    /** 暂停瞬间把当前画面抓成一帧贴到封面上（只抓 480 宽，内存和耗时都可控）。 */
-    private void holdPauseFrame() {
-        if (holdFrameShown || !renderedFirstFrame) return;
-        if (textureView == null || !textureView.isAvailable()) return;
-        int tw = textureView.getWidth();
-        int th = textureView.getHeight();
-        if (tw <= 0 || th <= 0) return;
-        int w = Math.min(480, tw);
-        int h = Math.max(1, Math.round(th * (w / (float) tw)));
-        android.graphics.Bitmap bmp;
-        try {
-            bmp = textureView.getBitmap(w, h);
-        } catch (Throwable t) {
-            return;
-        }
-        if (bmp == null) return;
-        int deg = ((rotationDegrees % 360) + 360) % 360;
-        if (deg != 0) {
-            try {
-                android.graphics.Matrix m = new android.graphics.Matrix();
-                m.postRotate(deg);
-                android.graphics.Bitmap rotated = android.graphics.Bitmap.createBitmap(
-                        bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
-                if (rotated != null && rotated != bmp) {
-                    bmp.recycle();
-                    bmp = rotated;
-                }
-            } catch (Throwable ignored) {}
-        }
-        holdFrame = bmp;
-        holdFrameShown = true;
-        try {
-            coverView.animate().cancel();
-            coverView.setTag(null);
-            coverView.setImageDrawable(new android.graphics.drawable.BitmapDrawable(getResources(), bmp));
-            coverView.setAlpha(1f);
-            coverView.setVisibility(VISIBLE);
-        } catch (Throwable ignored) {}
-    }
-
-    private void releaseHoldFrame() {
-        holdFrameShown = false;
-        if (holdFrame == null) return;
-        holdFrame = null;
-        try { coverView.setImageDrawable(null); } catch (Throwable ignored) {}
+                .withEndAction(() -> coverView.setVisibility(GONE)).start();
     }
 
     private void scheduleLoadingSpinner() {
@@ -1420,8 +1367,6 @@ public class VideoPage extends FrameLayout {
     /** 手指拖动进度：直接跳到绝对位置，并把进度条变粗显示落点。 */
     public void touchSeekTo(long posMs) {
         flashSeek();
-        // 画面要跟着落点走，先撤掉暂停时贴住的那一帧
-        releaseHoldFrame();
         if (player == null || !prepared) return;
         long dur = duration();
         if (posMs < 0) posMs = 0;
@@ -2269,7 +2214,6 @@ public class VideoPage extends FrameLayout {
         }
         handler.removeCallbacks(hideChromeTask);
         if (!silent) {
-            holdPauseFrame();
             showChrome();
             if (!hasControlFocus()) focusCenterToggle();
         }
