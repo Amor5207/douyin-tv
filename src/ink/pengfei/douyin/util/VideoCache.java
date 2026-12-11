@@ -30,8 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 并行预取接下来两条视频开篇前 1.2 MB 数据，不启动任何后台解码器。
  */
 public final class VideoCache {
-    /** 硬上限：老电视 /data 分区常常只有 1~2GB，缓存再大就会把机子撑满。 */
-    private static final long MAX_BYTES = 96L * 1024L * 1024L;
+    /** 硬上限：给足 192MB，超出部分由「剩余空间四分之一」这条兜底压回来。 */
+    private static final long MAX_BYTES = 192L * 1024L * 1024L;
     private static final long PRELOAD_BYTES = 2048L * 1024L;
 
     private static SimpleCache instance;
@@ -61,25 +61,17 @@ public final class VideoCache {
     }
 
     /**
-     * 缓存上限只跟磁盘剩余空间挂钩：压太狠会让预载白做，往下播就要现拉、出现缓冲。
-     * 老电视 /data 本来就不大，这里按剩余空间分档，既留得住预载又不至于把机子撑满。
+     * 只分两档：空间够就给足 192MB（预载留得住，往下刷不再现拉），空间紧就退到 96MB。
+     * 另加一条兜底：最多只占剩余空间的四分之一，至少留 48MB，免得又把电视塞满。
      */
     private static long cacheBudgetBytes(Context c) {
         long budget = MAX_BYTES;
         try {
             android.os.StatFs sf = new android.os.StatFs(c.getCacheDir().getAbsolutePath());
             long free = sf.getAvailableBlocks() * (long) sf.getBlockSize();
-            if (free > 2L * 1024 * 1024 * 1024) {
-                budget = 96L * 1024 * 1024;
-            } else if (free > 1024L * 1024 * 1024) {
-                budget = 64L * 1024 * 1024;
-            } else if (free > 512L * 1024 * 1024) {
-                budget = 48L * 1024 * 1024;
-            } else if (free > 256L * 1024 * 1024) {
-                budget = 32L * 1024 * 1024;
-            } else {
-                budget = 24L * 1024 * 1024;
-            }
+            budget = free > 1024L * 1024 * 1024 ? 192L * 1024 * 1024 : 96L * 1024 * 1024;
+            long cap = free / 4L;
+            if (cap < budget) budget = Math.max(48L * 1024 * 1024, cap);
         } catch (Throwable ignored) {}
         return budget;
     }
