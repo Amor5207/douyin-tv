@@ -478,10 +478,10 @@ public class VideoPage extends FrameLayout {
         box.setBackground(Ui.round(c, 0xF2161719, touchUi ? 0 : 20));
         Ui.padding(box, touchUi ? 16 : 26, touchUi ? 10 : 22, touchUi ? 16 : 26, touchUi ? 8 : 18);
 
-        // 顶部一条：左边挂着这条视频的原声信息，右边一个关闭
+        // 顶部一条：左边是大标题，右边一个关闭
         LinearLayout head = Ui.row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        commentTitle = Ui.text(c, "", 12.5f, 0x99FFFFFF, false);
+        commentTitle = Ui.bold(c, "评论", touchUi ? 19 : 20, Ui.TEXT);
         commentTitle.setSingleLine(true);
         commentTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(commentTitle, Ui.lp(0, -2, 1f));
@@ -778,7 +778,7 @@ public class VideoPage extends FrameLayout {
         });
     }
 
-    /** 创作者面板里的作品卡：满幅封面 + 底部渐变 + 标题 + 点赞数，直角、无内缩。 */
+    /** 创作者面板里的作品卡：只有封面，和"我的"页、作者页的卡片保持一致。 */
     private View creatorCard(Context c, Aweme a, int w, int h) {
         FrameLayout box = new FrameLayout(c);
         box.setFocusable(true);
@@ -792,30 +792,6 @@ public class VideoPage extends FrameLayout {
         box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         String cover = a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover;
         if (cover != null && !cover.isEmpty()) ink.pengfei.douyin.util.Images.load(cover, iv, w, 0);
-
-        View grad = new View(c);
-        grad.setBackground(Ui.scrimBottom(c));
-        box.addView(grad, new FrameLayout.LayoutParams(-1, Math.max(1, Math.round(h * 0.45f)),
-                Gravity.BOTTOM));
-
-        TextView title = Ui.text(c, a.desc == null ? "" : a.desc, 11f, 0xEBFFFFFF, false);
-        title.setMaxLines(3);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x99000000);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        tp.leftMargin = Ui.dp(c, 6);
-        tp.rightMargin = Ui.dp(c, 6);
-        tp.bottomMargin = Ui.dp(c, 22);
-        box.addView(title, tp);
-
-        if (a.diggCount > 0) {
-            TextView like = Ui.text(c, "♡ " + Ui.count(a.diggCount), 10.5f, 0xE6FFFFFF, false);
-            like.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x99000000);
-            FrameLayout.LayoutParams lpl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
-            lpl.leftMargin = Ui.dp(c, 6);
-            lpl.bottomMargin = Ui.dp(c, 5);
-            box.addView(like, lpl);
-        }
 
         box.setOnFocusChangeListener((v, has) ->
                 v.setBackground(has ? Ui.roundStroke(c, 0x00000000, 0, 0xFFFFFFFF, 2) : null));
@@ -931,31 +907,20 @@ public class VideoPage extends FrameLayout {
         return false;
     }
 
-    /** 面板顶部那两行：标题行（原声信息 / 回复对象）+ 居中的评论条数。 */
+    /** 面板顶部：大标题（评论 / 回复对象）+ 居中的评论条数。 */
     private void paintCommentHead(boolean replies, String replyNick) {
         if (commentTitle == null) return;
         if (commentCountText != null) commentCountText.setVisibility(replies ? GONE : VISIBLE);
         if (replies) {
             commentTitle.setText("← 回复 " + replyNick);
-            commentTitle.setTextColor(0xCCFFFFFF);
+            commentTitle.setTextColor(0xE6FFFFFF);
             return;
         }
-        commentTitle.setText(soundLine());
-        commentTitle.setTextColor(0x99FFFFFF);
+        commentTitle.setText("评论");
+        commentTitle.setTextColor(0xFFFFFFFF);
         if (commentCountText != null) {
             commentCountText.setText(Ui.count(item == null ? 0 : item.commentCount) + " 条评论");
         }
-    }
-
-    /** 顶部那行"♫ 作者 · 标题"，抖音大屏就是用它标这条视频的声音。 */
-    private String soundLine() {
-        Aweme a = item;
-        if (a == null) return "";
-        String author = a.authorName == null ? "" : a.authorName.trim();
-        String title = a.desc == null ? "" : a.desc.trim().replace('\n', ' ');
-        if (title.length() > 16) title = title.substring(0, 16) + "…";
-        if (author.isEmpty()) return title.isEmpty() ? "" : "♫ " + title;
-        return title.isEmpty() ? "♫ " + author : "♫ " + author + " · " + title;
     }
 
     private View commentRow(ink.pengfei.douyin.model.CommentItem ci) {
@@ -1673,6 +1638,19 @@ public class VideoPage extends FrameLayout {
             slp.width = w;
             slp.gravity = bg;
             seek.setLayoutParams(slp);
+        }
+        // 右侧按钮栏：面板打开时跟着画面进到左侧，贴着画面右边缘；否则回屏幕右下角
+        LayoutParams rlp = (LayoutParams) rightRail.getLayoutParams();
+        if (rlp != null) {
+            if (mediaClipWidth > 0) {
+                int sw = getResources().getDisplayMetrics().widthPixels;
+                rlp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+                rlp.rightMargin = sw - mediaClipWidth + Ui.dp(getContext(), 14);
+            } else {
+                rlp.gravity = Gravity.BOTTOM | Gravity.END;
+                rlp.rightMargin = Ui.dp(getContext(), 26);
+            }
+            rightRail.setLayoutParams(rlp);
         }
     }
 
