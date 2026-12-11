@@ -396,8 +396,12 @@ public class VideoPage extends FrameLayout {
         centerToggle.setClickable(true);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(centerToggle);
         centerToggle.setContentDescription("播放或暂停");
-        int ctIconDp = touchUi ? 52 : 32;
+        int ctIconDp = touchUi ? 104 : 32;
         centerToggleIcon = new IconView(c, IconView.PAUSE, ctIconDp);
+        if (touchUi) {
+            // 和右侧栏图标同一档投影，压在视频上不糊
+            centerToggleIcon.setSoftShadow(0x99000000, 0f, 1f);
+        }
         centerToggle.addView(centerToggleIcon,
                 new LayoutParams(Ui.dp(c, ctIconDp), Ui.dp(c, ctIconDp), Gravity.CENTER));
         centerToggle.setOnClickListener(v -> {
@@ -409,7 +413,8 @@ public class VideoPage extends FrameLayout {
             if (has) resetChromeTimeout();
         });
         paintCenterToggle();
-        addView(centerToggle, new LayoutParams(Ui.dp(c, 72), Ui.dp(c, 72), Gravity.CENTER));
+        int ctBoxDp = touchUi ? ctIconDp + 12 : 72;
+        addView(centerToggle, new LayoutParams(Ui.dp(c, ctBoxDp), Ui.dp(c, ctBoxDp), Gravity.CENTER));
 
         errorBox = buildError();
         LayoutParams ep = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);

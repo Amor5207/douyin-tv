@@ -111,6 +111,10 @@ public class MainActivity extends Activity implements FeedView.Host {
         feedAccountSession = App.get().api().loginSessionVersion();
         if (savedInstanceState != null) {
             selectTab(savedInstanceState.getInt("tab", TAB_FEED), true);
+        } else if (Ui.hasTouch(this)) {
+            // 触摸版：进来不抢顶栏焦点，直接让内容层待命
+            dockOpen = false;
+            updateDockAppearance(false);
         } else {
             dockOpen = true;
             updateDockAppearance(false);
@@ -174,10 +178,12 @@ public class MainActivity extends Activity implements FeedView.Host {
         dockPillGroup = Ui.row(this);
         dockPillGroup.setGravity(Gravity.CENTER_VERTICAL);
         dockPillGroup.setClipChildren(false);
+        final boolean touchUi = Ui.hasTouch(this);
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int index = i;
             FrameLayout tab = new FrameLayout(this);
-            tab.setFocusable(true);
+            // 触摸版直接用手指点，不需要遥控器焦点，也就不该出现焦点胶囊
+            tab.setFocusable(!touchUi);
             tab.setClickable(true);
             tab.setId(View.generateViewId());
             tab.setContentDescription(TAB_NAMES[i]);
@@ -544,9 +550,10 @@ public class MainActivity extends Activity implements FeedView.Host {
         int accent = overVideo ? 0xFFFFFFFF : Ui.ACCENT_TEXT;
         int pillFill = overVideo ? 0xFFFFFFFF : Ui.FOCUS_FILL;
         int onPill = overVideo ? 0xFF000000 : Ui.ON_FOCUS;
+        final boolean touchUi = Ui.hasTouch(this);
         for (int i = 0; i < tabViews.length; i++) {
             FrameLayout tab = tabViews[i];
-            boolean focused = dockOpen && tab.hasFocus();
+            boolean focused = dockOpen && !touchUi && tab.hasFocus();
             boolean active = selected == i;
             tab.setScaleX(1f);
             tab.setScaleY(1f);
