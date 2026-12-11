@@ -148,9 +148,6 @@ public class VideoPage extends FrameLayout {
     private TextView errorHint;
     private final View bottomGrad;
     private final LinearLayout bottomText;
-    /** 画面左上角的创作者名（只有文字），取代原来压在最底部标题下的 @作者。 */
-    private final LinearLayout topAuthor;
-    private final TextView topAuthorName;
 
     private final SeekLine seek;
     private final View errorBox;
@@ -409,53 +406,39 @@ public class VideoPage extends FrameLayout {
         errorBox.setVisibility(GONE);
         addView(errorBox, ep);
 
+        // 底部文字块：三行左对齐、同一宽度（屏宽 40%）
         bottomText = Ui.column(c);
         bottomText.setClipChildren(false);
-        Ui.padding(bottomText, 20, 14, 140, 16);
+        Ui.padding(bottomText, 20, 14, 8, 16);
+        int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
+        // 文字可用宽度：屏宽 40%（不含左右内边距）
+        int textBlockW = Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)) + Ui.dp(c, 28);
 
+        // 第一行：创作者名（只有文字，不带头像）
+        author = Ui.text(c, "", 13f, 0xEBFFFFFF, false);
+        author.setSingleLine(true);
+        author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Ui.shadowText(author);
+        bottomText.addView(author, Ui.lp(-1, -2));
+
+        // 第二行：标题，最多两行
         desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
-        // 最多两行、宽度占屏幕四成，避免长标题横穿到视频字幕上
         desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // 主标题阴影比副文字重一档，压在亮画面上也不糊
         desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         desc.setIncludeFontPadding(false);
-        int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
-        bottomText.addView(desc, Ui.lp(Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)), -2));
+        bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 4), 0, 0));
 
-        LinearLayout details = Ui.row(c);
-        details.setGravity(Gravity.CENTER_VERTICAL);
-        // 作者已经在左上角了，底部只留播放时间
-        author = Ui.text(c, "", 11.5f, 0xB8FFFFFF, false);
-        Ui.shadowMeta(author);
-        author.setVisibility(GONE);
-        details.addView(author, Ui.lp(-2, -2));
+        // 第三行：播放时间
         meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
         Ui.shadowMeta(meta);
         meta.setVisibility(GONE);
-        details.addView(meta, Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
         ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
         Ui.shadowMeta(time);
-        details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
-        bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
-        addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
-
-        // 左上角创作者：只放作者名（不带头像），跟随控制层显隐
-        topAuthor = Ui.row(c);
-        topAuthor.setGravity(Gravity.CENTER_VERTICAL);
-        topAuthor.setClipChildren(false);
-        topAuthorName = Ui.text(c, "", 13f, 0xEBFFFFFF, false);
-        topAuthorName.setSingleLine(true);
-        topAuthorName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        topAuthorName.setMaxWidth(Ui.dp(c, 300));
-        Ui.shadowText(topAuthorName);
-        topAuthor.addView(topAuthorName, Ui.lp(-2, -2));
-        LayoutParams tap = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        tap.leftMargin = Ui.dp(c, 20);
-        tap.topMargin = Ui.dp(c, 12);
-        topAuthor.setVisibility(INVISIBLE);
-        addView(topAuthor, tap);
+        bottomText.addView(time, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
+        addView(bottomText, new LayoutParams(textBlockW, -2, Gravity.BOTTOM | Gravity.START));
 
         rightRail = Ui.column(c);
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1218,14 +1201,11 @@ public class VideoPage extends FrameLayout {
         hideLoadingSpinner();
         fitMedia(videoW, videoH);
         desc.setText(a == null ? "" : a.desc);
-        author.setText(a == null ? "" : "@" + (a.authorName == null ? "抖音作者" : a.authorName));
-        // 创作者信息在左上角，底部不再重复作者名
-        author.setVisibility(GONE);
-        if (topAuthorName != null) {
-            topAuthorName.setText(a == null || a.authorName == null || a.authorName.trim().isEmpty()
-                    ? "@抖音作者" : "@" + a.authorName.trim());
-        }
-        // 点赞/评论/分享的数字已经在右侧按钮上，副标题只留作者名和进度
+        // 第一行是创作者名，第二行才是标题
+        author.setText(a == null || a.authorName == null || a.authorName.trim().isEmpty()
+                ? "@抖音作者" : "@" + a.authorName.trim());
+        author.setVisibility(VISIBLE);
+        // 副标题只留播放时间
         meta.setText("");
         meta.setVisibility(GONE);
         setDigg(a == null ? 0 : a.diggCount, liked);
@@ -1659,7 +1639,12 @@ public class VideoPage extends FrameLayout {
         int bg = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.BOTTOM) : Gravity.BOTTOM;
         LayoutParams blp = (LayoutParams) bottomText.getLayoutParams();
         if (blp != null) {
-            blp.width = w;
+            // 文字块固定屏宽 40%，面板打开时不超过画面可用宽度
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int textW = Math.max(Ui.dp(getContext(), 180), Math.round(sw * 0.40f)) + Ui.dp(getContext(), 28);
+            blp.width = mediaClipWidth > 0
+                    ? Math.min(textW, Math.max(Ui.dp(getContext(), 176), mediaClipWidth))
+                    : textW;
             blp.gravity = bg;
             bottomText.setLayoutParams(blp);
         }
@@ -1668,13 +1653,6 @@ public class VideoPage extends FrameLayout {
             slp.width = w;
             slp.gravity = bg;
             seek.setLayoutParams(slp);
-        }
-        // 左上角创作者跟着画面一起收进左侧
-        LayoutParams tlp = (LayoutParams) topAuthor.getLayoutParams();
-        if (tlp != null) {
-            tlp.width = w;
-            tlp.gravity = mediaClipWidth > 0 ? (Gravity.TOP | Gravity.LEFT) : (Gravity.TOP | Gravity.START);
-            topAuthor.setLayoutParams(tlp);
         }
         // 右侧按钮栏：面板打开时跟着画面进到左侧，贴着画面右边缘；否则回屏幕右下角
         LayoutParams rlp = (LayoutParams) rightRail.getLayoutParams();
@@ -2074,11 +2052,11 @@ public class VideoPage extends FrameLayout {
         boolean withSeek = seekMode() == 0;
         if (touchUi) {
             // 触屏版没有渐变，但底部标题行保留
-            return withSeek ? new View[]{topAuthor, bottomText, rightRail, centerToggle, seek}
-                    : new View[]{topAuthor, bottomText, rightRail, centerToggle};
+            return withSeek ? new View[]{bottomText, rightRail, centerToggle, seek}
+                    : new View[]{bottomText, rightRail, centerToggle};
         }
-        return withSeek ? new View[]{topAuthor, bottomGrad, bottomText, rightRail, centerToggle, seek}
-                : new View[]{topAuthor, bottomGrad, bottomText, rightRail, centerToggle};
+        return withSeek ? new View[]{bottomGrad, bottomText, rightRail, centerToggle, seek}
+                : new View[]{bottomGrad, bottomText, rightRail, centerToggle};
     }
 
     /** 切换播放条显示方式后立即生效。 */
