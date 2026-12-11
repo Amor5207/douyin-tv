@@ -941,16 +941,16 @@ public class VideoPage extends FrameLayout {
             Ui.padding(row, 22, 8, 18, 8);
             row.setBackground(Ui.round(c, playing ? 0x1AFFFFFF : 0x00000000, 10));
 
-            // 集数放在标题开头，整行只有"封面 + 一行文字"
+            // 第一行只放集数，标题从第二行开始，整体最多三行
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
-            String line = title.isEmpty() ? "第" + (i + 1) + "集" : "第" + (i + 1) + "集  " + title;
+            String line = title.isEmpty() ? "第" + (i + 1) + "集" : "第" + (i + 1) + "集\n" + title;
             TextView tv = Ui.text(c, line, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
             tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
-            // 最左边是这一集的封面小图：竖 3:4 格子（宽 56dp / 高 74dp），和卡片同一比例
+            // 最左边是这一集的封面小图：比例直接由卡片常量 CARD_W:CARD_H 算出来，和视频卡片完全一致
             int coverW = Ui.dp(c, 56);
-            int coverH = Ui.dp(c, 74);
+            int coverH = Math.round(coverW * (float) Ui.CARD_H / Ui.CARD_W);
             ImageView cover = new ImageView(c);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setBackgroundColor(0xFF232326);
