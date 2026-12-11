@@ -1631,10 +1631,12 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    // 4.4 电视起播时解码器/音频轨还在爬坡，缓冲阈值给厚一点（2.2s）再开画；
-                    // 字节上限从 64MB 降到 32MB，避免 512MB~1GB 内存的机器在起播时被 GC 打断。
-                    .setBufferDurationsMs(25000, 50000, 2200, 4000)
-                    .setTargetBufferBytes(32 * 1024 * 1024)
+                    // 4.4 电视起播时解码器/音频轨还在爬坡：低端机把开画门槛加到 3s、
+                    // 缓冲中断后要攒到 4.5s 才续播，免得刚续上又断，来回抖。
+                    .setBufferDurationsMs(25000, Ui.lowEnd() ? 45000 : 50000,
+                            Ui.lowEnd() ? 3000 : 2200, Ui.lowEnd() ? 4500 : 4000)
+                    // 字节上限从 64MB 降到 32MB（低端机 24MB），避免 512MB~1GB 内存的机器被 GC 打断
+                    .setTargetBufferBytes((Ui.lowEnd() ? 24 : 32) * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -2160,6 +2162,10 @@ public class VideoPage extends FrameLayout {
      * 起播后那几秒 cpu 就只归播放器用。之后每个视频都是立即起播。
      */
     private static final long STARTUP_QUIET_MIN_MS = 700L;   // 至少让首屏请求有机会发出去
+    /** 低端机首帧前的解码爬坡更慢，静默期下限放长一点，别让预载和封面一起挤进来。 */
+    private static long startupQuietMinMs() {
+        return Ui.lowEnd() ? 1200L : STARTUP_QUIET_MIN_MS;
+    }
     private static final long STARTUP_QUIET_MAX_MS = 2500L;  // 兜底：封面再慢也不能一直卡着不播
     private static final long STARTUP_QUIET_POLL_MS = 120L;
     private static final int STARTUP_QUIET_IDLE_TICKS = 2;   // 连续两次都空闲才算真干完
@@ -2175,7 +2181,7 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             long now = SystemClock.uptimeMillis();
-            boolean elapsedEnough = now - quietStart >= STARTUP_QUIET_MIN_MS;
+            boolean elapsedEnough = now - quietStart >= startupQuietMinMs();
             // 只等首屏封面画完就起播；下一条的预载不算"必须干完的活"，
             // 让它压在后台跑，否则预载量越大启动越慢。
             boolean idle = elapsedEnough && ink.pengfei.douyin.util.Images.idle();

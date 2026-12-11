@@ -32,9 +32,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class VideoCache {
     /** 硬上限：给足 192MB，超出部分由「剩余空间二分之一」这条兜底压回来。 */
     private static final long MAX_BYTES = 192L * 1024L * 1024L;
-    /** 下一条预取 3MB（1080p 也能撑住开头几秒），再下一条垫 1MB（连滑两下不空等）。 */
-    private static final long PRELOAD_BYTES_NEAR = 3072L * 1024L;
-    private static final long PRELOAD_BYTES_FAR = 1024L * 1024L;
+    /**
+     * 预取片段的字节数：低端机（老盒子，堆 ≤64MB）只垫 1MB 且不预取再下一条——
+     * 这类机器上 3MB 的缓存写入会和正在播的那一路抢带宽抢磁盘，开头卡、中间也容易缓冲。
+     */
+    private static long preloadNearBytes() {
+        return ink.pengfei.douyin.ui.Ui.lowEnd() ? 1024L * 1024L : 3072L * 1024L;
+    }
+
+    /** 再下一条的垫底量；低端机返回 0，表示这一路干脆不发。 */
+    private static long preloadFarBytes() {
+        return ink.pengfei.douyin.ui.Ui.lowEnd() ? 0L : 1024L * 1024L;
+    }
 
     private static SimpleCache instance;
     // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
@@ -168,12 +177,13 @@ public final class VideoCache {
         }
     }
 
-    /** 预载接下来的视频：第一条按 3MB 足量垫，第二条只垫 1MB，串行跑不抢带宽。 */
+    /** 预载接下来的视频：下一条足量垫，再下一条垫一点；低端机缩到 1MB 且不发第二路。 */
     public static void preloadUpcoming(Context c, Aweme first, Aweme second) {
         if (!App.get().store().preload()) return;
         final int token = SEQ.incrementAndGet();
-        submitPreload(c, first, token, PRELOAD_BYTES_NEAR);
-        if (second != null) submitPreload(c, second, token, PRELOAD_BYTES_FAR);
+        submitPreload(c, first, token, preloadNearBytes());
+        long far = preloadFarBytes();
+        if (second != null && far > 0) submitPreload(c, second, token, far);
     }
 
     private static void submitPreload(Context c, Aweme item, final int token, final long bytes) {

@@ -86,10 +86,21 @@ public class FeedView extends FrameLayout {
     private TextView subTitleView;
 
     private static final long LONG_PRESS_SEEK_MS = 400L;
-    /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
-    private static final long PRELOAD_DELAY_MS = 900L;
-    /** 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。 */
-    private static final long PRELOAD_MIN_HEADROOM_MS = 2000L;
+    /**
+     * 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。
+     * 低端机（老盒子）起播那几秒 CPU 和网络都很紧，再往后压一点。
+     */
+    private static long preloadDelayMs() {
+        return Ui.lowEnd() ? 3000L : 900L;
+    }
+
+    /**
+     * 当前视频缓冲余量低于这个毫秒数就先不做下一条的预载，避免起播抢带宽。
+     * 低端机上余量要求更厚：它那一路下载慢，垫 1MB 就能把正在播的那条拖到缓冲。
+     */
+    private static long preloadHeadroomMs() {
+        return Ui.lowEnd() ? 5000L : 2000L;
+    }
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -243,7 +254,7 @@ public class FeedView extends FrameLayout {
             if (cur == null || !cur.hasRenderedFrame()) return;
             preloadAround(at);
         };
-        handler.postDelayed(pendingPreload, PRELOAD_DELAY_MS);
+        handler.postDelayed(pendingPreload, preloadDelayMs());
     }
 
     /**
@@ -285,7 +296,7 @@ public class FeedView extends FrameLayout {
         if (App.get().store().preload() && at + 1 < items.size()) {
             // 当前这条还没攒够缓冲就先别抢带宽去预载下一条，否则起播那几秒更容易掉帧；
             // 缓冲够了再排一次，最多晚一会儿，切页时该有的预载还是有。
-            if (cur.bufferedAheadMs() < PRELOAD_MIN_HEADROOM_MS) {
+            if (cur.bufferedAheadMs() < preloadHeadroomMs()) {
                 schedulePreloadAround(at);
                 return;
             }
