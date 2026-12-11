@@ -97,12 +97,8 @@ final class OfficialIcons {
         paint.setPathEffect(null);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
+        // 抖音官方的心/星无论点没点都是实心，只靠颜色区分（未点是白色，点了是红色）
         paint.setStyle(Paint.Style.FILL);
-        if ((type == IconView.HEART || type == IconView.STAR) && !filled) {
-            // 未点赞/未收藏：描边版本，和点赞后的实心版本是同一套官方轮廓
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.8f);
-        }
         canvas.drawPath(p, paint);
     }
 

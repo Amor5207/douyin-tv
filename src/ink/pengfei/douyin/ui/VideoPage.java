@@ -1179,14 +1179,17 @@ public class VideoPage extends FrameLayout {
             meta.append("回复");
         }
         TextView metaView = Ui.text(c, meta.toString(), 12f, 0x77FFFFFF, false);
+        metaView.setSingleLine(true);
+        metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         metaView.setPadding(0, Ui.dp(c, 6), 0, 0);
         metaRow.addView(metaView, Ui.lp(0, -2, 1f));
         if (ci.digg > 0) {
-            // 和播放页右栏同一个心形，只是小一号
+            // 和播放页右栏同一个心形（同样实心），只是小一号
             LinearLayout likeBox = Ui.row(c);
             likeBox.setGravity(Gravity.CENTER_VERTICAL);
             IconView heart = new IconView(c, IconView.HEART, 14);
-            heart.setColor(0xB3FFFFFF);
+            heart.setFilled(true);
+            heart.setColor(0xFFFFFFFF);
             likeBox.addView(heart, Ui.lpm(Ui.dp(c, 14), Ui.dp(c, 14)));
             TextView like = Ui.text(c, Ui.count(ci.digg), 12f, 0x99FFFFFF, false);
             LinearLayout.LayoutParams ltp = Ui.lpm(-2, -2);
@@ -1194,14 +1197,25 @@ public class VideoPage extends FrameLayout {
             likeBox.addView(like, ltp);
             LinearLayout.LayoutParams lbp = Ui.lpm(-2, -2);
             lbp.topMargin = Ui.dp(c, 6);
+            lbp.leftMargin = Ui.dp(c, 8);
             metaRow.addView(likeBox, lbp);
         }
         text.addView(metaRow, Ui.lp(-1, -2));
 
         if (ci.replies > 0) {
-            TextView expand = Ui.text(c, "展开 " + Ui.count(ci.replies) + " 条回复 ⌄", 12f, 0x66FFFFFF, false);
-            expand.setPadding(0, Ui.dp(c, 5), 0, 0);
-            text.addView(expand, Ui.lp(-1, -2));
+            // 展开行：文字 + 官方样式的实心小箭头，不用细字符 ⌄（在高 DPI 上几乎看不清）
+            LinearLayout expandRow = Ui.row(c);
+            expandRow.setGravity(Gravity.CENTER_VERTICAL);
+            expandRow.setPadding(0, Ui.dp(c, 6), 0, 0);
+            TextView expand = Ui.text(c, "展开 " + Ui.count(ci.replies) + " 条回复", 12f, 0x99FFFFFF, false);
+            expandRow.addView(expand, Ui.lpm(-2, -2));
+            IconView arrow = new IconView(c, IconView.CHEVRON_RIGHT, 10);
+            arrow.setRotation(90f);
+            arrow.setColor(0xCCFFFFFF);
+            LinearLayout.LayoutParams alp = Ui.lpm(Ui.dp(c, 10), Ui.dp(c, 10));
+            alp.leftMargin = Ui.dp(c, 3);
+            expandRow.addView(arrow, alp);
+            text.addView(expandRow, Ui.lp(-1, -2));
         }
         row.addView(text, Ui.lp(0, -2, 1f));
 
