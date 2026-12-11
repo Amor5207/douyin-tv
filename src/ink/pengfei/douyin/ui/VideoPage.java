@@ -501,8 +501,8 @@ public class VideoPage extends FrameLayout {
 
         boolean touchUi = Ui.hasTouch(c);
         LinearLayout box = Ui.column(c);
-        // 触屏版贴边铺满，用直角；电视版仍是浮起的圆角卡片
-        box.setBackground(Ui.round(c, 0xF2161719, touchUi ? 0 : 20));
+        // 触屏版贴边铺满，用直角，且不要透明（视频透过面板会花）
+        box.setBackground(Ui.round(c, touchUi ? 0xFF161719 : 0xF2161719, touchUi ? 0 : 20));
         Ui.padding(box, touchUi ? 16 : 26, touchUi ? 10 : 22, touchUi ? 16 : 26, touchUi ? 8 : 18);
 
         // 顶部一条：左边是大标题，右边一个关闭
@@ -645,11 +645,13 @@ public class VideoPage extends FrameLayout {
                 && fy >= y && fy <= y + mixPanel.getHeight();
     }
 
-    private void ensureCreatorPanel() {        if (creatorPanel != null) return;
+    private void ensureCreatorPanel() {
+        if (creatorPanel != null) return;
         Context c = getContext();
         creatorPanel = new FrameLayout(c);
         creatorPanel.setVisibility(GONE);
-        creatorPanel.setBackgroundColor(0xF2161719);
+        // 触屏版侧栏不透明，电视版保持原来的层次
+        creatorPanel.setBackgroundColor(Ui.hasTouch(c) ? 0xFF161719 : 0xF2161719);
         FocusScrollView sv = new FocusScrollView(c);
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
@@ -844,7 +846,8 @@ public class VideoPage extends FrameLayout {
         Context c = getContext();
         mixPanel = new FrameLayout(c);
         mixPanel.setVisibility(GONE);
-        mixPanel.setBackgroundColor(0xF2161719);
+        // 触屏版侧栏不透明
+        mixPanel.setBackgroundColor(Ui.hasTouch(c) ? 0xFF161719 : 0xF2161719);
         FocusScrollView sv = new FocusScrollView(c);
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);

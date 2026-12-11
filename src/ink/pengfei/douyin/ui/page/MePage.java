@@ -590,11 +590,18 @@ public class MePage extends ShellPage {
         if (!(getContext() instanceof Activity)) return;
         Activity activity = (Activity) getContext();
         if (activity.isFinishing() || activity.isDestroyed()) return;
+        final List<Aweme> list = new ArrayList<>(listOf(tab));
+        // 页内播放：不跳独立播放页，盖一层播放器，左上角返回回到这里
+        if (activity instanceof ink.pengfei.douyin.MainActivity) {
+            if (list.isEmpty()) list.add(item);
+            int at = Math.max(0, Math.min(position, list.size() - 1));
+            ((ink.pengfei.douyin.MainActivity) activity).playInline(list, at);
+            return;
+        }
         if (tab == TAB_RECENT) {
             PlayerActivity.openRecent(activity, position);
             return;
         }
-        final List<Aweme> list = new ArrayList<>(listOf(tab));
         if (list.isEmpty()) {
             PlayerActivity.openSingle(activity, item);
             return;
