@@ -13,6 +13,7 @@ import android.view.KeyEvent;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -138,7 +139,7 @@ public class VideoPage extends FrameLayout {
     private String mixLoadedId = "";
     private String mixPlayingName = "";
     private final List<Aweme> mixItems = new ArrayList<>();
-    private TextView mixLine;
+    private String mixSuffix = "";
     private Ui.IconButton mixButton;
     /** 一级评论缓存，用于从二级回复里退回。 */
     private final List<ink.pengfei.douyin.model.CommentItem> rootComments = new ArrayList<>();
@@ -442,20 +443,14 @@ public class VideoPage extends FrameLayout {
         desc.setIncludeFontPadding(false);
         bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
 
-        // 合集提示：贴在进度条上方，只有属于合集时出现
-        mixLine = Ui.text(c, "", 11.5f, 0xC0FFFFFF, false);
-        mixLine.setSingleLine(true);
-        mixLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Ui.shadowMeta(mixLine);
-        mixLine.setVisibility(GONE);
-        bottomText.addView(mixLine, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
-
-        // 第三行：播放时间
+        // 第三行：播放时间（合集信息接在时间后面，不另占一行）
         meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
         Ui.shadowMeta(meta);
         meta.setVisibility(GONE);
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
         ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
+        time.setSingleLine(true);
+        time.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ui.shadowMeta(time);
         bottomText.addView(time, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
         addView(bottomText, new LayoutParams(textBlockW, -2, Gravity.BOTTOM | Gravity.START));
@@ -479,7 +474,7 @@ public class VideoPage extends FrameLayout {
         actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
         actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        railLp.rightMargin = Ui.dp(c, 26);
+        railLp.rightMargin = Ui.dp(c, 12);
         railLp.bottomMargin = Ui.dp(c, 22);
         addView(rightRail, railLp);
 
@@ -948,13 +943,25 @@ public class VideoPage extends FrameLayout {
             TextView no = Ui.text(c, "第" + (i + 1) + "集", 12f,
                     playing ? 0xFFFFFFFF : 0x8AFFFFFF, false);
             no.setSingleLine(true);
-            row.addView(no, Ui.lp(Ui.dp(c, 54), -2));
 
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
             if (title.isEmpty()) title = "第 " + (i + 1) + " 集";
             TextView tv = Ui.text(c, title, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
             tv.setMaxLines(2);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+
+            // 最左边是这一集的封面小图
+            int coverW = Ui.dp(c, 86);
+            int coverH = Ui.dp(c, 50);
+            ImageView cover = new ImageView(c);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setBackgroundColor(0xFF232326);
+            String coverUrl = ep == null || ep.cover == null ? "" : ep.cover;
+            if (!coverUrl.isEmpty()) ink.pengfei.douyin.util.Images.load(coverUrl, cover, coverW, Ui.dp(c, 6));
+            LinearLayout.LayoutParams clp = Ui.lp(coverW, coverH);
+            clp.rightMargin = Ui.dp(c, 10);
+            row.addView(cover, clp);
+            row.addView(no, Ui.lp(Ui.dp(c, 50), -2));
             row.addView(tv, Ui.lp(0, -2, 1f));
 
             row.setOnFocusChangeListener((v, has) ->
@@ -1402,28 +1409,21 @@ public class VideoPage extends FrameLayout {
             shareLabel.setLabelText(Ui.count(a == null ? 0 : a.shareCount));
             shareLabel.setContentDescription("分享，共 " + Ui.count(a == null ? 0 : a.shareCount) + " 次");
         }
-        // 合集：进度条上方显示「合集名 · 第 N 集」，右栏多一个集数入口
+        // 合集：合集名接在时间后面，右栏多一个集数入口
         boolean hasMix = a != null && a.mixId != null && !a.mixId.isEmpty();
-        if (mixLine != null) {
-            if (hasMix) {
-                String mixName = a.mixName == null || a.mixName.trim().isEmpty() ? "合集" : a.mixName.trim();
-                StringBuilder sb = new StringBuilder(mixName);
-                if (a.mixEpisode > 0) {
-                    sb.append(" · 第 ").append(a.mixEpisode).append(" 集");
-                    if (a.mixTotal > 0) sb.append(" / 共 ").append(a.mixTotal).append(" 集");
-                }
-                mixLine.setText(sb.toString());
-                mixLine.setVisibility(VISIBLE);
-            } else {
-                mixLine.setText("");
-                mixLine.setVisibility(GONE);
-            }
+        if (hasMix) {
+            String mixName = a.mixName == null || a.mixName.trim().isEmpty() ? "合集" : a.mixName.trim();
+            StringBuilder sb = new StringBuilder("   ·   ").append(mixName);
+            if (a.mixEpisode > 0) sb.append("  第 ").append(a.mixEpisode).append(" 集");
+            mixSuffix = sb.toString();
+        } else {
+            mixSuffix = "";
         }
         if (mixButton != null) mixButton.setVisibility(hasMix ? VISIBLE : GONE);
         if (!hasMix && mixOpen) closeMixPanel();
         if (hasMix && a.mixId != null && !a.mixId.equals(mixLoadedId)) mixItems.clear();
         seek.setProgress(0);
-        time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
+        time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
         danmakuGeneration++;
         danmakuTimeline.clear();
         danmakuSeen.clear();
@@ -1858,10 +1858,10 @@ public class VideoPage extends FrameLayout {
             if (mediaClipWidth > 0) {
                 int sw = getResources().getDisplayMetrics().widthPixels;
                 rlp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-                rlp.rightMargin = sw - mediaClipWidth + Ui.dp(getContext(), 14);
+                rlp.rightMargin = sw - mediaClipWidth + Ui.dp(getContext(), 8);
             } else {
                 rlp.gravity = Gravity.BOTTOM | Gravity.END;
-                rlp.rightMargin = Ui.dp(getContext(), 26);
+                rlp.rightMargin = Ui.dp(getContext(), 12);
             }
             rightRail.setLayoutParams(rlp);
         }
@@ -2664,7 +2664,7 @@ public class VideoPage extends FrameLayout {
             long sec = Math.max(0L, pos / 1000L);
             if (sec != lastTickSec) {
                 lastTickSec = sec;
-                time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur));
+                time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur) + mixSuffix);
             }
         }
         if (listener != null) listener.onProgress(this, pos, dur == C.TIME_UNSET ? 0 : dur);
