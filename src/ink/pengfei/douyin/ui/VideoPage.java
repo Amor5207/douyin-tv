@@ -148,11 +148,9 @@ public class VideoPage extends FrameLayout {
     private TextView errorHint;
     private final View bottomGrad;
     private final LinearLayout bottomText;
-    /** 画面左上角的创作者（头像 + 昵称），取代原来压在最底部标题下的 @作者。 */
+    /** 画面左上角的创作者名（只有文字），取代原来压在最底部标题下的 @作者。 */
     private final LinearLayout topAuthor;
     private final TextView topAuthorName;
-    private final android.widget.ImageView topAuthorAvatar;
-    private final ink.pengfei.douyin.ui.widget.RoundFrame topAuthorRing;
 
     private final SeekLine seek;
     private final View errorBox;
@@ -416,14 +414,14 @@ public class VideoPage extends FrameLayout {
         Ui.padding(bottomText, 20, 14, 140, 16);
 
         desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
-        // 最多三行、宽度只占屏幕约六成，避免长标题横穿到视频字幕上
-        desc.setMaxLines(3);
+        // 最多两行、宽度占屏幕四成，避免长标题横穿到视频字幕上
+        desc.setMaxLines(2);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // 主标题阴影比副文字重一档，压在亮画面上也不糊
         desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         desc.setIncludeFontPadding(false);
         int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
-        bottomText.addView(desc, Ui.lp(Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.60f)), -2));
+        bottomText.addView(desc, Ui.lp(Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)), -2));
 
         LinearLayout details = Ui.row(c);
         details.setGravity(Gravity.CENTER_VERTICAL);
@@ -443,23 +441,16 @@ public class VideoPage extends FrameLayout {
         bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        // 左上角创作者：圆形头像 + 昵称，跟随控制层显隐
+        // 左上角创作者：只放作者名（不带头像），跟随控制层显隐
         topAuthor = Ui.row(c);
         topAuthor.setGravity(Gravity.CENTER_VERTICAL);
         topAuthor.setClipChildren(false);
-        int taAvatar = Ui.dp(c, 30);
-        topAuthorRing = ink.pengfei.douyin.ui.widget.RoundFrame.circle(c);
-        topAuthorRing.setBackgroundColor(Ui.SURFACE_2);
-        topAuthorAvatar = new android.widget.ImageView(c);
-        topAuthorAvatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        topAuthorRing.addView(topAuthorAvatar, new FrameLayout.LayoutParams(-1, -1));
-        topAuthor.addView(topAuthorRing, Ui.lpm(taAvatar, taAvatar));
         topAuthorName = Ui.text(c, "", 13f, 0xEBFFFFFF, false);
         topAuthorName.setSingleLine(true);
         topAuthorName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        topAuthorName.setMaxWidth(Ui.dp(c, 220));
+        topAuthorName.setMaxWidth(Ui.dp(c, 300));
         Ui.shadowText(topAuthorName);
-        topAuthor.addView(topAuthorName, Ui.margin(-2, -2, Ui.dp(c, 8), 0, 0, 0));
+        topAuthor.addView(topAuthorName, Ui.lp(-2, -2));
         LayoutParams tap = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         tap.leftMargin = Ui.dp(c, 20);
         tap.topMargin = Ui.dp(c, 12);
@@ -1232,16 +1223,7 @@ public class VideoPage extends FrameLayout {
         author.setVisibility(GONE);
         if (topAuthorName != null) {
             topAuthorName.setText(a == null || a.authorName == null || a.authorName.trim().isEmpty()
-                    ? "抖音作者" : a.authorName.trim());
-        }
-        if (topAuthorRing != null) {
-            final String avatar = a == null || a.authorAvatar == null ? "" : a.authorAvatar;
-            topAuthorRing.setTag(avatar);
-            if (avatar.isEmpty()) {
-                topAuthorAvatar.setImageDrawable(null);
-            } else {
-                ink.pengfei.douyin.util.Images.load(avatar, topAuthorAvatar, Ui.dp(getContext(), 30), 0);
-            }
+                    ? "@抖音作者" : "@" + a.authorName.trim());
         }
         // 点赞/评论/分享的数字已经在右侧按钮上，副标题只留作者名和进度
         meta.setText("");

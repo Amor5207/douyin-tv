@@ -172,13 +172,9 @@ public class LivePageView extends FrameLayout {
     private final Runnable delayedSpinner = this::showDelayedSpinner;
 
     private void showCoverMask() {
-        if (room == null) {
-            coverView.setVisibility(GONE);
-            return;
-        }
+        // 直播画面和房间封面不是同一帧，铺封面再淡出会明显闪一下，这里只留黑底等首帧
         coverView.animate().cancel();
-        coverView.setAlpha(1f);
-        coverView.setVisibility(VISIBLE);
+        coverView.setVisibility(GONE);
     }
 
     private void hideCoverMask() {
@@ -665,10 +661,6 @@ public class LivePageView extends FrameLayout {
         }
         wantPlay = autoplay;
         showCoverMask();
-        String coverUrl = (r.cover != null && !r.cover.isEmpty()) ? r.cover : r.avatar;
-        if (coverUrl != null && !coverUrl.isEmpty()) {
-            ink.pengfei.douyin.util.Images.load(coverUrl, coverView, 1280, 0);
-        }
         nickView.setText(r.nick == null || r.nick.isEmpty() ? "抖音直播" : r.nick);
         if (authorButton != null) {
             String name = r.nick == null || r.nick.trim().isEmpty() ? "主播" : r.nick.trim();

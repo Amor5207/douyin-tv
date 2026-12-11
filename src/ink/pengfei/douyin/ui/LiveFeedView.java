@@ -163,11 +163,6 @@ public class LiveFeedView extends android.widget.FrameLayout {
         pages[0].setVisibility(VISIBLE);
         pages[0].setTranslationY(0);
         pages[0].setRoom(rooms.get(0), autoplay);
-        for (int i = 0; i < Math.min(3, rooms.size()); i++) {
-            LiveRoom r = rooms.get(i);
-            String u = (r.cover != null && !r.cover.isEmpty()) ? r.cover : r.avatar;
-            if (u != null && !u.isEmpty()) ink.pengfei.douyin.util.Images.preload(u, 1280);
-        }
     }
 
     public void addRooms(List<LiveRoom> more) {
@@ -249,13 +244,6 @@ public class LiveFeedView extends android.widget.FrameLayout {
         slotIndex[newSlot] = target;
         index = target;
         curSlot = newSlot;
-        for (int k : new int[]{target - 1, target + 1, target + 2}) {
-            if (k >= 0 && k < rooms.size()) {
-                LiveRoom r = rooms.get(k);
-                String u = (r.cover != null && !r.cover.isEmpty()) ? r.cover : r.avatar;
-                if (u != null && !u.isEmpty()) ink.pengfei.douyin.util.Images.preload(u, 1280);
-            }
-        }
 
         final float h = getHeight() > 0 ? getHeight() : Ui.dp(this, 720);
         final float offset = dir > 0 ? h : -h;
