@@ -644,7 +644,8 @@ public class FeedView extends FrameLayout {
                         showSeekHud(dx < 0 ? -1 : 1, target);
                     }
                 } else if (touchMode == TOUCH_VERT && page != null) {
-                    page.setTranslationY(dy);
+                    // 画面只跟手一小段（0.45 位移），滑一点点就有反馈，但不至于整块飞出去
+                    page.setTranslationY(dy * 0.45f);
                 }
                 return true;
             }
@@ -675,7 +676,8 @@ public class FeedView extends FrameLayout {
                 if (touchMode == TOUCH_VERT) {
                     float h = getHeight() > 0 ? getHeight() : Ui.dp(this, 720);
                     if (page != null) {
-                        if (Math.abs(dy) > h * 0.15f) {
+                        // 阈值收到屏高 9%（约 60dp）：上下切换轻滑即可，不必整屏拖
+                        if (Math.abs(dy) > h * 0.09f) {
                             int dir = dy < 0 ? 1 : -1;
                             page.setTranslationY(0f);
                             navigate(index + dir, dir);

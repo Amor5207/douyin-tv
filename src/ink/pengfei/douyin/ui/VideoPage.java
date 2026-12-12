@@ -1535,6 +1535,8 @@ public class VideoPage extends FrameLayout {
         danmakuPos = 0;
         danmakuLastPos = -1L;
         danmakuPageOffset = 0;
+        danmakuPages = 0;
+        danmakuExhausted = false;
         danmakuRequested = false;
         danmaku.clear();
         danmaku.applySettings();
@@ -2022,9 +2024,18 @@ public class VideoPage extends FrameLayout {
      * 原来 12 页意味着每看一条视频最多发 12 个弹幕请求，是请求数最多的一个口子，
      * 30 条已经够屏幕滚动观感，翻页之间也留 300ms 间隔，别和起播抢带宽。
      */
-    private static final int DANMAKU_MAX_PAGES = 3;
-    private static final int DANMAKU_MAX_ITEMS = 60;
+    private static final int DANMAKU_MAX_PAGES = 8;
+    private static final int DANMAKU_INITIAL_PAGES = 2;
+    private static final int DANMAKU_MAX_ITEMS = 160;
+    /** 起播阶段只补两页，剩下的等播到末尾再按需续拉，别和起播抢带宽。 */
+    private static final long DANMAKU_PAGE_GAP_MS = 1500L;
+    /** 续拉的间隔：长视频每 2.5 秒最多补一页，弹幕能一直滚到结尾。 */
+    private static final long DANMAKU_REFILL_GAP_MS = 2500L;
     private int danmakuPageOffset;
+    private int danmakuPages;
+    private boolean danmakuExhausted;
+    private long danmakuLastFetchAt;
+    private long danmakuDurationMs;
     /** 去重键（时间+文本）：服务端万一对 offset 不认，翻页会重复返回同一批，这里兜住。 */
     private final java.util.HashSet<String> danmakuSeen = new java.util.HashSet<>();
     /** 本条视频是否已经发起过弹幕请求（切换视频时重置）。 */
@@ -2059,25 +2070,34 @@ public class VideoPage extends FrameLayout {
         danmakuRequested = true;
         final long gen = ++danmakuGeneration;
         final long dur = a.durationMs > 0 ? a.durationMs : duration();
+        danmakuDurationMs = dur;
         danmakuTimeline.clear();
         danmakuSeen.clear();
         danmakuPos = 0;
         danmakuLastPos = -1L;
         danmakuPageOffset = 0;
+        danmakuPages = 0;
+        danmakuExhausted = false;
         loadDanmakuPage(a, dur, gen, 0);
     }
 
     /**
-     * 一页页把弹幕拉全：服务端只按 offset 分页、每页约 10 条，
-     * 第一页先让弹幕滚起来，后面的页到了再往后追加。
+     * 一页页把弹幕拉全：服务端只按 offset 分页、每页约 10 条。
+     * 起播只补两页让弹幕先滚起来，之后由 danmakuPump 在播到已拉末尾时按需续拉，
+     * 这样长视频后半段不会出现"弹幕播着播着就没了"。
      */
     private void loadDanmakuPage(final Aweme a, final long dur, final long gen, final int page) {
         if (gen != danmakuGeneration) return;
         final int offset = danmakuPageOffset;
+        danmakuLastFetchAt = android.os.SystemClock.uptimeMillis();
+        danmakuPages = page + 1;
         Async.run(() -> App.get().api().danmakuPage(a.id, dur, offset),
                 (value, error) -> {
             if (gen != danmakuGeneration) return;
-            if (value == null || value.isEmpty()) return;
+            if (value == null || value.isEmpty()) {
+                danmakuExhausted = true;
+                return;
+            }
             String title = a.desc == null ? "" : a.desc.trim();
             int added = 0;
             for (ink.pengfei.douyin.model.DanmakuItem d : value) {
@@ -2095,16 +2115,30 @@ public class VideoPage extends FrameLayout {
                 handler.postDelayed(danmakuPump, 200);
             }
             // added == 0 说明这一页全是重复的，服务端可能已经翻到头，停手
-            if (added > 0 && page + 1 < DANMAKU_MAX_PAGES && danmakuTimeline.size() < DANMAKU_MAX_ITEMS) {
+            if (added == 0) danmakuExhausted = true;
+            if (!danmakuExhausted && page + 1 < DANMAKU_INITIAL_PAGES
+                    && danmakuTimeline.size() < DANMAKU_MAX_ITEMS) {
                 final Aweme target = a;
                 final long genNext = gen;
                 final int next = page + 1;
                 handler.postDelayed(() -> {
                     if (genNext != danmakuGeneration) return;
                     loadDanmakuPage(target, dur, genNext, next);
-                }, 300L);
+                }, DANMAKU_PAGE_GAP_MS);
             }
         });
+    }
+
+    /** 播到已拉弹幕的末尾附近时补下一页，让弹幕一路跟到视频结束。 */
+    private void refillDanmakuIfNeeded(long pos) {
+        if (danmakuExhausted || item == null) return;
+        if (danmakuPages >= DANMAKU_MAX_PAGES) return;
+        if (danmakuTimeline.size() >= DANMAKU_MAX_ITEMS) return;
+        long last = danmakuTimeline.get(danmakuTimeline.size() - 1).offsetMs;
+        if (pos < last - 6000L) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - danmakuLastFetchAt < DANMAKU_REFILL_GAP_MS) return;
+        loadDanmakuPage(item, danmakuDurationMs, danmakuGeneration, danmakuPages);
     }
 
     /**
@@ -2118,12 +2152,19 @@ public class VideoPage extends FrameLayout {
                 handler.postDelayed(this, 1200);
                 return;
             }
-            if (!isPlaying() || danmakuTimeline.isEmpty()) {
+            if (!isPlaying()) {
                 handler.postDelayed(this, 400);
+                return;
+            }
+            if (danmakuTimeline.isEmpty()) {
+                // 前两页还没到时先不派发；到了末尾仍空就继续补页
+                refillDanmakuIfNeeded(position());
+                handler.postDelayed(this, 600);
                 return;
             }
             long pos = position();
             resyncDanmakuIfNeeded(pos);
+            refillDanmakuIfNeeded(pos);
             int pushed = 0;
             while (danmakuPos < danmakuTimeline.size() && pushed < 2) {
                 ink.pengfei.douyin.model.DanmakuItem d = danmakuTimeline.get(danmakuPos);

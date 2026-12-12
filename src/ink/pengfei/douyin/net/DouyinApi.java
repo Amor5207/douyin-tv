@@ -327,7 +327,17 @@ public final class DouyinApi {
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
             if (now < searchBlockedUntil) {
-                // 上一轮已经触发过 verify_check，冷却期内不再打接口，避免越试越黑。
+                // 冷却期不再打接口（越试越黑），但同关键词的旧结果先顶上，界面不至于一片空白
+                CachedSearch stale = SEARCH_CACHE.get(cacheKey);
+                if (stale != null) {
+                    res.items.addAll(stale.result.items);
+                    res.nextOffset = stale.result.nextOffset;
+                    res.hasMore = stale.result.hasMore;
+                    res.searchId = stale.result.searchId;
+                    res.backtrace = stale.result.backtrace;
+                    res.debugNote = "cooldown, showing cached page";
+                    return res;
+                }
                 res.verificationRequired = true;
                 res.debugNote = "cooldown remaining=" + ((searchBlockedUntil - now) / 1000) + "s";
                 return res;
@@ -359,19 +369,16 @@ public final class DouyinApi {
             rememberSearchResult(cacheKey, res);
             return res;
         }
-        // Fallback: search/item 端点的风控判定和 general/search 不完全同步，一个被拦另一个常能出结果
-        if (offset == 0 && res.items.isEmpty()) {
-            boolean verifyBefore = res.verificationRequired;
-            res.verificationRequired = false;
+        // 被 verify_check 拦下时不再换端点硬打：备用端点同样吃整套风控，
+        // 多打两次只会把账号打得更黑。真被拦就进冷却，让用户过一会儿再搜。
+        if (!res.verificationRequired && offset == 0 && res.items.isEmpty()) {
             boolean ok2 = querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
                     kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, false, res);
-            // 备用端点也吃 verify_check 时，一次登录态重试
             if (!ok2 && res.verificationRequired && loggedIn()) {
                 res.verificationRequired = false;
                 ok2 = querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
                         kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, true, res);
             }
-            if (!ok2 && !res.verificationRequired && verifyBefore) res.verificationRequired = true;
         }
         rememberSearchResult(cacheKey, res);
         return res;
@@ -386,7 +393,7 @@ public final class DouyinApi {
                 if (block > SEARCH_BLOCK_MAX_MS) block = SEARCH_BLOCK_MAX_MS;
                 searchBlockStreak++;
                 searchBlockedUntil = now + block;
-                SEARCH_CACHE.clear();
+                // 不清缓存：冷却期拿同关键词的旧结果顶一下，比整页空白体验好
                 Diag.w("search", "verify_check, cooldown " + (block / 1000) + "s");
             } else if (!res.items.isEmpty()) {
                 searchBlockStreak = 0;
@@ -984,14 +991,22 @@ public final class DouyinApi {
             return false;
         }
         if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return false;
+        if (System.currentTimeMillis() < likeBlockedUntil) {
+            // 上一次被风控拦下：先静一会儿再打，连点只会越点越黑
+            lastLikeError = "操作太频繁，请稍后再点";
+            return false;
+        }
         try {
-            boolean ok = like ? commitDigg(awemeId, true, 2)
-                    : (cancelDiggMulti(awemeId) || commitDigg(awemeId, false, 2));
+            boolean ok = like ? commitDigg(awemeId, true, LIKE_TRIES)
+                    : (cancelDiggMulti(awemeId) || commitDigg(awemeId, false, LIKE_TRIES));
             if (ok) {
                 lastLikeError = "";
                 lastLikeAuthError = false;
+                likeBlockedUntil = 0L;
                 likedInSession.put(awemeId, like);
                 likeRevision.incrementAndGet();
+            } else {
+                likeBlockedUntil = System.currentTimeMillis() + LIKE_COOLDOWN_MS;
             }
             return ok;
         } catch (Exception e) {
@@ -1001,6 +1016,15 @@ public final class DouyinApi {
         }
     }
 
+    /** 被风控拦下后的静默期：不拦就会连点连黑，拦太久又像卡死，8 秒够新一轮签名刷新。 */
+    private static final long LIKE_COOLDOWN_MS = 8_000L;
+    private static final int LIKE_TRIES = 4;
+    private static volatile long likeBlockedUntil;
+
+    /**
+     * 点赞提交。风控（滑块参数 / 403 / ticket 校验失败 / 频繁）时换一套设备指纹与签名重试，
+     * 每次间隔递增——这是抖音网页端自己也会走的路，单纯放弃只会让用户以为点不动。
+     */
     private boolean commitDigg(String awemeId, boolean like, int retriesLeft) throws IOException {
         Map<String, String> p = base();
         String svid = ensureVerifyFp();
@@ -1020,14 +1044,12 @@ public final class DouyinApi {
                 + " HTTP " + r.status + ", code=" + code
                 + ", bdt=" + (bdt != null) + ", tg=" + tgRes + "/" + tgKey
                 + ", body=" + (r.text == null ? "null" : r.text.substring(0, Math.min(200, r.text.length()))));
-        if (!ok && retriesLeft > 0 && bdt != null) {
-            // bdturing 滑块拦截会绑定旧 s_v_web_id；轮换并短暂停顿后重试即可自动恢复点赞。
+        if (!ok && retriesLeft > 0 && diggRetryable(r, o, code, bdt, tgRes)) {
+            // bdturing 滑块绑定旧的 s_v_web_id，ticket 校验失败多半是签名/令牌过期：
+            // 换指纹 + 重新 bootstrap（刷新 msToken 与签名环境）再打一次。
             cookies.put("s_v_web_id", verifyFp());
-            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
-            return commitDigg(awemeId, like, retriesLeft - 1);
-        }
-        if (!ok && retriesLeft > 0 && code == 8) {
-            bootstrap(true);
+            try { bootstrap(true); } catch (Throwable ignored) {}
+            try { Thread.sleep(retriesLeft >= LIKE_TRIES ? 400L : 1000L); } catch (InterruptedException ignored) {}
             return commitDigg(awemeId, like, retriesLeft - 1);
         }
         if (!ok) {
@@ -1043,6 +1065,17 @@ public final class DouyinApi {
             }
         }
         return ok;
+    }
+
+    /** 这次失败值不值得换指纹重来：滑块、403、ticket 校验、频繁、会话过期都算。 */
+    private static boolean diggRetryable(Http.Resp r, JSONObject o, int code, String bdt, String tgRes) {
+        if (code == 0) return false;
+        if (bdt != null) return true;
+        if (r != null && (r.status == 403 || r.status == 429)) return true;
+        if ("1104".equals(tgRes)) return true;
+        if (code == 8) return true;
+        String msg = o == null ? "" : o.optString("status_msg", "");
+        return msg.contains("verify") || msg.contains("验证") || msg.contains("频繁") || msg.contains("too");
     }
 
     private boolean cancelDiggMulti(String awemeId) throws IOException {

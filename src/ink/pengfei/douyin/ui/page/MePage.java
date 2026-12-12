@@ -77,6 +77,7 @@ public class MePage extends ShellPage {
     private boolean profileLoading;
     private int accountGeneration;
     private long likesLoadedRevision = -1;
+    private long likesLoadedAt;
 
     public MePage(Context c, ShellHost host) {
         super(c);
@@ -168,6 +169,7 @@ public class MePage extends ShellPage {
         profile = null;
         secUid = null;
         likesLoadedRevision = -1;
+        likesLoadedAt = 0L;
         works.clear();
         likes.clear();
         collects.clear();
@@ -412,6 +414,12 @@ public class MePage extends ShellPage {
         activeTab = index;
         paintTabs();
         if (index == TAB_RECENT) refreshRecents();
+        // 喜爱列表不读缓存：每次进来都重新拉一次，才能看到刚点的赞；
+        // 5 秒内连着来回切不重复打接口（那只会招风控）。
+        if (index == TAB_LIKES && logged()
+                && System.currentTimeMillis() - likesLoadedAt > 5_000L) {
+            loaded[TAB_LIKES] = false;
+        }
         if (index < 3 && failed[index]) failed[index] = false;
         ensureTabLoaded(index);
         renderContent();
@@ -821,7 +829,10 @@ public class MePage extends ShellPage {
                     target.addAll(value.items);
                     updateCursor(index, 0, value);
                     loaded[index] = true;
-                    if (index == TAB_LIKES) likesLoadedRevision = revision;
+                    if (index == TAB_LIKES) {
+                        likesLoadedRevision = revision;
+                        likesLoadedAt = System.currentTimeMillis();
+                    }
                     if (index == TAB_WORKS && !works.isEmpty() && !works.get(0).authorAvatar.isEmpty()
                             && App.get().store().lastAccountAvatar().isEmpty()) {
                         App.get().store().setAccountAvatar(works.get(0).authorAvatar);
