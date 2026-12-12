@@ -1,12 +1,10 @@
 package ink.pengfei.douyin.ui;
 
 import android.content.Context;
-import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.View;
 import android.widget.FrameLayout;
 
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.ui.widget.TopBack;
 
 import java.util.List;
 
@@ -33,37 +31,9 @@ public class InlinePlayer extends FrameLayout {
         addView(feed, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        FrameLayout back = new FrameLayout(c);
-        int box = Ui.dp(c, 46);
-        back.setClickable(true);
-        back.setFocusable(false);
-        back.setContentDescription("返回");
-        back.setBackground(Ui.roundStroke(c, 0x66000000, 100, 0x40FFFFFF, 1));
-        IconView icon = new IconView(c, IconView.BACK, 24);
-        icon.setColor(0xFFFFFFFF);
-        icon.setFocusable(false);
-        icon.setClickable(false);
-        back.addView(icon, new FrameLayout.LayoutParams(
-                Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
-        // 触摸直接接管，避免被播放层的手势吞掉点击
-        back.setOnTouchListener((v, e) -> {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                v.setAlpha(0.55f);
-            } else if (action == MotionEvent.ACTION_UP) {
-                v.setAlpha(1f);
-                close();
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                v.setAlpha(1f);
-            }
-            return true;
-        });
-        back.setOnClickListener(v -> close());
-        FrameLayout.LayoutParams blp =
-                new FrameLayout.LayoutParams(box, box, Gravity.TOP | Gravity.LEFT);
-        blp.leftMargin = Ui.dp(c, 14);
-        blp.topMargin = Ui.dp(c, 12);
-        addView(back, blp);
+        // 左上角返回：样式与「创作者作品」子列表共用 TopBack，不再各写一套
+        FrameLayout back = TopBack.create(c, this::close);
+        addView(back, TopBack.place(c, 14, 12));
     }
 
     public void setListener(Listener l) {

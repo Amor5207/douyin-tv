@@ -1566,9 +1566,11 @@ public class VideoPage extends FrameLayout {
         coverView.setTag(null);
         coverView.setImageDrawable(null);
         showCoverMask();
+        // 图文有自己的首图，别再垫列表封面：垫了会先闪一下封面再切到首图
+        boolean imagePost = a != null && a.images && !a.imageUrls.isEmpty();
         // 用原始封面（origin_cover）垫底：它最接近视频画面，配合淡出可避免封面闪现
-        String poster = a == null ? "" : (a.originCover != null && !a.originCover.isEmpty()
-                ? a.originCover : a.cover);
+        String poster = imagePost || a == null ? ""
+                : (a.originCover != null && !a.originCover.isEmpty() ? a.originCover : a.cover);
         if (poster != null && !poster.isEmpty()) {
             // 1280 宽度：大屏上 640 一眼能看出糊。起播静默期会等图片队列空闲，所以这张在起播前就解好了
             ink.pengfei.douyin.util.Images.load(poster, coverView, 1280, 0);
@@ -1578,12 +1580,14 @@ public class VideoPage extends FrameLayout {
         if (urls.size() > 1) urls = PlayRoute.sort(urls);
         paintCenterToggle();
         if (!autoPlay) return;
-        if (a != null && a.images && !a.imageUrls.isEmpty()) {
+        if (imagePost) {
             // 图文：直接摆图，不进播放器流程（不探测、不建解码器）
             showImageFrame();
             if (wantPlay) startImageMusic();
             return;
         }
+        // 从图文切回视频：把播放层放回来（图文时故意藏起来的）
+        if (textureView.getVisibility() != VISIBLE) textureView.setVisibility(VISIBLE);
         scheduleLoadingSpinner();
         if (!urls.isEmpty()) {
             probeThenOpen(itemGeneration);
@@ -2981,6 +2985,9 @@ public class VideoPage extends FrameLayout {
         coverView.setVisibility(VISIBLE);
         coverView.setTag(url);
         ink.pengfei.douyin.util.Images.load(url, coverView, 1600, 0);
+        // 图文不播视频：把播放器那层收掉。否则切图时图片淡入/平移会透出上一条视频的残留帧
+        // （用户看到的「上一个视频封面在底部露出来」），顺带少一层纹理合成。
+        if (textureView.getVisibility() != INVISIBLE) textureView.setVisibility(INVISIBLE);
         hideLoadingSpinner();
         refreshImageDots();
         // 进度条对图文没有意义，直接收掉；时间位置改成页码

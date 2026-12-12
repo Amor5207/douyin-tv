@@ -20,6 +20,7 @@ import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
 import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.widget.FocusScrollView;
+import ink.pengfei.douyin.ui.widget.TopBack;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.VideoCache;
 
@@ -85,6 +86,8 @@ public class FeedView extends FrameLayout {
     private final List<String> subTitles = new ArrayList<>();
     private FrameLayout subBackButton;
     private TextView subTitleView;
+    /** 控制层当前是否可见：左上角返回跟着它走。 */
+    private boolean subChromeVisible;
 
     private static final long LONG_PRESS_SEEK_MS = 400L;
     /**
@@ -150,6 +153,7 @@ public class FeedView extends FrameLayout {
 
     public FeedView(Context c) {
         super(c);
+        subChromeVisible = Ui.hasTouch(c);
         setClipChildren(true);
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -210,6 +214,7 @@ public class FeedView extends FrameLayout {
                     if (!overlayOpen()) requestFocus();
                 }
                 @Override public void onChromeVisibilityChanged(boolean visible) {
+                    setSubListChromeVisible(visible);
                     if (host != null) host.onChromeVisibilityChanged(visible);
                 }
                 @Override public void onSidePanelChanged(boolean open) {
@@ -963,46 +968,45 @@ public class FeedView extends FrameLayout {
     }
 
     private void updateSubListBar() {
-        if (subLists.isEmpty() || !Ui.hasTouch(getContext())) {
+        if (subLists.isEmpty()) {
             if (subBackButton != null) subBackButton.setVisibility(GONE);
             if (subTitleView != null) subTitleView.setVisibility(GONE);
             return;
         }
         ensureSubListBar();
-        subBackButton.setVisibility(VISIBLE);
+        // 显隐跟控制层走：触摸版控制层常显，所以这里也就常显（不再按设备类型直接藏掉）
+        boolean show = subChromeVisible;
+        subBackButton.setVisibility(show ? VISIBLE : INVISIBLE);
         subBackButton.bringToFront();
         String title = subTitles.get(subTitles.size() - 1);
         subTitleView.setText(title == null ? "" : title);
-        subTitleView.setVisibility(title == null || title.isEmpty() ? GONE : VISIBLE);
+        subTitleView.setVisibility(show && title != null && !title.isEmpty() ? VISIBLE : INVISIBLE);
         subTitleView.bringToFront();
     }
 
-    /** 子列表的返回按钮：左上角一个小圆钮，点一下回到上一层列表。 */
+    /** 控制层显隐同步到左上角返回（触摸版控制层常显，遥控版随菜单）。 */
+    private void setSubListChromeVisible(boolean visible) {
+        subChromeVisible = visible;
+        if (subLists.isEmpty()) return;
+        if (subBackButton != null) subBackButton.setVisibility(visible ? VISIBLE : INVISIBLE);
+        if (subTitleView != null && !subTitleView.getText().toString().isEmpty()) {
+            subTitleView.setVisibility(visible ? VISIBLE : INVISIBLE);
+        }
+    }
+
+    /** 子列表的返回按钮：左上角一个小圆钮，点一下回到上一层列表。样式与页内播放层共用 TopBack。 */
     private void ensureSubListBar() {
         if (subBackButton != null) return;
         Context c = getContext();
-        subBackButton = new FrameLayout(c);
-        int box = Ui.dp(c, 40);
-        subBackButton.setClickable(true);
-        subBackButton.setFocusable(false);
-        subBackButton.setContentDescription("返回上一级");
-        subBackButton.setBackground(Ui.round(c, 0x66000000, 20));
-        IconView icon = new IconView(c, IconView.BACK, 22);
-        icon.setColor(0xFFFFFFFF);
-        icon.setFocusable(false);
-        subBackButton.addView(icon, new LayoutParams(Ui.dp(c, 22), Ui.dp(c, 22), Gravity.CENTER));
-        subBackButton.setOnClickListener(v -> popSubList());
-        LayoutParams lp = new LayoutParams(box, box, Gravity.TOP | Gravity.START);
-        lp.leftMargin = Ui.dp(c, 16);
-        lp.topMargin = Ui.dp(c, 64);
-        addView(subBackButton, lp);
+        subBackButton = TopBack.create(c, this::popSubList);
+        addView(subBackButton, TopBack.place(c, 16, 64));
 
         subTitleView = Ui.text(c, "", 13f, 0xF0FFFFFF, false);
         subTitleView.setSingleLine(true);
         subTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ui.shadowText(subTitleView);
         LayoutParams tlp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        tlp.leftMargin = Ui.dp(c, 64);
+        tlp.leftMargin = Ui.dp(c, 66);
         tlp.topMargin = Ui.dp(c, 74);
         addView(subTitleView, tlp);
     }
