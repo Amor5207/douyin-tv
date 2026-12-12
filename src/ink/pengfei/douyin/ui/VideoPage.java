@@ -856,11 +856,10 @@ public class VideoPage extends FrameLayout {
         String cover = a.poster();
         if (cover != null && !cover.isEmpty()) ink.pengfei.douyin.util.Images.load(cover, iv, w, 0);
 
-        // 左下角点赞数：和「我的」页、作者页的卡片同一种样式
+        // 左下角点赞数：和「我的」页、作者页的卡片同一种样式（白心 + 数字 + 投影）
         if (a.diggCount > 0) {
-            TextView digg = ink.pengfei.douyin.ui.widget.PosterCard.makeDiggBadge(c);
-            digg.setText(Ui.count(a.diggCount));
-            digg.setVisibility(VISIBLE);
+            LinearLayout digg = ink.pengfei.douyin.ui.widget.PosterCard.buildDiggBadge(c);
+            ink.pengfei.douyin.ui.widget.PosterCard.setDiggText(digg, Ui.count(a.diggCount));
             FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.BOTTOM | Gravity.LEFT);
             int m = Ui.dp(c, 7);
@@ -2796,12 +2795,12 @@ public class VideoPage extends FrameLayout {
         coverView.animate().cancel();
     }
 
-    /** 图文跟手：整张图跟着手指走，位移按 0.45 折算（和视频上下滑同样的手感，不用拖很远就能翻）。 */
+    /** 图文跟手：整张图 1:1 跟着手指走，翻页距离和视频上下滑同档（约 9% 屏宽）。 */
     public void imageDrag(float dx) {
         if (!isImagePost()) return;
         float w = imageLayerWidth();
         int count = item.imageUrls.size();
-        float d = dx * 0.45f;
+        float d = dx;
         // 到头了给一点阻尼，手感上知道没图了
         if ((d < 0 && imageIndex + 1 >= count) || (d > 0 && imageIndex <= 0)) d *= 0.28f;
         if (d > w) d = w;
@@ -2814,7 +2813,7 @@ public class VideoPage extends FrameLayout {
         if (!isImagePost()) return;
         final float w = imageLayerWidth();
         final int count = item.imageUrls.size();
-        float moved = dx * 0.45f;
+        float moved = dx;
         int dir = Math.abs(moved) > w * 0.09f ? (dx < 0 ? 1 : -1) : 0;
         final int target = imageIndex + dir;
         if (dir == 0 || target < 0 || target >= count) {

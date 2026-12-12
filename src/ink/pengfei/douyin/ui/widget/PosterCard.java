@@ -18,7 +18,9 @@ public class PosterCard extends LinearLayout {
     private final ImageView cover;
     private final TextView missing;
     private final TextView topBadge;
-    private final TextView badge;
+    private final LinearLayout badge;
+    private final TextView badgeText;
+    private final ink.pengfei.douyin.ui.IconView badgeHeart;
     private final TextView titleView;
     private final int cardW;
     private final int cardH;
@@ -66,7 +68,20 @@ public class PosterCard extends LinearLayout {
         topBadge = makeCornerBadge(c, Gravity.TOP | Gravity.LEFT);
         frame.addView(topBadge, badgeParams(c, Gravity.TOP | Gravity.LEFT));
 
-        badge = makeDiggBadge(c);
+        // 左下角点赞：实心白心 + 数字，两者都带和标题同款的轻投影
+        badge = new LinearLayout(c);
+        badge.setOrientation(LinearLayout.HORIZONTAL);
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badgeHeart = new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 13);
+        badgeHeart.setFilled(true);
+        badgeHeart.setColor(Ui.VIDEO_TEXT);
+        badgeHeart.setSoftShadow(0x80000000, 0, 1);
+        badge.addView(badgeHeart, new LinearLayout.LayoutParams(-2, -2));
+        badgeText = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
+        badgeText.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
+        LinearLayout.LayoutParams btp = new LinearLayout.LayoutParams(-2, -2);
+        btp.leftMargin = Ui.dp(c, 3);
+        badge.addView(badgeText, btp);
         frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.LEFT));
 
         titleView = Ui.text(c, "", 14, Ui.TEXT_2, false);
@@ -97,20 +112,32 @@ public class PosterCard extends LinearLayout {
     }
 
     /** 左下角点赞数：实心白心 + 白字 + 一点阴影，不铺黑底方块（各页卡片统一这一种）。 */
-    public static TextView makeDiggBadge(Context c) {
-        TextView t = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
-        t.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0xB3000000);
-        // 字符 ♥ 在安卓上会被 emoji 字体接管、颜色不受控，这里换成矢量实心白心
-        int size = Ui.dp(c, 13);
-        ink.pengfei.douyin.ui.IconDrawable heart =
-                new ink.pengfei.douyin.ui.IconDrawable(ink.pengfei.douyin.ui.IconView.HEART, Ui.VIDEO_TEXT);
+    /** 创作者面板等手写卡片复用：白心 + 数字 + 和标题同款轻投影，返回外层容器。 */
+    public static LinearLayout buildDiggBadge(Context c) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ink.pengfei.douyin.ui.IconView heart =
+                new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 13);
         heart.setFilled(true);
-        heart.setBounds(0, 0, size, size);
-        t.setCompoundDrawables(heart, null, null, null);
-        t.setCompoundDrawablePadding(Ui.dp(c, 3));
-        t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setVisibility(View.GONE);
-        return t;
+        heart.setColor(Ui.VIDEO_TEXT);
+        heart.setSoftShadow(0x80000000, 0, 1);
+        row.addView(heart, new LinearLayout.LayoutParams(-2, -2));
+        TextView text = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
+        text.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.leftMargin = Ui.dp(c, 3);
+        row.addView(text, tp);
+        row.setVisibility(View.GONE);
+        return row;
+    }
+
+    /** 给容器里的数字赋值（心不用动）。 */
+    public static void setDiggText(LinearLayout badge, String text) {
+        if (badge == null || badge.getChildCount() < 2) return;
+        TextView t = (TextView) badge.getChildAt(1);
+        t.setText(text == null ? "" : text);
+        badge.setVisibility(text != null && !text.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     private static FrameLayout.LayoutParams badgeParams(Context c, int gravity) {
@@ -137,7 +164,7 @@ public class PosterCard extends LinearLayout {
         titleView.setText(title == null ? "" : title);
         sub = subtitleText == null ? "" : subtitleText;
         applyBadge(topBadge, topBadgeText);
-        applyBadge(badge, badgeText);
+        setDiggText(badge, badgeText);
         setSubtitle(sub);
         if (coverUrl != null && !coverUrl.isEmpty()) {
             missing.setVisibility(View.GONE);
@@ -169,10 +196,6 @@ public class PosterCard extends LinearLayout {
         }
         subtitle.setText(sub);
         subtitle.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
-    }
-
-    public void setBadgeTint(int color) {
-        badge.setTextColor(color);
     }
 
     public TextView titleView() { return titleView; }
