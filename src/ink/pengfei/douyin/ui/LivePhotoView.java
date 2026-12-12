@@ -28,6 +28,8 @@ final class LivePhotoView extends TextureView implements TextureView.SurfaceText
     /** 当前解码器绑定的地址。 */
     private String bound = "";
     private int videoW, videoH;
+    /** 画面可用的左区宽度（右侧面板展开时画面让位）：>0 表示贴着左侧区内居中。 */
+    private int clipWidth = -1;
 
     LivePhotoView(Context c) {
         super(c);
@@ -131,23 +133,37 @@ final class LivePhotoView extends TextureView implements TextureView.SurfaceText
         videoW = videoH = 0;
     }
 
-    /** 和静态图一样等比缩到容器内居中，不留拉伸。 */
+    /** 和静态图一样等比缩到容器内居中，不留拉伸。clipWidth>0 时缩到左侧那块画面区里。 */
     private void applyAspect() {
         if (videoW <= 0 || videoH <= 0) return;
-        int cw = getWidth();
-        int ch = getHeight();
-        if (cw <= 0 || ch <= 0) return;
-        float scale = Math.min(cw / (float) videoW, ch / (float) videoH);
+        int pw = getParent() instanceof android.view.View
+                ? ((android.view.View) getParent()).getWidth() : getWidth();
+        int ph = getParent() instanceof android.view.View
+                ? ((android.view.View) getParent()).getHeight() : getHeight();
+        if (pw <= 0 || ph <= 0) return;
+        int areaW = clipWidth > 0 ? Math.min(clipWidth, pw) : pw;
+        float scale = Math.min(areaW / (float) videoW, ph / (float) videoH);
         int w = Math.max(1, Math.round(videoW * scale));
         int h = Math.max(1, Math.round(videoH * scale));
         android.view.ViewGroup.LayoutParams raw = getLayoutParams();
         if (!(raw instanceof FrameLayout.LayoutParams)) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
-        if (lp.width == w && lp.height == h) return;
+        int left = clipWidth > 0 ? Math.max(0, (areaW - w) / 2) : 0;
+        int gravity = clipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
+        if (lp.width == w && lp.height == h && lp.gravity == gravity && lp.leftMargin == left) return;
         lp.width = w;
         lp.height = h;
-        lp.gravity = Gravity.CENTER;
+        lp.gravity = gravity;
+        lp.leftMargin = left;
         setLayoutParams(lp);
+    }
+
+    /** 右侧面板开合时由 VideoPage 通知画面可用宽度（-1 或 0 表示整屏）。 */
+    void setClipWidth(int w) {
+        int v = w > 0 ? w : -1;
+        if (clipWidth == v) return;
+        clipWidth = v;
+        applyAspect();
     }
 
     // ------------------------------------------------------------ 纹理生命周期

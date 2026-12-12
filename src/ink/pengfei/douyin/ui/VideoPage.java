@@ -2150,6 +2150,25 @@ public class VideoPage extends FrameLayout {
             }
             rightRail.setLayoutParams(rlp);
         }
+        // 中间播放键 / 加载动画：面板打开时一起挪到左侧画面区的正中
+        centerOverMedia(centerToggle);
+        centerOverMedia(spinner);
+        if (livePhoto != null) livePhoto.setClipWidth(mediaClipWidth);
+    }
+
+    /** 居中的控件在画面让位时也跟到左区中间。 */
+    private void centerOverMedia(View v) {
+        if (v == null) return;
+        if (!(v.getLayoutParams() instanceof LayoutParams)) return;
+        LayoutParams lp = (LayoutParams) v.getLayoutParams();
+        if (mediaClipWidth > 0) {
+            lp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+            lp.leftMargin = Math.max(0, (mediaClipWidth - lp.width) / 2);
+        } else {
+            lp.gravity = Gravity.CENTER;
+            lp.leftMargin = 0;
+        }
+        v.setLayoutParams(lp);
     }
 
     /**
@@ -3229,16 +3248,8 @@ public class VideoPage extends FrameLayout {
                     LayoutParams.MATCH_PARENT, Gravity.CENTER);
             addView(livePhoto, Math.max(0, at), lp);
         }
-        LayoutParams clp = (LayoutParams) coverView.getLayoutParams();
-        LayoutParams llp = (LayoutParams) livePhoto.getLayoutParams();
-        if (clp != null && llp != null
-                && (llp.width != clp.width || llp.gravity != clp.gravity)) {
-            llp.width = clp.width;
-            llp.height = clp.height;
-            llp.gravity = clp.gravity;
-            llp.leftMargin = clp.leftMargin;
-            livePhoto.setLayoutParams(llp);
-        }
+        // 尺寸/对齐由动图自己按「当前可用画面宽度」算（面板展开时缩到左区），这里只喂宽度
+        livePhoto.setClipWidth(mediaClipWidth);
         livePhoto.play(v);
     }
 

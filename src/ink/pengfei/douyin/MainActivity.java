@@ -705,7 +705,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (overVideo) tabLabels[i].setShadowLayer(Ui.dp(this, 3), 0, Ui.dp(this, 1), 0x77000000);
                 else tabLabels[i].setShadowLayer(0f, 0f, 0f, 0);
-                tabLines[i].setBackground(Ui.round(this, accent, 2));
+                tabLines[i].setBackgroundColor(accent);
                 tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
             }
         }

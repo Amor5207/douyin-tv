@@ -6,7 +6,9 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -437,6 +439,57 @@ public class MePage extends ShellPage {
         renderContent();
     }
 
+    // ------------------------------------------------------------ 触摸版左右滑动切换分区
+    private float swipeDownX, swipeDownY;
+    private boolean swipeClaimed;
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (!Ui.hasTouch(getContext())) return super.onInterceptTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                swipeDownX = e.getX();
+                swipeDownY = e.getY();
+                swipeClaimed = false;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (swipeClaimed) return true;
+                float dx = e.getX() - swipeDownX;
+                float dy = e.getY() - swipeDownY;
+                int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                // 明显横着划才接管，竖向留给列表滚动
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    swipeClaimed = true;
+                    return true;
+                }
+                break;
+        }
+        return super.onInterceptTouchEvent(e);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (!swipeClaimed) return super.onTouchEvent(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+            float dx = e.getX() - swipeDownX;
+            if (Math.abs(dx) > Ui.dp(getContext(), 56)) stepTab(dx < 0 ? 1 : -1);
+            swipeClaimed = false;
+        } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            swipeClaimed = false;
+        }
+        return true;
+    }
+
+    /** 跳到左右相邻的可见分区（未登录时前三项没有视图，直接跳过）。 */
+    private void stepTab(int dir) {
+        int i = activeTab + dir;
+        while (i >= 0 && i < TAB_NAMES.length) {
+            if (tabViews[i] != null) {
+                selectTab(i);
+                return;
+            }
+            i += dir;
+        }
+    }
+
     private void paintTabs() {
         Context c = getContext();
         boolean touch = Ui.hasTouch(c);
@@ -453,7 +506,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTextColor(Ui.TEXT);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackground(Ui.round(c, Ui.TEXT, 2));
+                    tabLines[i].setBackgroundColor(Ui.TEXT);
                     tabLines[i].setVisibility(View.VISIBLE);
                 }
             } else if (touch) {
@@ -462,7 +515,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackground(Ui.round(c, Ui.GOLD, 2));
+                    tabLines[i].setBackgroundColor(Ui.GOLD);
                     tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
                 }
             } else {
@@ -470,7 +523,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackground(Ui.round(c, Ui.ACCENT_TEXT, 2));
+                    tabLines[i].setBackgroundColor(Ui.ACCENT_TEXT);
                     tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
                 }
             }
