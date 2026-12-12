@@ -130,41 +130,10 @@ public class PlayerActivity extends Activity implements FeedView.Host {
         load();
     }
 
-    /** 触摸设备（车机/平板）没有返回键：左上角常驻一个返回按钮，点一下退出播放页。 */
+    /** 触摸设备（车机/平板）没有返回键：左上角常驻一个返回按钮，样式与页内播放层共用 TopBack。 */
     private void addTouchBackButton(FrameLayout root) {
-        FrameLayout box = new FrameLayout(this);
-        int boxPx = Ui.dp(this, 58);
-        box.setClickable(true);
-        box.setFocusable(false);
-        box.setContentDescription("返回");
-        // 半透明底盘：压在视频上也能一眼看到点哪儿
-        box.setBackground(Ui.roundStroke(this, 0x66000000, 100, 0x40FFFFFF, 1));
-        ink.pengfei.douyin.ui.IconView icon =
-                new ink.pengfei.douyin.ui.IconView(this, ink.pengfei.douyin.ui.IconView.BACK, 30);
-        icon.setColor(0xFFFFFFFF);
-        icon.setFocusable(false);
-        icon.setClickable(false);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
-                Ui.dp(this, 30), Ui.dp(this, 30), Gravity.CENTER);
-        box.addView(icon, ilp);
-        // 触摸直接接管：按下反馈、抬起立刻退出，不依赖 click 判定，避免被播放层的手势吞掉
-        box.setOnTouchListener((v, e) -> {
-            int action = e.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                v.setAlpha(0.55f);
-            } else if (action == android.view.MotionEvent.ACTION_UP) {
-                v.setAlpha(1f);
-                finish();
-            } else if (action == android.view.MotionEvent.ACTION_CANCEL) {
-                v.setAlpha(1f);
-            }
-            return true;
-        });
-        box.setOnClickListener(v -> finish());
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(boxPx, boxPx, Gravity.TOP | Gravity.LEFT);
-        lp.leftMargin = Ui.dp(this, 12);
-        lp.topMargin = Ui.dp(this, 10);
-        root.addView(box, lp);
+        FrameLayout box = ink.pengfei.douyin.ui.widget.TopBack.create(this, this::finish);
+        root.addView(box, ink.pengfei.douyin.ui.widget.TopBack.place(this, 14, 12));
         root.bringChildToFront(box);
     }
 

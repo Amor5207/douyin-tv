@@ -17,8 +17,17 @@ public class InlinePlayer extends FrameLayout {
         void onInlineClosed();
     }
 
+    /** 可续页的列表（搜索结果这类）：快到头时由宿主补下一页，其它入口不传就行。 */
+    public interface Pager {
+        boolean hasMore();
+
+        List<Aweme> loadMore() throws Exception;
+    }
+
     private final FeedView feed;
     private Listener listener;
+    private Pager pager;
+    private boolean loadingMore;
 
     public InlinePlayer(Context c, FeedView.Host host) {
         super(c);
@@ -28,6 +37,7 @@ public class InlinePlayer extends FrameLayout {
         feed = new FeedView(c);
         feed.setHost(host);
         feed.setFullscreen(true);
+        feed.setNearEndListener(this::fillMore);
         addView(feed, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
@@ -42,6 +52,23 @@ public class InlinePlayer extends FrameLayout {
 
     public FeedView feed() {
         return feed;
+    }
+
+    /** 续页：有 Pager 就补下一页，没有就什么都不做（和原来一样到末尾就停）。 */
+    public void setPager(Pager p) {
+        pager = p;
+        loadingMore = false;
+    }
+
+    private void fillMore() {
+        final Pager p = pager;
+        if (p == null || loadingMore || !p.hasMore() || !isPlaying()) return;
+        loadingMore = true;
+        ink.pengfei.douyin.util.Async.run(p::loadMore, (list, error) -> {
+            loadingMore = false;
+            if (list == null || list.isEmpty() || !isPlaying()) return;
+            feed.addItems(list);
+        });
     }
 
     public boolean isPlaying() {
@@ -60,6 +87,9 @@ public class InlinePlayer extends FrameLayout {
     public void close() {
         if (!isPlaying()) return;
         feed.stop();
+        // 收起就断掉续页来源：下次可能是别的页面借这一层播，别把上一处的列表续进来
+        pager = null;
+        loadingMore = false;
         setVisibility(GONE);
         if (listener != null) listener.onInlineClosed();
     }

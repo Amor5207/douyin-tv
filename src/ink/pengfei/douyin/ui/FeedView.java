@@ -76,6 +76,22 @@ public class FeedView extends FrameLayout {
     private float downX, downY;
     private boolean tapCandidate;
 
+    /** 快到头时的续页请求：页内播放层（搜索这类可分页的列表）用它，其余走 Host。 */
+    public interface NearEndListener {
+        void onNearEnd();
+    }
+
+    private NearEndListener nearEndListener;
+
+    public void setNearEndListener(NearEndListener l) {
+        nearEndListener = l;
+    }
+
+    private void notifyNearEnd() {
+        if (nearEndListener != null) nearEndListener.onNearEnd();
+        else if (host != null) host.onNearEnd();
+    }
+
     private FrameLayout menu;
     private Aweme menuAweme;
     private boolean resumeAfterPanel;
@@ -233,7 +249,7 @@ public class FeedView extends FrameLayout {
             page.setOnEnded(() -> {
                 if (pages[curSlot] != page || !playbackEnabled) return;
                 waitingForNext = index;
-                if (!advanceWhenReady() && host != null) host.onNearEnd();
+                if (!advanceWhenReady()) notifyNearEnd();
             });
             addView(pages[i], new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         }
@@ -858,7 +874,7 @@ public class FeedView extends FrameLayout {
             targetPage.setTranslationY(0f);
             transitioning = false;
             schedulePreloadAround(index);
-            if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+            if (items.size() - 1 - index <= 5) notifyNearEnd();
             return;
         }
 
@@ -892,7 +908,7 @@ public class FeedView extends FrameLayout {
         });
         slideAnimator = anim;
         anim.start();
-        if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+        if (items.size() - 1 - index <= 5) notifyNearEnd();
     }
 
     public void addItems(List<Aweme> more) {
@@ -918,7 +934,7 @@ public class FeedView extends FrameLayout {
                 && index + 1 < items.size()) {
             schedulePreloadAround(index);
         }
-        if (index >= 0 && items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+        if (index >= 0 && items.size() - 1 - index <= 5) notifyNearEnd();
     }
 
     public void showItems(List<Aweme> initial, int start) {
@@ -1139,12 +1155,12 @@ public class FeedView extends FrameLayout {
             items.remove(errIdx);
             if (errIdx < index) index--;
             slotIndex[curSlot] = index;
-            if (items.size() - 1 - Math.max(0, index) <= 4 && host != null) host.onNearEnd();
+            if (items.size() - 1 - Math.max(0, index) <= 4) notifyNearEnd();
             return;
         }
         if (consecutiveErrors >= 2 || items.size() <= 1) {
             flash("当前视频暂时无法播放，请按 ↑ ↓ 切换视频");
-            if (items.size() <= 1 && host != null) host.onNearEnd();
+            if (items.size() <= 1) notifyNearEnd();
             return;
         }
         consecutiveErrors++;
@@ -1163,7 +1179,7 @@ public class FeedView extends FrameLayout {
                 index = -1;
                 if (host != null) host.onNearEnd();
             }
-            if (items.size() - 1 - Math.max(0, index) <= 4 && host != null) host.onNearEnd();
+            if (items.size() - 1 - Math.max(0, index) <= 4) notifyNearEnd();
         };
         handler.postDelayed(pendingErrorSkip, 450);
     }

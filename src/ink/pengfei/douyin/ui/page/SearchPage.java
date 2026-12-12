@@ -179,6 +179,7 @@ public class SearchPage extends ShellPage {
             if (!(card.payload instanceof Integer)) return;
             int idx = (Integer) card.payload;
             if (idx < 0 || idx >= results.size()) return;
+            hideIme();
             openResultPlayer(idx);
         });
         grid.setOnNearEnd(() -> {
@@ -428,25 +429,41 @@ public class SearchPage extends ShellPage {
     }
 
     private void openResultPlayer(int index) {
-        PlayerActivity.Pager pager = new PlayerActivity.Pager() {
-            @Override public boolean hasMore() {
-                return hasMore && !activeKeyword.isEmpty();
-            }
+        if (results.isEmpty()) return;
+        final int at = Math.max(0, Math.min(index, results.size() - 1));
+        ResultPager pager = new ResultPager();
+        // 和「我的」「创作者作品」一致：页内播放，左上角返回回到搜索结果
+        if (getContext() instanceof ink.pengfei.douyin.MainActivity) {
+            ((ink.pengfei.douyin.MainActivity) getContext())
+                    .playInline(new ArrayList<>(results), at, pager);
+            return;
+        }
+        PlayerActivity.openFeed(getContext(), results, at, false, pager);
+    }
 
-            @Override public List<Aweme> loadMore() throws Exception {
-                DouyinApi.SearchPageResult r = App.get().api().searchVideos(activeKeyword, nextOffset, activeSearchId, activeBacktrace);
-                if (r == null) {
-                    hasMore = false;
-                    return new ArrayList<>();
-                }
-                if (r.searchId != null && !r.searchId.isEmpty()) activeSearchId = r.searchId;
-                if (r.backtrace != null && !r.backtrace.isEmpty()) activeBacktrace = r.backtrace;
-                nextOffset = r.nextOffset;
-                hasMore = r.hasMore && !r.items.isEmpty();
-                return r.items;
+    /**
+     * 搜索结果的续页：两个播放宿主（页内层、独立播放页）要的接口一样，
+     * 一个实现同时满足，别各写一份翻页逻辑。
+     */
+    private final class ResultPager
+            implements ink.pengfei.douyin.ui.InlinePlayer.Pager, PlayerActivity.Pager {
+        @Override public boolean hasMore() {
+            return hasMore && !activeKeyword.isEmpty();
+        }
+
+        @Override public List<Aweme> loadMore() throws Exception {
+            DouyinApi.SearchPageResult r = App.get().api().searchVideos(
+                    activeKeyword, nextOffset, activeSearchId, activeBacktrace);
+            if (r == null) {
+                hasMore = false;
+                return new ArrayList<>();
             }
-        };
-        PlayerActivity.openFeed(getContext(), results, index, false, pager);
+            if (r.searchId != null && !r.searchId.isEmpty()) activeSearchId = r.searchId;
+            if (r.backtrace != null && !r.backtrace.isEmpty()) activeBacktrace = r.backtrace;
+            nextOffset = r.nextOffset;
+            hasMore = r.hasMore && !r.items.isEmpty();
+            return r.items;
+        }
     }
 
     private void hideIme() {

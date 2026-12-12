@@ -191,10 +191,16 @@ public class MainActivity extends Activity implements FeedView.Host {
      * 左上角返回回到原来的页面和位置（不重建 Activity，也就没有横竖屏切换的割裂感）。
      */
     public void playInline(List<Aweme> items, int index) {
+        playInline(items, index, null);
+    }
+
+    /** 同上，pager 非空时（搜索结果这类）快到头会自己补下一页。 */
+    public void playInline(List<Aweme> items, int index, ink.pengfei.douyin.ui.InlinePlayer.Pager pager) {
         if (items == null || items.isEmpty()) return;
         ensureInlinePlayer();
         if (feed != null && !isInlinePlaying()) feed.stop();
         if (followFeed != null && !isInlinePlaying()) followFeed.stop();
+        inlinePlayer.setPager(pager);
         inlinePlayer.play(items, index);
         if (dockHost != null) dockHost.setVisibility(View.GONE);
     }
