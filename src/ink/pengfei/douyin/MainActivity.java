@@ -922,13 +922,13 @@ public class MainActivity extends Activity implements FeedView.Host {
         };
     }
 
-    /** 右侧面板打开时，把顶部菜单也收进左侧画面区，右侧整块让给面板（触屏版、电视版一致）。 */
+    /** 触屏版右侧面板打开时，把顶部菜单也收进左侧画面区，右侧整块让给面板（电视版是悬浮卡片，不动）。 */
     @Override
     public void onSidePanelChanged(boolean open) {
         if (dockHost == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dockHost.getLayoutParams();
         if (lp == null) return;
-        if (open) {
+        if (open && Ui.hasTouch(this)) {
             int sw = getResources().getDisplayMetrics().widthPixels;
             lp.width = Math.round(sw * (1f - ink.pengfei.douyin.ui.VideoPage.COMMENT_PANEL_RATIO));
             lp.gravity = Gravity.TOP | Gravity.LEFT;

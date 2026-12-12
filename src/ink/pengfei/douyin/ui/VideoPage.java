@@ -1,5 +1,8 @@
 package ink.pengfei.douyin.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
 import android.media.MediaCodecInfo;
@@ -12,6 +15,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.TextureView;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -159,6 +163,9 @@ public class VideoPage extends FrameLayout {
     private int mediaClipWidth = -1;
     /** 触屏版右侧面板占屏幕宽度的比例（评论、创作者共用）。 */
     public static final float COMMENT_PANEL_RATIO = 0.34f;
+    /** 画面让位与面板滑入用同一时长，两个动画才像一套。 */
+    private static final int PANEL_ANIM_MS = 200;
+    private ValueAnimator layoutAnim;
     private final TextView time;
     private TextView errorTitle;
     private TextView errorHint;
@@ -604,7 +611,7 @@ public class VideoPage extends FrameLayout {
         applyCommentLayout(true);
         commentsOpen = true;
         hideChrome();
-        commentPanel.setVisibility(VISIBLE);
+        slidePanel(commentPanel, true);
         if (actions != null) actions.onSidePanelChanged(true);
         if (item != null && !item.id.equals(commentLoadedId)) {
             commentLoadedId = item.id;
@@ -623,7 +630,7 @@ public class VideoPage extends FrameLayout {
         if (!commentsOpen) return;
         commentsOpen = false;
         commentGeneration++;
-        if (commentPanel != null) commentPanel.setVisibility(GONE);
+        slidePanel(commentPanel, false);
         applyCommentLayout(creatorOpen);
         if (actions != null) actions.onSidePanelChanged(creatorOpen);
         if (!requestFocus()) {
@@ -693,8 +700,8 @@ public class VideoPage extends FrameLayout {
         creatorOpen = true;
         creatorSecUid = secUid;
         applyCommentLayout(true);
-        creatorPanel.setVisibility(VISIBLE);
         creatorPanel.bringToFront();
+        slidePanel(creatorPanel, true);
         if (actions != null) actions.onSidePanelChanged(true);
         renderCreatorLoading();
         loadCreator(secUid);
@@ -704,7 +711,7 @@ public class VideoPage extends FrameLayout {
         if (!creatorOpen) return;
         creatorOpen = false;
         creatorSecUid = "";
-        if (creatorPanel != null) creatorPanel.setVisibility(GONE);
+        slidePanel(creatorPanel, false);
         applyCommentLayout(commentsOpen);
         if (actions != null) actions.onSidePanelChanged(commentsOpen);
         if (!requestFocus()) {
@@ -967,8 +974,8 @@ public class VideoPage extends FrameLayout {
         mixOpen = true;
         mixPlayingName = a.mixName == null ? "" : a.mixName.trim();
         applyCommentLayout(true);
-        mixPanel.setVisibility(VISIBLE);
         mixPanel.bringToFront();
+        slidePanel(mixPanel, true);
         if (actions != null) actions.onSidePanelChanged(true);
         if (!a.mixId.equals(mixLoadedId) || mixItems.isEmpty()) {
             mixLoadedId = a.mixId;
@@ -982,7 +989,7 @@ public class VideoPage extends FrameLayout {
     public void closeMixPanel() {
         if (!mixOpen) return;
         mixOpen = false;
-        if (mixPanel != null) mixPanel.setVisibility(GONE);
+        slidePanel(mixPanel, false);
         applyCommentLayout(commentsOpen);
         if (actions != null) actions.onSidePanelChanged(commentsOpen);
         if (!requestFocus()) {
@@ -1532,7 +1539,8 @@ public class VideoPage extends FrameLayout {
             commentsOpen = false;
             commentGeneration++;
             if (commentPanel != null) commentPanel.setVisibility(GONE);
-            applyCommentLayout(false);
+            // 换作品时直接复位，不走让位动画
+            resetMediaLayout();
         }
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
@@ -2016,18 +2024,60 @@ public class VideoPage extends FrameLayout {
     }
 
     /**
-     * 右侧面板（评论 / 创作者 / 合集）开合时，把画面、底部标题、进度条都收进左侧区域，
-     * 并通知宿主把顶部菜单也一起收窄。触屏版和电视版一致：面板展开时画面不压着。
+     * 触屏版右侧面板（评论 / 创作者 / 合集）开合时，把画面、底部标题、进度条都收进左侧区域，
+     * 并通知宿主把顶部菜单也一起收窄。电视版是悬浮卡片，压在画面上不需要收缩。
      */
     private void applyCommentLayout(boolean open) {
-        if (open) {
-            int sw = getResources().getDisplayMetrics().widthPixels;
-            // 三个右侧面板宽度一样，画面收窄也按同一个宽度算
-            int panelW = sidePanelWidth();
-            mediaClipWidth = Math.max(Ui.dp(getContext(), 160), sw - panelW);
-        } else {
-            mediaClipWidth = -1;
+        if (!Ui.hasTouch(getContext())) return;
+        final int sw = getResources().getDisplayMetrics().widthPixels;
+        final int from = mediaClipWidth > 0 ? mediaClipWidth : sw;
+        final int to = open
+                ? Math.max(Ui.dp(getContext(), 160), sw - sidePanelWidth())
+                : sw;
+        if (layoutAnim != null) {
+            ValueAnimator old = layoutAnim;
+            layoutAnim = null;          // 先摘掉，旧动画的收尾不再改尺寸
+            old.cancel();
         }
+        if (from == to) {
+            mediaClipWidth = open ? to : -1;
+            layoutMedia();
+            return;
+        }
+        // 画面收窄和右侧面板滑入用同一时长、同一条曲线，看起来是一起让位
+        final boolean opened = open;
+        ValueAnimator an = ValueAnimator.ofInt(from, to);
+        an.setDuration(PANEL_ANIM_MS);
+        an.setInterpolator(new DecelerateInterpolator());
+        an.addUpdateListener(a -> {
+            mediaClipWidth = (Integer) a.getAnimatedValue();
+            layoutMedia();
+        });
+        an.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                if (layoutAnim != a) return;
+                layoutAnim = null;
+                mediaClipWidth = opened ? to : -1;
+                layoutMedia();
+            }
+        });
+        layoutAnim = an;
+        an.start();
+    }
+
+    /** 立即复位成全屏（换作品、退出播放时用，不播放让位动画）。 */
+    private void resetMediaLayout() {
+        if (layoutAnim != null) {
+            ValueAnimator old = layoutAnim;
+            layoutAnim = null;
+            old.cancel();
+        }
+        mediaClipWidth = -1;
+        layoutMedia();
+    }
+
+    /** 按当前 mediaClipWidth 摆画面、标题、进度条和右侧按钮栏（-1 表示全屏）。 */
+    private void layoutMedia() {
         fitMedia(videoW, videoH);
         int w = mediaClipWidth > 0 ? mediaClipWidth : LayoutParams.MATCH_PARENT;
         int g = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
@@ -2067,6 +2117,37 @@ public class VideoPage extends FrameLayout {
                 rlp.rightMargin = Ui.dp(getContext(), 12);
             }
             rightRail.setLayoutParams(rlp);
+        }
+    }
+
+    /**
+     * 右侧面板的滑入/滑出。触屏版从右边滑进来，和画面让位同一个时长、同一条曲线；
+     * 电视版是悬浮卡片，直接显隐，不做位移动画。
+     */
+    private void slidePanel(View panel, boolean in) {
+        if (panel == null) return;
+        panel.animate().cancel();
+        if (!Ui.hasTouch(getContext())) {
+            panel.setTranslationX(0f);
+            panel.setVisibility(in ? VISIBLE : GONE);
+            return;
+        }
+        int w = panel.getWidth() > 0 ? panel.getWidth() : sidePanelWidth();
+        if (in) {
+            panel.setTranslationX(w);
+            panel.setVisibility(VISIBLE);
+            panel.animate().translationX(0f)
+                    .setDuration(PANEL_ANIM_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        } else {
+            panel.animate().translationX(w)
+                    .setDuration(PANEL_ANIM_MS)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        panel.setVisibility(GONE);
+                        panel.setTranslationX(0f);
+                    }).start();
         }
     }
 
