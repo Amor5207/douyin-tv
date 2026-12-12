@@ -791,7 +791,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         followLoading = true;
         final int request = ++followRequestVersion;
         final int session = api.loginSessionVersion();
-        Async.run(() -> api.followFeed(10), (list, error) -> {
+        Async.run(() -> api.followFeed(20), (list, error) -> {
             if (request != followRequestVersion) return;
             if (isFinishing() || isDestroyed()) return;
             followLoading = false;

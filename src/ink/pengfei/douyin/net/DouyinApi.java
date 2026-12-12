@@ -591,25 +591,68 @@ public final class DouyinApi {
         if (!loggedIn()) return Collections.emptyList();
         bootstrap();
         StringBuilder log = new StringBuilder();
-        String[] modes = {"plain", "argus", "authed"};
+        String[] modes = {"argus", "plain", "authed"};
+        List<Aweme> noUrlFallback = Collections.emptyList();
         for (String mode : modes) {
             JSONArray arr = followFeedOnce(count, mode, log);
             if (arr == null) continue;
+            int raw = arr.length();
+            int parsed = 0, images = 0, playable = 0;
             List<Aweme> out = new ArrayList<>();
+            List<Aweme> noUrl = new ArrayList<>();
             Set<String> seen = new HashSet<>();
-            for (Aweme a : Aweme.list(arr)) {
-                if (!a.playable() || a.images) continue;
-                if (seen.add(a.id)) out.add(a);
+            for (int i = 0; i < raw; i++) {
+                Aweme a = unwrapAweme(arr.optJSONObject(i));
+                if (a == null || a.id.isEmpty() || !seen.add(a.id)) continue;
+                parsed++;
+                if (a.images) {
+                    images++;
+                    continue;
+                }
+                if (a.playable()) {
+                    playable++;
+                    out.add(a);
+                } else {
+                    // 没有播放地址（关注流偶尔给的是直播回放/待转码的卡），先留着
+                    noUrl.add(a);
+                }
             }
+            log.append(mode).append(":raw").append(raw).append("/parsed").append(parsed)
+                    .append("/img").append(images).append("/play").append(playable).append("; ");
             if (!out.isEmpty()) {
                 Diag.i("follow", mode + " → " + out.size() + " items; " + log);
                 lastFollowDebug = "";
                 return out;
             }
+            if (noUrlFallback.isEmpty() && !noUrl.isEmpty()) noUrlFallback = noUrl;
+        }
+        if (!noUrlFallback.isEmpty()) {
+            // 解析得出来但没有直链：交给播放器自己再试一次解析，比直接说"拉不到"有用
+            Diag.w("follow", "only no-url items: " + noUrlFallback.size() + "; " + log);
+            lastFollowDebug = log.toString();
+            return noUrlFallback;
         }
         lastFollowDebug = log.toString();
         Diag.w("follow", "all modes empty: " + lastFollowDebug);
         return Collections.emptyList();
+    }
+
+    /**
+     * 关注流的卡片有时会在外面再包一层（aweme_info / aweme / aweme_detail），
+     * 直接按顶层解析会全部拿不到 id，看起来像"接口没数据"。
+     */
+    private static Aweme unwrapAweme(JSONObject item) {
+        if (item == null) return null;
+        Aweme direct = Aweme.from(item);
+        if (direct != null && !direct.id.isEmpty()) return direct;
+        String[] keys = {"aweme_info", "aweme", "aweme_detail", "item", "card_aweme"};
+        for (String key : keys) {
+            JSONObject inner = item.optJSONObject(key);
+            if (inner == null) continue;
+            Aweme a = Aweme.from(inner);
+            if (a != null && !a.id.isEmpty()) return a;
+        }
+        return null;
     }
 
     private JSONArray followFeedOnce(int count, String mode, StringBuilder log) {
