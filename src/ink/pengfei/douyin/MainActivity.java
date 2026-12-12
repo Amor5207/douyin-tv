@@ -268,7 +268,7 @@ public class MainActivity extends Activity implements FeedView.Host {
 
             View underline = new View(this);
             FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 22), Ui.dp(this, 3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                    Ui.dp(this, 22), Ui.dp(this, 2), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             lpLine.bottomMargin = Ui.dp(this, 2);
             tab.addView(underline, lpLine);
 
@@ -705,7 +705,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (overVideo) tabLabels[i].setShadowLayer(Ui.dp(this, 3), 0, Ui.dp(this, 1), 0x77000000);
                 else tabLabels[i].setShadowLayer(0f, 0f, 0f, 0);
-                tabLines[i].setBackground(Ui.round(this, accent, 2));
+                tabLines[i].setBackgroundColor(accent);
                 tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
             }
         }
