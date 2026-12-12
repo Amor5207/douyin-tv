@@ -15,7 +15,7 @@ public class IconView extends View {
             ALERT = 30, DANMAKU = 31, RANK = 32, DISCOVER = 33, LOGOUT = 34, MORE = 35,
             SLIDERS = 36, APPEARANCE = 37, STORAGE = 38, INFO = 39, PLAY_CIRCLE = 40, LOCK = 41,
             MOON = 42, SUN = 43, LIVE = 44, FRIENDS = 45, SHARE = 46,
-            FULLSCREEN = 47, EXIT_FULLSCREEN = 48;
+            FULLSCREEN = 47, EXIT_FULLSCREEN = 48, COLLECT = 49;
 
     private final IconDrawable icon;
     private int baseColor;

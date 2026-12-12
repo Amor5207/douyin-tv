@@ -72,7 +72,7 @@ public class PosterCard extends LinearLayout {
         badge = new LinearLayout(c);
         badge.setOrientation(LinearLayout.HORIZONTAL);
         badge.setGravity(Gravity.CENTER_VERTICAL);
-        badgeHeart = new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 13);
+        badgeHeart = new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 11);
         badgeHeart.setFilled(true);
         badgeHeart.setColor(Ui.VIDEO_TEXT);
         badgeHeart.setSoftShadow(0x80000000, 0, 1);
@@ -118,7 +118,7 @@ public class PosterCard extends LinearLayout {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         ink.pengfei.douyin.ui.IconView heart =
-                new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 13);
+                new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 11);
         heart.setFilled(true);
         heart.setColor(Ui.VIDEO_TEXT);
         heart.setSoftShadow(0x80000000, 0, 1);

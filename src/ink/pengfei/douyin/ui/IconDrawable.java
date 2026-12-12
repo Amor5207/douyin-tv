@@ -290,6 +290,13 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(20, 15.4f); path.lineTo(15.4f, 15.4f); path.lineTo(15.4f, 20);
                 path.moveTo(8.6f, 20); path.lineTo(8.6f, 15.4f); path.lineTo(4, 15.4f);
                 break;
+            case IconView.COLLECT:   // 合集：两张叠起来的卡片，后一张只露出右上折角
+                path.addRoundRect(new RectF(3.6f, 9.0f, 15.6f, 20.6f), 2.4f, 2.4f, Path.Direction.CW);
+                path.moveTo(8.8f, 4.4f);
+                path.lineTo(17.9f, 4.4f);
+                path.quadTo(20.4f, 4.4f, 20.4f, 6.9f);
+                path.lineTo(20.4f, 16.0f);
+                break;
         }
         canvas.drawPath(path, paint);
         paint.setPathEffect(null);

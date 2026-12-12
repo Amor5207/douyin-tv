@@ -474,11 +474,11 @@ public class VideoPage extends FrameLayout {
             else actions.onProfile();
         });
         diggLabel = actionButton(rightRail, "0", "点赞", IconView.HEART, true, () -> actions.onLike());
-        // 合集入口：只有当前视频属于合集时出现，点开是集数列表
-        mixButton = actionButton(rightRail, "合集", "剧集列表", IconView.EPISODES, false, this::toggleMixPanel);
-        mixButton.setVisibility(GONE);
         commentLabel = actionButton(rightRail, "0", "评论", IconView.COMMENT, false, () -> toggleComments());
         shareLabel = actionButton(rightRail, "0", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
+        // 合集入口：只有当前视频属于合集时出现，点开是集数列表；排在旋转按钮上面
+        mixButton = actionButton(rightRail, "合集", "剧集列表", IconView.COLLECT, false, this::toggleMixPanel);
+        mixButton.setVisibility(GONE);
         actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
         actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
