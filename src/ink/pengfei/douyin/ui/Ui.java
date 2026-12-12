@@ -698,6 +698,11 @@ public final class Ui {
             repaint();
         }
 
+        /** 只留图标：把下面那行文字收掉，按钮不会再被文字撑高（触摸版右侧栏用）。 */
+        public void hideLabel() {
+            label.setVisibility(GONE);
+        }
+
         /** 用创作者头像替换图标；url 为空则退回默认图标。 */
         public void setAvatarUrl(String url) {
             if (avatarBox == null || avatarView == null) return;

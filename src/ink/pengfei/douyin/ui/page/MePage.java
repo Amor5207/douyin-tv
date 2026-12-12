@@ -312,7 +312,7 @@ public class MePage extends ShellPage {
         View underline = new View(c);
         // 下横条铺满整格，选中才显（黄色）
         FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 2), Gravity.BOTTOM);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 2.5f), Gravity.BOTTOM);
         lpLine.bottomMargin = 0;
         tab.addView(underline, lpLine);
 

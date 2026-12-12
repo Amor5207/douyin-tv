@@ -268,7 +268,7 @@ public class MainActivity extends Activity implements FeedView.Host {
 
             View underline = new View(this);
             FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 22), Ui.dp(this, 2), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                    Ui.dp(this, 22), Ui.dp(this, 2.5f), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             lpLine.bottomMargin = Ui.dp(this, 2);
             tab.addView(underline, lpLine);
 

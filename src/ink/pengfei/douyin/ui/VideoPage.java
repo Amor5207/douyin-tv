@@ -490,8 +490,14 @@ public class VideoPage extends FrameLayout {
         // 合集入口：只有当前视频属于合集时出现，点开是集数列表；排在旋转按钮上面
         mixButton = actionButton(rightRail, "合集", "剧集列表", IconView.COLLECT, false, this::toggleMixPanel);
         mixButton.setVisibility(GONE);
-        actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
-        actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
+        Ui.IconButton rotateBtn = actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
+        Ui.IconButton settingBtn = actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
+        // 触摸版这三个只留图标：带一行文字会把按钮顶得太高（电视版保持原样）
+        if (Ui.hasTouch(c)) {
+            mixButton.hideLabel();
+            rotateBtn.hideLabel();
+            settingBtn.hideLabel();
+        }
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         railLp.rightMargin = Ui.dp(c, 12);
         railLp.bottomMargin = Ui.dp(c, 22);
@@ -2156,16 +2162,16 @@ public class VideoPage extends FrameLayout {
         if (livePhoto != null) livePhoto.setClipWidth(mediaClipWidth);
     }
 
-    /** 居中的控件在画面让位时也跟到左区中间。 */
+    /**
+     * 居中的控件在画面让位时跟到左区中间。
+     * 用 translationX 平移，不动 LayoutParams，动画每帧不触发重新布局。
+     */
     private void centerOverMedia(View v) {
-        if (v == null || !(v.getLayoutParams() instanceof LayoutParams)) return;
-        LayoutParams lp = (LayoutParams) v.getLayoutParams();
-        int gravity = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
-        int left = mediaClipWidth > 0 ? Math.max(0, (mediaClipWidth - lp.width) / 2) : 0;
-        if (lp.gravity == gravity && lp.leftMargin == left) return;
-        lp.gravity = gravity;
-        lp.leftMargin = left;
-        v.setLayoutParams(lp);
+        if (v == null) return;
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        float tx = mediaClipWidth > 0 ? (mediaClipWidth - sw) / 2f : 0f;
+        if (v.getTranslationX() == tx) return;
+        v.setTranslationX(tx);
     }
 
     /**
