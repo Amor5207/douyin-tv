@@ -2156,9 +2156,10 @@ public class VideoPage extends FrameLayout {
             }
             rightRail.setLayoutParams(rlp);
         }
-        // 中间播放键 / 加载动画：面板打开时一起挪到左侧画面区的正中
+        // 中间播放键 / 加载动画 / 图文分页条：面板打开时一起挪到左侧画面区的正中
         centerOverMedia(centerToggle);
         centerOverMedia(spinner);
+        centerOverMedia(imageDots);
         if (livePhoto != null) livePhoto.setClipWidth(mediaClipWidth);
     }
 
@@ -3074,11 +3075,11 @@ public class VideoPage extends FrameLayout {
         if (imageDots.getChildCount() != count) {
             imageDots.removeAllViews();
             imageDotActive = -1;
-            int segW = Ui.dp(getContext(), 32);
+            int segW = Ui.dp(getContext(), 44);
             int segH = Ui.dp(getContext(), 2);
             int gap = Ui.dp(getContext(), 4);
-            // 图多的时候（图文最多三十几张）别把条拉出屏幕：超过屏宽 62% 就按比例缩窄
-            int limit = (int) (getResources().getDisplayMetrics().widthPixels * 0.62f);
+            // 图多的时候（图文最多三十几张）别把条拉出屏幕：超过屏宽 72% 就按比例缩窄
+            int limit = (int) (getResources().getDisplayMetrics().widthPixels * 0.72f);
             int total = count * segW + (count - 1) * gap;
             if (count > 1 && total > limit) {
                 segW = Math.max(Ui.dp(getContext(), 4), (limit - (count - 1) * gap) / count);
@@ -3103,6 +3104,8 @@ public class VideoPage extends FrameLayout {
             imageDotActive = imageIndex;
         }
         imageDots.setVisibility(VISIBLE);
+        // 面板开着时切到图文，分页条也要立刻在左区，而不是等下一次布局
+        centerOverMedia(imageDots);
     }
 
     // -------------------------------------------------- 图文背景音乐

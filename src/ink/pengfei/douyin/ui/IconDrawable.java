@@ -120,7 +120,11 @@ public final class IconDrawable extends Drawable {
                 path.addRoundRect(new RectF(6.4f, 2.8f, 17.6f, 21.2f), 3, 3, Path.Direction.CW);
                 path.moveTo(10.6f, 18.2f); path.lineTo(13.4f, 18.2f); break;
             case IconView.REFRESH:
-                arcArrow(canvas, 12, 12, 8.3f, 18, 300); break;
+                // 侧栏和官方实心图标并排，这里加粗描边把视觉重量顶上去
+                paint.setStrokeWidth(3.0f);
+                arcArrow(canvas, 12, 12, 8.3f, 18, 300);
+                paint.setStrokeWidth(STROKE);
+                break;
             case IconView.PLAY:
                 path.moveTo(8.5f, 5.0f); path.lineTo(19.0f, 12.0f); path.lineTo(8.5f, 19.0f); path.close();
                 fill(soft); break;
@@ -197,9 +201,11 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(10.6f, 12.4f); path.lineTo(17.4f, 12.4f);
                 path.moveTo(6.6f, 15.6f); path.lineTo(11.4f, 15.6f); break;
             case IconView.SLIDERS:
+                paint.setStrokeWidth(2.8f);
                 path.moveTo(4, 7); path.lineTo(20, 7); path.moveTo(4, 12); path.lineTo(20, 12); path.moveTo(4, 17); path.lineTo(20, 17);
                 flush(canvas);
-                fill(null); path.addCircle(9, 7, 2.3f, Path.Direction.CW); path.addCircle(15.5f, 12, 2.3f, Path.Direction.CW); path.addCircle(7.5f, 17, 2.3f, Path.Direction.CW); break;
+                paint.setStrokeWidth(STROKE);
+                fill(null); path.addCircle(9, 7, 2.6f, Path.Direction.CW); path.addCircle(15.5f, 12, 2.6f, Path.Direction.CW); path.addCircle(7.5f, 17, 2.6f, Path.Direction.CW); break;
             case IconView.APPEARANCE:
                 path.addCircle(12, 12, 8.6f, Path.Direction.CW);
                 flush(canvas);
@@ -290,12 +296,10 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(20, 15.4f); path.lineTo(15.4f, 15.4f); path.lineTo(15.4f, 20);
                 path.moveTo(8.6f, 20); path.lineTo(8.6f, 15.4f); path.lineTo(4, 15.4f);
                 break;
-            case IconView.COLLECT:   // 合集：两张叠起来的卡片，后一张只露出右上折角
-                path.addRoundRect(new RectF(3.6f, 9.0f, 15.6f, 20.6f), 2.4f, 2.4f, Path.Direction.CW);
-                path.moveTo(8.8f, 4.4f);
-                path.lineTo(17.9f, 4.4f);
-                path.quadTo(20.4f, 4.4f, 20.4f, 6.9f);
-                path.lineTo(20.4f, 16.0f);
+            case IconView.COLLECT:   // 合集：两张叠起来的实心卡片，和官方那几枚实心图标同一重量
+                fill(null);
+                path.addRoundRect(new RectF(9.0f, 3.4f, 21.0f, 15.4f), 2.8f, 2.8f, Path.Direction.CW);
+                path.addRoundRect(new RectF(3.0f, 8.6f, 15.0f, 20.6f), 2.8f, 2.8f, Path.Direction.CW);
                 break;
         }
         canvas.drawPath(path, paint);
