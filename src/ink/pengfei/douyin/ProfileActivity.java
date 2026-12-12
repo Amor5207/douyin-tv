@@ -155,25 +155,33 @@ public class ProfileActivity extends Activity {
                 ink.pengfei.douyin.util.ProfileCache.get(secUid);
         if (cached != null) {
             applyLoaded(cached.profile, cached.page);
-            return;
+            // 缓存完整就不用动；半份要补缺，但补回来会整页重建、把正在播的视频打断，
+            // 所以在播的时候宁可就着缓存看，下次进页面（还没播）再补。
+            if (cached.complete() || isInlinePlaying()) return;
         }
         if (ink.pengfei.douyin.util.ProfileCache.recentlyMissed(secUid)) {
-            // 刚被风控过：别接着打接口，直接给重试页
-            applyLoaded(null, null);
+            // 刚被风控过：别接着打接口
+            if (cached == null) applyLoaded(null, null);
             return;
         }
+        final UserProfile known = cached == null ? null : cached.profile;
+        final ink.pengfei.douyin.net.DouyinApi.AwemePage knownPage = cached == null ? null : cached.page;
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
-                // 两个接口分开兜：资料挂了作品页还能出来，也不至于整页报错
-                UserProfile p = null;
-                ink.pengfei.douyin.net.DouyinApi.AwemePage page = null;
-                try {
-                    p = App.get().api().profile(secUid);
-                } catch (Exception ignored) {
+                // 两个接口分开兜：资料挂了作品页还能出来，也不至于整页报错；已有的一半直接用缓存
+                UserProfile p = known;
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = knownPage;
+                if (p == null) {
+                    try {
+                        p = App.get().api().profile(secUid);
+                    } catch (Exception ignored) {
+                    }
                 }
-                try {
-                    page = App.get().api().postPage(secUid, 0);
-                } catch (Exception ignored) {
+                if (page == null) {
+                    try {
+                        page = App.get().api().postPage(secUid, 0);
+                    } catch (Exception ignored) {
+                    }
                 }
                 return new Object[]{p, page};
             }

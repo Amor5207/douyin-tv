@@ -769,28 +769,39 @@ public class VideoPage extends FrameLayout {
     private void loadCreator(final String secUid) {
         ink.pengfei.douyin.util.ProfileCache.Entry cached =
                 ink.pengfei.douyin.util.ProfileCache.get(secUid);
-        if (cached != null) {
+        if (cached != null && cached.complete()) {
             renderCreator(secUid, cached.profile, cached.page);
             return;
         }
+        // 缓存里只有一半（上次另一个接口被风控挡了）：先把有的那半铺上去，别让面板空着等，
+        // 缺的那半再单独补一次，不然这 10 分钟内怎么点都是残缺的。
+        if (cached != null) renderCreator(secUid, cached.profile, cached.page);
         if (ink.pengfei.douyin.util.ProfileCache.recentlyMissed(secUid)) {
             // 刚被风控过：直接用本地那份作者信息渲染，别接着打接口
-            renderCreator(secUid, null, null);
+            if (cached == null) renderCreator(secUid, null, null);
             return;
         }
+        final ink.pengfei.douyin.model.UserProfile known =
+                cached == null ? null : cached.profile;
+        final ink.pengfei.douyin.net.DouyinApi.AwemePage knownPage =
+                cached == null ? null : cached.page;
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
                 // 两个接口各自兜住：资料被风控挡了，作品页照样能用；任一半成功就进缓存，
-                // 下次开面板不再重复请求（粉丝行也就不会整行消失）
-                ink.pengfei.douyin.model.UserProfile p = null;
-                ink.pengfei.douyin.net.DouyinApi.AwemePage page = null;
-                try {
-                    p = App.get().api().profile(secUid);
-                } catch (Exception ignored) {
+                // 下次开面板不再重复请求（粉丝行也就不会整行消失）。已经有的一半直接用缓存的。
+                ink.pengfei.douyin.model.UserProfile p = known;
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = knownPage;
+                if (p == null) {
+                    try {
+                        p = App.get().api().profile(secUid);
+                    } catch (Exception ignored) {
+                    }
                 }
-                try {
-                    page = App.get().api().postPage(secUid, 0);
-                } catch (Exception ignored) {
+                if (page == null) {
+                    try {
+                        page = App.get().api().postPage(secUid, 0);
+                    } catch (Exception ignored) {
+                    }
                 }
                 return new Object[]{p, page};
             }

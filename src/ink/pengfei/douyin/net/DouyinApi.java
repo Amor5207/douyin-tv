@@ -1246,6 +1246,13 @@ public final class DouyinApi {
         if (liked != null) item.userDigged = liked ? 1 : 0;
     }
 
+    /** 本会话里明确点过"取消赞"（接口返回的默认 0 不算，那种只是没信息）。 */
+    public boolean knownUnliked(String awemeId) {
+        if (awemeId == null) return false;
+        Boolean liked = likedInSession.get(awemeId);
+        return liked != null && !liked;
+    }
+
     private String webCsrf(String referer) {
         try {
             Http.Resp response = Http.request("HEAD", HOST + "/service/2/abtest_config/",

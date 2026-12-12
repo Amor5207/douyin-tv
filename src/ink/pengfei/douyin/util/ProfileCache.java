@@ -11,7 +11,7 @@ import ink.pengfei.douyin.net.DouyinApi;
  * 创作者侧栏和作者主页要的是同一组接口（profile + postPage 第一页），
  * 两处共用一份内存和一个 TTL，既不重复请求，也不各存一份。
  *
- * 只留最近 6 个作者、3 分钟：首屏 20 条作品带着播放地址，体积不小，
+ * 只留最近 8 个作者、10 分钟：首屏 20 条作品带着播放地址，体积不小，
  * 再多就是拿内存换那几秒，不划算。
  */
 public final class ProfileCache {
@@ -24,6 +24,11 @@ public final class ProfileCache {
             this.profile = profile;
             this.page = page;
             this.at = System.currentTimeMillis();
+        }
+
+        /** 资料和首屏作品都在才算完整；缺一半时调用方要补拉缺的那个。 */
+        public boolean complete() {
+            return profile != null && page != null;
         }
     }
 
@@ -54,7 +59,12 @@ public final class ProfileCache {
     public static synchronized void put(String secUid, UserProfile profile, DouyinApi.AwemePage page) {
         if (secUid == null || secUid.isEmpty() || (profile == null && page == null)) return;
         MISSED.remove(secUid);
-        if (!CACHE.containsKey(secUid) && CACHE.size() >= MAX_ENTRIES) {
+        // 合并而不是覆盖：两个接口各自会失败，这次只有作品页成功时不能把上次拿到的资料抹成 null，
+        // 否则创作者面板的粉丝行会在下一次命中缓存时整行消失（这条以前就出过问题）。
+        Entry old = CACHE.get(secUid);
+        UserProfile keepProfile = profile != null ? profile : (old == null ? null : old.profile);
+        DouyinApi.AwemePage keepPage = page != null ? page : (old == null ? null : old.page);
+        if (old == null && CACHE.size() >= MAX_ENTRIES) {
             String oldest = null;
             long oldestAt = Long.MAX_VALUE;
             for (Map.Entry<String, Entry> en : CACHE.entrySet()) {
@@ -65,7 +75,7 @@ public final class ProfileCache {
             }
             if (oldest != null) CACHE.remove(oldest);
         }
-        CACHE.put(secUid, new Entry(profile, page));
+        CACHE.put(secUid, new Entry(keepProfile, keepPage));
     }
 
     /** 两个接口都没拿到东西：记一笔，短时间内别再来。 */

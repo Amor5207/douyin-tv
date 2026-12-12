@@ -114,6 +114,7 @@ public class MePage extends ShellPage {
             paintProfile();
         }
         loadProfile();
+        pruneUnlikedLikes();
         refreshLikesIfChanged();
         ensureTabLoaded(activeTab);
         syncUpdateState();
@@ -150,8 +151,14 @@ public class MePage extends ShellPage {
         return App.get().api().loggedIn();
     }
 
+    /**
+     * 用来判断"要不要把整页数据作废重建"。
+     * 不能只看在不在登录：同一个大号换小号、sessionid 变了但都算已登录，
+     * 用 1/0 会让上一个号的喜欢/收藏/作品一直留在界面上。
+     * loginSessionVersion() 就是 sessionid 的进程内序号（未登录 = 0），换号必变。
+     */
     private long signature() {
-        return logged() ? 1L : 0L;
+        return App.get().api().loginSessionVersion();
     }
 
     private List<Aweme> listOf(int index) {
@@ -415,7 +422,10 @@ public class MePage extends ShellPage {
         paintTabs();
         if (index == TAB_RECENT) refreshRecents();
         // 喜欢走缓存：列表先用现成的，隔一阵才探一次第一页，只有服务器开头真多了新作品才动
-        if (index == TAB_LIKES && logged()) probeLikesHead();
+        if (index == TAB_LIKES && logged()) {
+            pruneUnlikedLikes();
+            probeLikesHead();
+        }
         if (index < 3 && failed[index]) failed[index] = false;
         ensureTabLoaded(index);
         renderContent();
@@ -912,14 +922,34 @@ public class MePage extends ShellPage {
 
     /** 喜欢列表的探测间隔：这段时间内进 tab 直接用缓存，一个请求都不发。 */
     private static final long LIKES_PROBE_MS = 120_000L;
+    /** 本地一条都没有时的探测间隔（页面本身就是空的，隔太久看不出变化）。 */
+    private static final long LIKES_EMPTY_PROBE_MS = 20_000L;
+
+    /**
+     * 缓存列表不会自己变小：本会话里点过"取消赞"的作品要从喜欢列表里拿掉，
+     * 否则取消完返回列表，它还在那儿，再点开还是没点赞的状态。
+     * 只处理本会话明确取消过的 id，别的（比如在手机上取消）等探测回来再说。
+     */
+    private void pruneUnlikedLikes() {
+        if (likes.isEmpty()) return;
+        int before = likes.size();
+        for (int i = likes.size() - 1; i >= 0; i--) {
+            if (App.get().api().knownUnliked(likes.get(i).id)) likes.remove(i);
+        }
+        if (likes.size() != before && activeTab == TAB_LIKES) renderContent();
+    }
 
     /**
      * 探一次喜欢的第一页，和本地开头比对：
      * 服务器第一条就在本地 → 没有新增，界面完全不动；多了新的才插进列表头。
      */
     private void probeLikesHead() {
-        if (!loaded[TAB_LIKES] || loading[TAB_LIKES] || likes.isEmpty()) return;
-        if (System.currentTimeMillis() - likesLoadedAt < LIKES_PROBE_MS) return;
+        // 注意别加 likes.isEmpty() 的早退：本地一条都没有（刚注册、或者上次进来时是空的）
+        // 正是最该去服务器探一次的时候，早退会让喜欢页永远停在空列表。
+        if (!loaded[TAB_LIKES] || loading[TAB_LIKES]) return;
+        // 空列表时把探测间隔缩短：这时候"服务器有没有新增"就是全部内容，等两分钟太久
+        long gap = likes.isEmpty() ? LIKES_EMPTY_PROBE_MS : LIKES_PROBE_MS;
+        if (System.currentTimeMillis() - likesLoadedAt < gap) return;
         loading[TAB_LIKES] = true;
         final int generation = accountGeneration;
         final long revision = App.get().api().likeRevision();

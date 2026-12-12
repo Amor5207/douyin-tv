@@ -797,7 +797,7 @@ public class FeedView extends FrameLayout {
             return;
         }
         if (target >= items.size()) {
-            if (host != null) host.onNearEnd();
+            notifyNearEnd();
             flash("正在加载更多推荐…");
             return;
         }
@@ -1177,7 +1177,7 @@ public class FeedView extends FrameLayout {
                 showAt(Math.min(idx, items.size() - 1));
             } else {
                 index = -1;
-                if (host != null) host.onNearEnd();
+                notifyNearEnd();
             }
             if (items.size() - 1 - Math.max(0, index) <= 4) notifyNearEnd();
         };
@@ -1551,7 +1551,7 @@ public class FeedView extends FrameLayout {
         playbackEnabled = true;
         if (advanceWhenReady()) return;
         if (waitingForNext == index && index >= 0 && App.get().store().autoNext()) {
-            if (host != null) host.onNearEnd();
+            notifyNearEnd();
         } else if (index >= 0 && index < items.size()) {
             pages[curSlot].play();
         }
