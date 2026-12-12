@@ -2789,9 +2789,42 @@ public class VideoPage extends FrameLayout {
         return w > 0 ? w : 1080f;
     }
 
+    /** 图文翻页的位移动画：用 ValueAnimator 手动改 translationX，不会被图片库的 view.animate().cancel() 打断。 */
+    private android.animation.ValueAnimator imageSlide;
+
+    private void cancelImageSlide() {
+        android.animation.ValueAnimator a = imageSlide;
+        imageSlide = null;
+        if (a != null) a.cancel();
+    }
+
+    private void animateImageX(final float to, int duration, final Runnable end) {
+        cancelImageSlide();
+        final android.animation.ValueAnimator anim =
+                android.animation.ValueAnimator.ofFloat(coverView.getTranslationX(), to);
+        imageSlide = anim;
+        anim.setDuration(duration);
+        anim.setInterpolator(Ui.ease());
+        anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                if (imageSlide != a) return;
+                coverView.setTranslationX((Float) a.getAnimatedValue());
+            }
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (imageSlide != anim) return;
+                imageSlide = null;
+                if (end != null) end.run();
+            }
+        });
+        anim.start();
+    }
+
     /** 手指按下：把上一次的翻图动画停住，从当前状态接手。 */
     public void imageDragBegin() {
         if (!isImagePost()) return;
+        cancelImageSlide();
         coverView.animate().cancel();
     }
 
@@ -2808,29 +2841,29 @@ public class VideoPage extends FrameLayout {
         coverView.setTranslationX(d);
     }
 
-    /** 松手：手指走过约 1/5 屏宽就翻一张（滑出→换图→从另一侧滑回），否则回弹。 */
+    /** 松手：手指走过约 9% 屏宽就翻一张（滑出→换图→从另一侧滑回），否则回弹。 */
     public void imageDragEnd(float dx) {
         if (!isImagePost()) return;
         final float w = imageLayerWidth();
         final int count = item.imageUrls.size();
-        float moved = dx;
-        int dir = Math.abs(moved) > w * 0.09f ? (dx < 0 ? 1 : -1) : 0;
+        int dir = Math.abs(dx) > w * 0.09f ? (dx < 0 ? 1 : -1) : 0;
         final int target = imageIndex + dir;
         if (dir == 0 || target < 0 || target >= count) {
-            coverView.animate().translationX(0f).setDuration(160).start();
+            animateImageX(0f, 160, null);
             return;
         }
         final long gen = itemGeneration;
         final float out = dir > 0 ? -w : w;
-        coverView.animate().translationX(out).setDuration(130).withEndAction(new Runnable() {
+        animateImageX(out, 130, new Runnable() {
             @Override public void run() {
                 if (gen != itemGeneration) return;
                 imageIndex = target;
-                showImageFrame();                  // 复位并换到目标图（预取已解码，不闪）
-                coverView.setTranslationX(-out);   // 从另一侧进场
-                coverView.animate().translationX(0f).setDuration(130).start();
+                showImageFrame();                  // 复位并换到目标图
+                // 新图可能还在解码：进场动画自己跑，不会被图片回调取消
+                coverView.setTranslationX(-out);
+                animateImageX(0f, 130, null);
             }
-        }).start();
+        });
     }
 
     /** 底部常驻的分段进度条：几张图分几段，当前段亮色，不随控制层隐藏。 */
@@ -2957,9 +2990,12 @@ public class VideoPage extends FrameLayout {
             seek.setAlpha(0f);
         }
         time.setText((imageIndex + 1) + " / " + count + mixSuffix);
-        // 只预取下一张图（一两百 KB 的静态图，走图片缓存，不占播放带宽）
+        // 前后各预取一张（静态图走图片缓存，不占播放带宽）：往回滑也不会卡在解码上
         if (imageIndex + 1 < count) {
             ink.pengfei.douyin.util.Images.preload(item.imageUrls.get(imageIndex + 1), 1600);
+        }
+        if (imageIndex > 0) {
+            ink.pengfei.douyin.util.Images.preload(item.imageUrls.get(imageIndex - 1), 1600);
         }
     }
 

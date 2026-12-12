@@ -21,14 +21,30 @@ public class IconView extends View {
     private int baseColor;
     private int shadowColor;
     private float shadowDx, shadowDy;
+    private final int sizePx;
 
     public IconView(Context c, int type, int sizeDp) {
         super(c);
         baseColor = Ui.TEXT_2;
         icon = new IconDrawable(type, baseColor);
         int size = Ui.dp(c, sizeDp);
+        sizePx = size;
         setLayoutParams(new LinearLayout.LayoutParams(size, size));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    /**
+     * 必须自己量：View 的默认 onMeasure 在 AT_MOST 下会直接取父给的尺寸，
+     * 一旦外层用 wrap_content 添加，图标就会被撑成整块区域（安卓 4 上尤其明显）。
+     */
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = sizePx, h = sizePx;
+        android.view.ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null) {
+            if (lp.width > 0) w = lp.width;
+            if (lp.height > 0) h = lp.height;
+        }
+        setMeasuredDimension(resolveSize(w, widthSpec), resolveSize(h, heightSpec));
     }
 
     public void setColor(int color) { baseColor = color; icon.setColor(color); invalidate(); }

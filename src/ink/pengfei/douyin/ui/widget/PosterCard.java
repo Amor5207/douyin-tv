@@ -76,7 +76,7 @@ public class PosterCard extends LinearLayout {
         badgeHeart.setFilled(true);
         badgeHeart.setColor(Ui.VIDEO_TEXT);
         badgeHeart.setSoftShadow(0x80000000, 0, 1);
-        badge.addView(badgeHeart, new LinearLayout.LayoutParams(-2, -2));
+        badge.addView(badgeHeart);
         badgeText = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
         badgeText.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         LinearLayout.LayoutParams btp = new LinearLayout.LayoutParams(-2, -2);
@@ -122,7 +122,7 @@ public class PosterCard extends LinearLayout {
         heart.setFilled(true);
         heart.setColor(Ui.VIDEO_TEXT);
         heart.setSoftShadow(0x80000000, 0, 1);
-        row.addView(heart, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(heart);
         TextView text = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
         text.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
