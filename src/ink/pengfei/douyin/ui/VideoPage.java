@@ -856,6 +856,19 @@ public class VideoPage extends FrameLayout {
         String cover = a.poster();
         if (cover != null && !cover.isEmpty()) ink.pengfei.douyin.util.Images.load(cover, iv, w, 0);
 
+        // 左下角点赞数：和「我的」页、作者页的卡片同一种样式
+        if (a.diggCount > 0) {
+            TextView digg = ink.pengfei.douyin.ui.widget.PosterCard.makeDiggBadge(c);
+            digg.setText(Ui.count(a.diggCount));
+            digg.setVisibility(VISIBLE);
+            FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.BOTTOM | Gravity.LEFT);
+            int m = Ui.dp(c, 7);
+            dp.leftMargin = m;
+            dp.bottomMargin = m;
+            box.addView(digg, dp);
+        }
+
         box.setOnFocusChangeListener((v, has) ->
                 v.setBackground(has ? Ui.roundStroke(c, 0x00000000, 0, 0xFFFFFFFF, 2) : null));
         return box;
@@ -2772,7 +2785,53 @@ public class VideoPage extends FrameLayout {
         return true;
     }
 
-    // -------------------------------------------------- 图文分段进度条
+    private float imageLayerWidth() {
+        int w = getWidth();
+        return w > 0 ? w : 1080f;
+    }
+
+    /** 手指按下：把上一次的翻图动画停住，从当前状态接手。 */
+    public void imageDragBegin() {
+        if (!isImagePost()) return;
+        coverView.animate().cancel();
+    }
+
+    /** 图文跟手：整张图跟着手指走（和视频上下滑是同一个手感，只是方向改成左右）。 */
+    public void imageDrag(float dx) {
+        if (!isImagePost()) return;
+        float w = imageLayerWidth();
+        int count = item.imageUrls.size();
+        float d = dx;
+        // 到头了给一点阻尼，手感上知道没图了
+        if ((d < 0 && imageIndex + 1 >= count) || (d > 0 && imageIndex <= 0)) d *= 0.28f;
+        if (d > w) d = w;
+        else if (d < -w) d = -w;
+        coverView.setTranslationX(d);
+    }
+
+    /** 松手：超过 12% 屏宽就滑到下一张（滑出→换图→从另一侧滑回），否则回弹。 */
+    public void imageDragEnd(float dx) {
+        if (!isImagePost()) return;
+        final float w = imageLayerWidth();
+        final int count = item.imageUrls.size();
+        int dir = Math.abs(dx) > w * 0.12f ? (dx < 0 ? 1 : -1) : 0;
+        final int target = imageIndex + dir;
+        if (dir == 0 || target < 0 || target >= count) {
+            coverView.animate().translationX(0f).setDuration(160).start();
+            return;
+        }
+        final long gen = itemGeneration;
+        final float out = dir > 0 ? -w : w;
+        coverView.animate().translationX(out).setDuration(130).withEndAction(new Runnable() {
+            @Override public void run() {
+                if (gen != itemGeneration) return;
+                imageIndex = target;
+                showImageFrame();                  // 复位并换到目标图（预取已解码，不闪）
+                coverView.setTranslationX(-out);   // 从另一侧进场
+                coverView.animate().translationX(0f).setDuration(130).start();
+            }
+        }).start();
+    }
 
     /** 底部常驻的分段进度条：几张图分几段，当前段亮色，不随控制层隐藏。 */
     private android.widget.LinearLayout imageDots;

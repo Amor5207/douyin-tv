@@ -66,7 +66,7 @@ public class PosterCard extends LinearLayout {
         topBadge = makeCornerBadge(c, Gravity.TOP | Gravity.LEFT);
         frame.addView(topBadge, badgeParams(c, Gravity.TOP | Gravity.LEFT));
 
-        badge = makeCornerBadge(c, Gravity.BOTTOM | Gravity.LEFT);
+        badge = makeDiggBadge(c);
         frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.LEFT));
 
         titleView = Ui.text(c, "", 14, Ui.TEXT_2, false);
@@ -92,6 +92,14 @@ public class PosterCard extends LinearLayout {
         TextView t = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
         t.setBackground(Ui.round(c, 0x99000000, 6));
         t.setPadding(Ui.dp(c, 6), Ui.dp(c, 2), Ui.dp(c, 6), Ui.dp(c, 2));
+        t.setVisibility(View.GONE);
+        return t;
+    }
+
+    /** 左下角点赞数：白字 + 一点阴影，不铺黑底方块（各页卡片统一这一种）。 */
+    public static TextView makeDiggBadge(Context c) {
+        TextView t = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
+        t.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0xB3000000);
         t.setVisibility(View.GONE);
         return t;
     }
