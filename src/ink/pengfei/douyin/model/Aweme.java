@@ -86,6 +86,11 @@ public class Aweme {
     public boolean images;
     /** 图文作品的图片地址（顺序即左右切换顺序）。 */
     public final List<String> imageUrls = new ArrayList<>();
+    /**
+     * 与 imageUrls 一一对应：该位是「动图」时给出它自带的那小段视频，静态图给空串。
+     * 抖音的实况图（动态壁纸）就是静态图 + 一段 mp4，解析时不额外发请求，只是多读几个字段。
+     */
+    public final List<String> imageVideos = new ArrayList<>();
     public boolean isAd;
     public String videoUri = "";
     public final List<String> playUrls = new ArrayList<>();
@@ -350,10 +355,74 @@ public class Aweme {
                 String url = firstUrlIn(it);
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("display_image"));
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("origin_image"));
-                if (!url.isEmpty()) a.imageUrls.add(url);
+                if (url.isEmpty()) continue;
+                a.imageUrls.add(url);
+                a.imageVideos.add(liveVideoIn(it));
             }
         }
         return a;
+    }
+
+    /**
+     * 这一张图是不是「动图」（实况图/动态壁纸）：抖音把它挂在 image 节点下面，
+     * 不同接口层字段名不完全一致，所以按常见位置取，都取不到再在这一项里兜底找一个 mp4。
+     */
+    private static String liveVideoIn(JSONObject it) {
+        String u = playAddrUrl(it.optJSONObject("video"));
+        if (u.isEmpty()) {
+            JSONObject live = it.optJSONObject("live_photo");
+            if (live != null) {
+                JSONObject v = live.optJSONObject("video");
+                u = playAddrUrl(v != null ? v : live);
+            }
+        }
+        if (u.isEmpty()) {
+            String direct = it.optString("video_url", "");
+            if (direct.startsWith("http") && isVideoUrl(direct)) u = direct;
+        }
+        if (u.isEmpty()) u = firstVideoUrl(it, 0);
+        return u;
+    }
+
+    private static String playAddrUrl(JSONObject video) {
+        if (video == null) return "";
+        String u = firstUrlIn(video.optJSONObject("play_addr"));
+        if (u.isEmpty()) u = firstUrlIn(video.optJSONObject("play_addr_h264"));
+        if (u.isEmpty()) u = firstUrlIn(video.optJSONObject("play_addr_265"));
+        if (u.isEmpty()) {
+            String direct = video.optString("play_url", "");
+            if (direct.startsWith("http") && isVideoUrl(direct)) u = direct;
+        }
+        return u;
+    }
+
+    private static boolean isVideoUrl(String s) {
+        return s.contains("/video/tos/") || s.contains(".mp4");
+    }
+
+    /** 兜底：在这一项里由浅到深找一个视频地址；只认视频路径，不会误命中封面图。 */
+    private static String firstVideoUrl(Object v, int depth) {
+        if (v == null || depth > 3) return "";
+        if (v instanceof String) {
+            String s = (String) v;
+            return s.startsWith("http") && isVideoUrl(s) ? s : "";
+        }
+        if (v instanceof JSONObject) {
+            java.util.Iterator<String> keys = ((JSONObject) v).keys();
+            while (keys.hasNext()) {
+                String u = firstVideoUrl(((JSONObject) v).opt(keys.next()), depth + 1);
+                if (!u.isEmpty()) return u;
+            }
+            return "";
+        }
+        if (v instanceof JSONArray) {
+            JSONArray arr = (JSONArray) v;
+            for (int i = 0; i < arr.length(); i++) {
+                String u = firstVideoUrl(arr.opt(i), depth + 1);
+                if (!u.isEmpty()) return u;
+            }
+        }
+        return "";
     }
 
     private static String firstUrlIn(JSONObject o) {

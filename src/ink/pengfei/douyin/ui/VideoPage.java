@@ -109,6 +109,8 @@ public class VideoPage extends FrameLayout {
     public Aweme item;
     private final android.widget.ImageView coverView;
     private final TextureView textureView;
+    /** 图文的动图（实况图）图层：只有当前这张是动图时才建解码器，其余时间不可见也不占资源。 */
+    private final LivePhotoView livePhoto;
     private final DouyinLoader spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -380,6 +382,10 @@ public class VideoPage extends FrameLayout {
         coverView.setBackgroundColor(Color.BLACK);
         coverView.setVisibility(VISIBLE);
         addView(coverView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+        // 图文动图压在这层静态首帧之上：首帧先摆好，动图解码完再盖上去，切换时不会闪黑。
+        livePhoto = new LivePhotoView(c);
+        addView(livePhoto, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         // 不再铺底部黑色渐变：文字靠自身轻微的投影保持可读
         bottomGrad = new View(c);
@@ -2444,6 +2450,7 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacks(danmakuPump);
         hideLoadingSpinner();
         pauseImageMusic();
+        livePhoto.stop();
         if (player != null) {
             try {
                 player.setPlayWhenReady(false);
@@ -2474,6 +2481,7 @@ public class VideoPage extends FrameLayout {
         applyChromeVisibilityNow(Ui.hasTouch(getContext()), false);
         hideLoadingSpinner();
         releaseImageMusic();
+        livePhoto.stop();
         releasePlayer();
     }
 
@@ -2871,6 +2879,8 @@ public class VideoPage extends FrameLayout {
         if (!isImagePost()) return;
         cancelImageSlide();
         coverView.animate().cancel();
+        // 拖动跟手的是静态首帧：动图先收掉，松手落定后 showImageFrame 会按需再起
+        livePhoto.stop();
     }
 
     /** 图文跟手：整张图 1:1 跟着手指走，翻页距离和视频上下滑同档（约 9% 屏宽）。 */
@@ -2894,7 +2904,7 @@ public class VideoPage extends FrameLayout {
         int dir = Math.abs(dx) > w * 0.09f ? (dx < 0 ? 1 : -1) : 0;
         final int target = imageIndex + dir;
         if (dir == 0 || target < 0 || target >= count) {
-            animateImageX(0f, 160, null);
+            animateImageX(0f, 160, this::syncLivePhoto);
             return;
         }
         final long gen = itemGeneration;
@@ -3086,6 +3096,25 @@ public class VideoPage extends FrameLayout {
         if (imageIndex > 0) {
             ink.pengfei.douyin.util.Images.preload(item.imageUrls.get(imageIndex - 1), 1600);
         }
+        syncLivePhoto();
+    }
+
+    /**
+     * 图文里的动图（实况图）：当前这张自带一小段视频就静音循环播，否则把图层收掉。
+     * 图文页此时没有点播解码器在跑，只多这一个小解码器，静态图文仍是零开销。
+     */
+    private void syncLivePhoto() {
+        if (livePhoto == null) return;
+        if (!isImagePost() || imageIndex < 0 || imageIndex >= item.imageVideos.size()) {
+            livePhoto.stop();
+            return;
+        }
+        String v = item.imageVideos.get(imageIndex);
+        if (v == null || v.isEmpty() || !wantPlay || userPaused) {
+            livePhoto.stop();
+            return;
+        }
+        livePhoto.play(v);
     }
 
     /** 遥控器左右短按的步长。 */
@@ -3231,6 +3260,7 @@ public class VideoPage extends FrameLayout {
             }
         }
         imageDotActive = -1;
+        livePhoto.stop();
     }
 
     private void updateProgress(long pos, long dur) {
