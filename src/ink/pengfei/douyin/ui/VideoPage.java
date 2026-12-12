@@ -74,11 +74,11 @@ public class VideoPage extends FrameLayout {
         /** 右侧面板（评论/创作者）开合：宿主据此把顶栏收进左侧。 */
         default void onSidePanelChanged(boolean open) {}
 
-        /** 创作者面板里点了某个作品：把该作者的作品列表从这一条开始播。 */
-        default void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {}
+        /** 创作者面板里点了某个作品：把该作者的作品列表从这一条开始播。src 是被点的卡片。 */
+        default void onCreatorPostPicked(java.util.List<Aweme> posts, int index, View src) {}
 
         /** 合集面板里点了某一集：把合集列表从这一集开始播（宿主负责显示返回按钮）。 */
-        default void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName) {}
+        default void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName, View src) {}
     }
 
     private static final long CHROME_TIMEOUT_MS = 4500L;
@@ -720,6 +720,20 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    /** 点了面板里的作品，要立刻进全屏：面板不播滑出动画，画面当场复位。 */
+    private void closeCreatorPanelNow() {
+        if (!creatorOpen) return;
+        creatorOpen = false;
+        creatorSecUid = "";
+        if (creatorPanel != null) {
+            creatorPanel.animate().cancel();
+            creatorPanel.setTranslationX(0f);
+            creatorPanel.setVisibility(GONE);
+        }
+        resetMediaLayout();
+        if (actions != null) actions.onSidePanelChanged(false);
+    }
+
     private void renderCreatorLoading() {
         Context c = getContext();
         creatorBody.removeAllViews();
@@ -892,8 +906,9 @@ public class VideoPage extends FrameLayout {
                 final int index = i;
                 View card = creatorCard(c, a, cardW, cardH);
                 card.setOnClickListener(v -> {
-                    if (actions != null) actions.onCreatorPostPicked(list, index);
-                    closeCreatorPanel();
+                    // 先把要播的列表推下去（触摸版会从这张卡片展开到全屏），再把面板直接收起
+                    if (actions != null) actions.onCreatorPostPicked(list, index, v);
+                    closeCreatorPanelNow();
                 });
                 // 最后一列贴着右边，宽度用剩余空间补齐，避免像素取整留下一条缝
                 boolean lastCol = (i % 3 == 2) || i == list.size() - 1;
@@ -991,6 +1006,23 @@ public class VideoPage extends FrameLayout {
         mixOpen = false;
         slidePanel(mixPanel, false);
         applyCommentLayout(commentsOpen);
+        if (actions != null) actions.onSidePanelChanged(commentsOpen);
+        if (!requestFocus()) {
+            android.view.ViewParent p = getParent();
+            if (p instanceof View) ((View) p).requestFocus();
+        }
+    }
+
+    /** 点了面板里的某一集，要立刻进全屏：面板不播滑出动画，画面当场复位。 */
+    private void closeMixPanelNow() {
+        if (!mixOpen) return;
+        mixOpen = false;
+        if (mixPanel != null) {
+            mixPanel.animate().cancel();
+            mixPanel.setTranslationX(0f);
+            mixPanel.setVisibility(GONE);
+        }
+        resetMediaLayout();
         if (actions != null) actions.onSidePanelChanged(commentsOpen);
         if (!requestFocus()) {
             android.view.ViewParent p = getParent();
@@ -1104,8 +1136,8 @@ public class VideoPage extends FrameLayout {
             row.setOnFocusChangeListener((v, has) ->
                     v.setBackground(Ui.round(c, has ? 0x14FFFFFF : (playing ? 0x1AFFFFFF : 0x00000000), 10)));
             row.setOnClickListener(v -> {
-                if (actions != null) actions.onMixEpisodePicked(list, idx, mixPlayingName);
-                closeMixPanel();
+                if (actions != null) actions.onMixEpisodePicked(list, idx, mixPlayingName, v);
+                closeMixPanelNow();
             });
             mixBody.addView(row, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 2)));
         }

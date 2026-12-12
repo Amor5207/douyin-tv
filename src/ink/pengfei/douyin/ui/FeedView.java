@@ -236,14 +236,14 @@ public class FeedView extends FrameLayout {
                 @Override public void onSidePanelChanged(boolean open) {
                     if (host != null) host.onSidePanelChanged(open);
                 }
-                @Override public void onCreatorPostPicked(java.util.List<Aweme> posts, int index) {
+                @Override public void onCreatorPostPicked(java.util.List<Aweme> posts, int index, android.view.View src) {
                     if (posts == null || posts.isEmpty()) return;
                     Aweme a = current();
                     String title = a == null || a.authorName == null ? "" : a.authorName.trim();
-                    pushSubList(posts, index, title.isEmpty() ? "作品" : title + "的作品");
+                    pushSubList(posts, index, title.isEmpty() ? "作品" : title + "的作品", src);
                 }
-                @Override public void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName) {
-                    pushSubList(episodes, index, mixName == null || mixName.trim().isEmpty() ? "合集" : mixName.trim());
+                @Override public void onMixEpisodePicked(java.util.List<Aweme> episodes, int index, String mixName, android.view.View src) {
+                    pushSubList(episodes, index, mixName == null || mixName.trim().isEmpty() ? "合集" : mixName.trim(), src);
                 }
             });
             page.setOnEnded(() -> {
@@ -959,7 +959,13 @@ public class FeedView extends FrameLayout {
      * 左上角出现返回按钮，点返回（或返回键）回到原来的列表和位置。
      */
     public void pushSubList(List<Aweme> list, int start, String title) {
+        pushSubList(list, start, title, null);
+    }
+
+    public void pushSubList(List<Aweme> list, int start, String title, View src) {
         if (list == null || list.isEmpty()) return;
+        // 先在换列表之前把卡片位置取下来：换完之后旧页会隐藏，取不到坐标
+        float[] rect = src == null ? null : rectOf(src);
         if (!items.isEmpty()) {
             subLists.add(new ArrayList<>(items));
             subIndexes.add(index);
@@ -967,6 +973,54 @@ public class FeedView extends FrameLayout {
         }
         showItems(list, start);
         updateSubListBar();
+        expandFromRect(rect);
+    }
+
+    /** 触摸版才需要：把被点卡片换算成「相对本控件的 x / y / w / h」，其它版本返回 null。 */
+    private float[] rectOf(View src) {
+        if (!Ui.hasTouch(getContext())) return null;
+        View parent = getParent() instanceof View ? (View) getParent() : null;
+        int pw = parent != null ? parent.getWidth() : getWidth();
+        int ph = parent != null ? parent.getHeight() : getHeight();
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        if (pw <= 0 || ph <= 0 || sw <= 0 || sh <= 0) return null;
+        int[] sl = new int[2];
+        int[] pl = new int[2];
+        src.getLocationOnScreen(sl);
+        if (parent != null) parent.getLocationOnScreen(pl);
+        return new float[]{sl[0] - pl[0], sl[1] - pl[1], sw / (float) pw, sh / (float) ph};
+    }
+
+    /**
+     * 触摸版：点右侧面板里的卡片后，整页从那张卡片放大到全屏。
+     * 只做变换不做重排，动画期间不影响解码。
+     */
+    private void expandFromRect(float[] rect) {
+        if (rect == null) {
+            resetExpand();
+            return;
+        }
+        animate().cancel();
+        setPivotX(0f);
+        setPivotY(0f);
+        setScaleX(rect[2]);
+        setScaleY(rect[3]);
+        setTranslationX(rect[0]);
+        setTranslationY(rect[1]);
+        animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                .setDuration(150)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    /** 整页变换复位（没有展开动画时用，保证不残留缩放）。 */
+    private void resetExpand() {
+        animate().cancel();
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationX(0f);
+        setTranslationY(0f);
     }
 
     public boolean popSubList() {
