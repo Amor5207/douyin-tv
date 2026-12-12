@@ -1008,7 +1008,8 @@ public class FeedView extends FrameLayout {
         setScaleY(rect[3]);
         setTranslationX(rect[0]);
         setTranslationY(rect[1]);
-        animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+        setAlpha(0.4f);
+        animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
                 .setDuration(150)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator())
                 .start();
@@ -1021,6 +1022,7 @@ public class FeedView extends FrameLayout {
         setScaleY(1f);
         setTranslationX(0f);
         setTranslationY(0f);
+        setAlpha(1f);
     }
 
     public boolean popSubList() {
@@ -1030,7 +1032,22 @@ public class FeedView extends FrameLayout {
         subTitles.remove(subTitles.size() - 1);
         showItems(prev, Math.max(0, idx));
         updateSubListBar();
+        fadeIn();
         return true;
+    }
+
+    /** 触摸版：换列表（侧栏点开/返回）不硬切，整页 150ms 淡入，只动 alpha 不重排。 */
+    private void fadeIn() {
+        if (!Ui.hasTouch(getContext())) return;
+        animate().cancel();
+        setPivotX(0f);
+        setPivotY(0f);
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationX(0f);
+        setTranslationY(0f);
+        setAlpha(0f);
+        animate().alpha(1f).setDuration(150).start();
     }
 
     private void updateSubListBar() {

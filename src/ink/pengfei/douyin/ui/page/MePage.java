@@ -522,7 +522,8 @@ public class MePage extends ShellPage {
 
         if (!loaded[tab] && !failed[tab]) {
             setTabSummary("");
-            contentHost.addView(Ui.skeletonGrid(c, 7, 2));
+            // 骨架屏是给遥控器版的长加载兜底的；触摸版加载快，不放骨架，免得闪一下电视样式
+            if (!Ui.hasTouch(c)) contentHost.addView(Ui.skeletonGrid(c, 7, 2));
             return;
         }
 
