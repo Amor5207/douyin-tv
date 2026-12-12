@@ -20,6 +20,8 @@ public class CardGrid extends LinearLayout {
         public String topBadge = "";
         public String subtitle = "";
         public Object payload;
+        /** 这张卡片对应的 View（点击时从它的位置展开到全屏）。 */
+        public View view;
 
         public Card() {}
 
@@ -271,6 +273,7 @@ public class CardGrid extends LinearLayout {
         card.payload = item.payload;
         card.bind(item.cover, item.title, item.badge, item.topBadge, item.subtitle);
         card.setTag(index);
+        item.view = card;
         card.setOnClickListener(v -> {
             if (!v.hasFocus()) v.requestFocus();
             if (onPick != null) onPick.onPick(item);

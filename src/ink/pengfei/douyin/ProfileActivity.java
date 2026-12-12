@@ -126,9 +126,15 @@ public class ProfileActivity extends Activity {
     }
 
     private void playInline(int index) {
+        playInline(index, null);
+    }
+
+    /** src 是被点的卡片：触摸版从它的位置展开到全屏。 */
+    private void playInline(int index, View src) {
         if (posts.isEmpty()) return;
         ensureInlinePlayer();
         if (inlinePlayer == null) return;
+        inlinePlayer.expandFrom(src);
         inlinePlayer.play(posts, index);
     }
 
@@ -340,7 +346,7 @@ public class ProfileActivity extends Activity {
                 cards.add(card);
             }
             grid.setData(cards);
-            grid.setOnPick(card -> playInline((Integer) card.payload));
+            grid.setOnPick(card -> playInline((Integer) card.payload, card.view));
             grid.setOnNearEnd(() -> loadMorePosts(grid, title));
             // 触摸版作品卡片铺满屏幕左右，和「我的」页一致
             col.addView(grid, Ui.hasTouch(this)

@@ -195,11 +195,21 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     /** 同上，pager 非空时（搜索结果这类）快到头会自己补下一页。 */
     public void playInline(List<Aweme> items, int index, ink.pengfei.douyin.ui.InlinePlayer.Pager pager) {
+        playInline(items, index, pager, null);
+    }
+
+    /**
+     * 带来源卡片的页内播放：触摸版会从这张卡片的矩形展开到全屏。
+     * src 为空（遥控器、外部跳转）时直接出现，不播展开动画。
+     */
+    public void playInline(List<Aweme> items, int index,
+                           ink.pengfei.douyin.ui.InlinePlayer.Pager pager, View src) {
         if (items == null || items.isEmpty()) return;
         ensureInlinePlayer();
         if (feed != null && !isInlinePlaying()) feed.stop();
         if (followFeed != null && !isInlinePlaying()) followFeed.stop();
         inlinePlayer.setPager(pager);
+        inlinePlayer.expandFrom(src);
         inlinePlayer.play(items, index);
         if (dockHost != null) dockHost.setVisibility(View.GONE);
     }

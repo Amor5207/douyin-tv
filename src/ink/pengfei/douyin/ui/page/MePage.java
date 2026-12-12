@@ -569,7 +569,7 @@ public class MePage extends ShellPage {
         grid.setData(gridEntries(tab, data, 0));
         grid.setOnPick(card -> {
             int pos = (Integer) card.payload;
-            openItem(tab, data.get(pos), pos);
+            openItem(tab, data.get(pos), pos, card.view);
         });
         if (tab < 3) {
             grid.setOnNearEnd(() -> loadNextPage(tab));
@@ -601,6 +601,11 @@ public class MePage extends ShellPage {
     }
 
     private void openItem(final int tab, Aweme item, int position) {
+        openItem(tab, item, position, null);
+    }
+
+    /** src 是被点的卡片：触摸版从它的位置展开到全屏。 */
+    private void openItem(final int tab, Aweme item, int position, View src) {
         if (!(getContext() instanceof Activity)) return;
         Activity activity = (Activity) getContext();
         if (activity.isFinishing() || activity.isDestroyed()) return;
@@ -609,7 +614,7 @@ public class MePage extends ShellPage {
         final List<Aweme> list = new ArrayList<>(listOf(tab));
         if (list.isEmpty()) list.add(item);
         int at = Math.max(0, Math.min(position, list.size() - 1));
-        ((ink.pengfei.douyin.MainActivity) activity).playInline(list, at);
+        ((ink.pengfei.douyin.MainActivity) activity).playInline(list, at, null, src);
     }
 
     private LinearLayout emptyCard(String title, String sub) {

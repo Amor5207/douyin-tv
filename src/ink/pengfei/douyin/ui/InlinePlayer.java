@@ -1,6 +1,8 @@
 package ink.pengfei.douyin.ui;
 
 import android.content.Context;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 import ink.pengfei.douyin.model.Aweme;
@@ -28,6 +30,10 @@ public class InlinePlayer extends FrameLayout {
     private Listener listener;
     private Pager pager;
     private boolean loadingMore;
+    /** 已经摆好卡片的起始位置，等 play() 之后那一帧开始放大。 */
+    private boolean expandPending;
+    /** 卡片展开到全屏的时长，和右侧面板让位一致。 */
+    private static final int EXPAND_MS = 150;
 
     public InlinePlayer(Context c, FeedView.Host host) {
         super(c);
@@ -75,11 +81,61 @@ public class InlinePlayer extends FrameLayout {
         return getVisibility() == VISIBLE;
     }
 
+    /**
+     * 触摸版：从被点的卡片展开到全屏。只在这里摆好起始位置/缩放，
+     * 真正放大由 play() 之后的第一帧来做，避免先闪一下全屏再跳回卡片。
+     */
+    public void expandFrom(View src) {
+        if (src == null || !Ui.hasTouch(getContext())) return;
+        View parent = getParent() instanceof View ? (View) getParent() : null;
+        int pw = parent != null ? parent.getWidth() : getWidth();
+        int ph = parent != null ? parent.getHeight() : getHeight();
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        if (pw <= 0 || ph <= 0 || sw <= 0 || sh <= 0) return;
+        int[] sl = new int[2];
+        int[] pl = new int[2];
+        src.getLocationOnScreen(sl);
+        if (parent != null) parent.getLocationOnScreen(pl);
+        animate().cancel();
+        setPivotX(0f);
+        setPivotY(0f);
+        setScaleX(sw / (float) pw);
+        setScaleY(sh / (float) ph);
+        setTranslationX(sl[0] - pl[0]);
+        setTranslationY(sl[1] - pl[1]);
+        setAlpha(0.4f);
+        expandPending = true;
+    }
+
+    private void runExpand() {
+        animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .translationX(0f).translationY(0f)
+                .setDuration(EXPAND_MS)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    /** 复位成铺满、无缩放（没有展开动画时，或收起之后）。 */
+    private void resetExpand() {
+        expandPending = false;
+        animate().cancel();
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationX(0f);
+        setTranslationY(0f);
+        setAlpha(1f);
+    }
+
     public void play(List<Aweme> items, int index) {
         if (items == null || items.isEmpty()) return;
         feed.showItems(items, Math.max(0, Math.min(index, items.size() - 1)));
         setVisibility(VISIBLE);
         bringToFront();
+        if (expandPending) {
+            expandPending = false;
+            post(this::runExpand);
+        }
         feed.play();
         feed.requestFocus();
     }
@@ -90,6 +146,7 @@ public class InlinePlayer extends FrameLayout {
         // 收起就断掉续页来源：下次可能是别的页面借这一层播，别把上一处的列表续进来
         pager = null;
         loadingMore = false;
+        resetExpand();
         setVisibility(GONE);
         if (listener != null) listener.onInlineClosed();
     }

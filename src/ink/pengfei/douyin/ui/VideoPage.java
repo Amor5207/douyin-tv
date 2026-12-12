@@ -164,7 +164,7 @@ public class VideoPage extends FrameLayout {
     /** 触屏版右侧面板占屏幕宽度的比例（评论、创作者共用）。 */
     public static final float COMMENT_PANEL_RATIO = 0.34f;
     /** 画面让位与面板滑入用同一时长，两个动画才像一套。 */
-    private static final int PANEL_ANIM_MS = 200;
+    private static final int PANEL_ANIM_MS = 150;
     private ValueAnimator layoutAnim;
     private final TextView time;
     private TextView errorTitle;

@@ -180,7 +180,7 @@ public class SearchPage extends ShellPage {
             int idx = (Integer) card.payload;
             if (idx < 0 || idx >= results.size()) return;
             hideIme();
-            openResultPlayer(idx);
+            openResultPlayer(idx, card.view);
         });
         grid.setOnNearEnd(() -> {
             // 自动翻页最多到 60 条：搜索接口风控敏感，避免无限下拉把账号打进验证。
@@ -429,12 +429,17 @@ public class SearchPage extends ShellPage {
     }
 
     private void openResultPlayer(int index) {
+        openResultPlayer(index, null);
+    }
+
+    /** src 是被点的卡片：触摸版从它的位置展开到全屏。 */
+    private void openResultPlayer(int index, View src) {
         if (results.isEmpty()) return;
         if (!(getContext() instanceof ink.pengfei.douyin.MainActivity)) return;
         final int at = Math.max(0, Math.min(index, results.size() - 1));
         // 和「我的」「创作者作品」一致：页内播放，左上角返回回到搜索结果
         ((ink.pengfei.douyin.MainActivity) getContext())
-                .playInline(new ArrayList<>(results), at, new ResultPager());
+                .playInline(new ArrayList<>(results), at, new ResultPager(), src);
     }
 
     /** 搜索结果的续页：页内播放层要的翻页接口。 */
