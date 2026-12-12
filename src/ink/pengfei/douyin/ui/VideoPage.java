@@ -2931,9 +2931,15 @@ public class VideoPage extends FrameLayout {
         if (imageDots.getChildCount() != count) {
             imageDots.removeAllViews();
             imageDotActive = -1;
-            int segW = Ui.dp(getContext(), 12);
+            int segW = Ui.dp(getContext(), 20);
             int segH = Ui.dp(getContext(), 2);
             int gap = Ui.dp(getContext(), 4);
+            // 图多的时候（图文最多三十几张）别把条拉出屏幕：超过屏宽 62% 就按比例缩窄
+            int limit = (int) (getResources().getDisplayMetrics().widthPixels * 0.62f);
+            int total = count * segW + (count - 1) * gap;
+            if (count > 1 && total > limit) {
+                segW = Math.max(Ui.dp(getContext(), 4), (limit - (count - 1) * gap) / count);
+            }
             for (int i = 0; i < count; i++) {
                 android.view.View seg = new android.view.View(getContext());
                 android.widget.LinearLayout.LayoutParams lp =
@@ -3178,7 +3184,13 @@ public class VideoPage extends FrameLayout {
 
     /** 图文附加物（分段条）收起来：换条、释放时都走这里。 */
     private void hideImageOverlays() {
-        if (imageDots != null) imageDots.setVisibility(GONE);
+        if (imageDots != null) {
+            imageDots.setVisibility(GONE);
+            // 关掉前把点亮的那格刷回灰：否则下次打开同一条图文时它还是亮的，看起来像停在了后一张
+            if (imageDotActive >= 0 && imageDotActive < imageDots.getChildCount()) {
+                imageDots.getChildAt(imageDotActive).setBackgroundColor(0x55FFFFFF);
+            }
+        }
         imageDotActive = -1;
     }
 
