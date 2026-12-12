@@ -34,9 +34,6 @@ public class InlinePlayer extends FrameLayout {
     private boolean expandPending;
     /** 正在做收起动画：此时不算"在播"，避免重复触发关闭。 */
     private boolean closing;
-    /** 展开动画的来源矩形（相对父容器的 x / y / w / h），收起时缩回这里。 */
-    private final float[] fromRect = new float[4];
-    private boolean hasFrom;
     /** 卡片展开/收起的时长，和右侧面板让位一致。 */
     private static final int EXPAND_MS = 150;
 
@@ -92,7 +89,6 @@ public class InlinePlayer extends FrameLayout {
      * 同时记下来源矩形，收起时缩回同一张卡片。
      */
     public void expandFrom(View src) {
-        hasFrom = false;
         closing = false;
         animate().cancel();
         if (src == null || !Ui.hasTouch(getContext())) return;
@@ -106,21 +102,13 @@ public class InlinePlayer extends FrameLayout {
         int[] pl = new int[2];
         src.getLocationOnScreen(sl);
         if (parent != null) parent.getLocationOnScreen(pl);
-        animate().cancel();
-        float x = sl[0] - pl[0];
-        float y = sl[1] - pl[1];
         setPivotX(0f);
         setPivotY(0f);
         setScaleX(sw / (float) pw);
         setScaleY(sh / (float) ph);
-        setTranslationX(x);
-        setTranslationY(y);
+        setTranslationX(sl[0] - pl[0]);
+        setTranslationY(sl[1] - pl[1]);
         setAlpha(0.4f);
-        fromRect[0] = x;
-        fromRect[1] = y;
-        fromRect[2] = sw;
-        fromRect[3] = sh;
-        hasFrom = true;
         expandPending = true;
     }
 
@@ -135,7 +123,6 @@ public class InlinePlayer extends FrameLayout {
     /** 复位成铺满、无缩放（没有展开动画时，或收起之后）。 */
     private void resetExpand() {
         expandPending = false;
-        hasFrom = false;
         animate().cancel();
         setScaleX(1f);
         setScaleY(1f);
@@ -168,31 +155,16 @@ public class InlinePlayer extends FrameLayout {
         // 收起就断掉续页来源：下次可能是别的页面借这一层播，别把上一处的列表续进来
         pager = null;
         loadingMore = false;
-        // 默认返回：缩回点开的那张卡片（没有来源卡片就淡出），收回后统一复位
-        final Runnable done = () -> {
-            setVisibility(GONE);
-            closing = false;
-            resetExpand();
-        };
-        if (Ui.hasTouch(getContext()) && hasFrom && getWidth() > 0 && getHeight() > 0) {
-            expandPending = false;
-            animate().cancel();
-            animate().scaleX(fromRect[2] / getWidth())
-                    .scaleY(fromRect[3] / getHeight())
-                    .translationX(fromRect[0])
-                    .translationY(fromRect[1])
-                    .alpha(0.5f)
-                    .setDuration(EXPAND_MS)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(done)
-                    .start();
-        } else {
-            animate().cancel();
-            animate().alpha(0f)
-                    .setDuration(EXPAND_MS)
-                    .withEndAction(done)
-                    .start();
-        }
+        // 收起统一走默认的淡出，不缩回卡片：面板里已经滑到别处了，缩回去反而错位
+        animate().cancel();
+        animate().alpha(0f)
+                .setDuration(EXPAND_MS)
+                .withEndAction(() -> {
+                    setVisibility(GONE);
+                    closing = false;
+                    resetExpand();
+                })
+                .start();
         if (listener != null) listener.onInlineClosed();
     }
 
