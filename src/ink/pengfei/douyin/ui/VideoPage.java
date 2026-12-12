@@ -3111,6 +3111,9 @@ public class VideoPage extends FrameLayout {
         }
         String v = item.imageVideos.get(imageIndex);
         if (v == null || v.isEmpty() || !wantPlay || userPaused) {
+            Diag.i("image", "live skip idx=" + imageIndex + "/" + item.imageUrls.size()
+                    + " videos=" + item.imageVideos.size() + " empty=" + (v == null || v.isEmpty())
+                    + " want=" + wantPlay + " paused=" + userPaused);
             livePhoto.stop();
             return;
         }

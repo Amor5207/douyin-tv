@@ -123,9 +123,13 @@ public final class Store {
             }
             JSONArray imgs = o.optJSONArray("images");
             if (imgs != null) {
+                JSONArray lives = o.optJSONArray("imageVideos");
                 for (int k = 0; k < imgs.length(); k++) {
                     String u = imgs.optString(k);
-                    if (!u.isEmpty()) a.imageUrls.add(u);
+                    if (u.isEmpty()) continue;
+                    a.imageUrls.add(u);
+                    // 实况图那段视频跟图片同序，缺了就从缓存回来的图文只剩静态帧
+                    a.imageVideos.add(lives != null && k < lives.length() ? lives.optString(k, "") : "");
                 }
                 a.images = !a.imageUrls.isEmpty();
                 // 图文的背景音乐跟着作品一起存，最近观看里重开也还有声
@@ -172,9 +176,19 @@ public final class Store {
         o.put("urls", urls);
         // 图文也要能从最近观看 / 收藏重新打开，最多存 9 张，别把 prefs 撑大
         if (a.images && !a.imageUrls.isEmpty()) {
+            int n = Math.min(a.imageUrls.size(), 9);
             JSONArray imgs = new JSONArray();
-            for (int i = 0; i < Math.min(a.imageUrls.size(), 9); i++) imgs.put(a.imageUrls.get(i));
+            JSONArray lives = new JSONArray();
+            boolean hasLive = false;
+            for (int i = 0; i < n; i++) {
+                imgs.put(a.imageUrls.get(i));
+                String v = i < a.imageVideos.size() ? a.imageVideos.get(i) : "";
+                if (v == null) v = "";
+                lives.put(v);
+                if (!v.isEmpty()) hasLive = true;
+            }
             o.put("images", imgs);
+            if (hasLive) o.put("imageVideos", lives);
             if (a.musicUrl != null && !a.musicUrl.isEmpty()) {
                 o.put("musicUrl", a.musicUrl);
                 o.put("musicTitle", a.musicTitle);
