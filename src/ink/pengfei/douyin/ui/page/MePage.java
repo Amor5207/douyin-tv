@@ -414,12 +414,8 @@ public class MePage extends ShellPage {
         activeTab = index;
         paintTabs();
         if (index == TAB_RECENT) refreshRecents();
-        // 喜爱列表不读缓存：每次进来都重新拉一次，才能看到刚点的赞；
-        // 5 秒内连着来回切不重复打接口（那只会招风控）。
-        if (index == TAB_LIKES && logged()
-                && System.currentTimeMillis() - likesLoadedAt > 5_000L) {
-            loaded[TAB_LIKES] = false;
-        }
+        // 喜欢走缓存：列表先用现成的，隔一阵才探一次第一页，只有服务器开头真多了新作品才动
+        if (index == TAB_LIKES && logged()) probeLikesHead();
         if (index < 3 && failed[index]) failed[index] = false;
         ensureTabLoaded(index);
         renderContent();
@@ -856,16 +852,6 @@ public class MePage extends ShellPage {
                 }
                 if (activeTab == index) renderContent();
                 else paintTabs();
-                // 预取其余未加载分区，错开 350ms 防止同毫秒并发触发风控空响应。
-                for (int next = 0; next < 3; next++) {
-                    if (!loaded[next] && !loading[next] && !failed[next]) {
-                        final int targetTab = next;
-                        postDelayed(() -> {
-                            if (generation == accountGeneration && logged()) load(targetTab);
-                        }, 350);
-                        break;
-                    }
-                }
             }
         });
     }
@@ -909,17 +895,74 @@ public class MePage extends ShellPage {
         return index == TAB_LIKES ? api.likedPage(sec, cursor) : api.postPage(sec, cursor);
     }
 
+    /** 最近观看：本地记录。内容没变就别重建网格（省一次全量卡片布局）。 */
     private void refreshRecents() {
+        List<Aweme> latest = App.get().store().recent();
+        boolean changed = !sameIds(recents, latest);
         recents.clear();
-        recents.addAll(App.get().store().recent());
+        recents.addAll(latest);
         loaded[TAB_RECENT] = true;
+        if (!changed) {
+            paintTabs();
+            return;
+        }
         if (activeTab == TAB_RECENT && contentHost != null) renderContent();
         else paintTabs();
     }
 
+    /** 喜欢列表的探测间隔：这段时间内进 tab 直接用缓存，一个请求都不发。 */
+    private static final long LIKES_PROBE_MS = 120_000L;
+
+    /**
+     * 探一次喜欢的第一页，和本地开头比对：
+     * 服务器第一条就在本地 → 没有新增，界面完全不动；多了新的才插进列表头。
+     */
+    private void probeLikesHead() {
+        if (!loaded[TAB_LIKES] || loading[TAB_LIKES] || likes.isEmpty()) return;
+        if (System.currentTimeMillis() - likesLoadedAt < LIKES_PROBE_MS) return;
+        loading[TAB_LIKES] = true;
+        final int generation = accountGeneration;
+        final long revision = App.get().api().likeRevision();
+        Async.run(() -> fetchPage(TAB_LIKES, 0), (page, error) -> {
+            if (generation != accountGeneration) return;
+            loading[TAB_LIKES] = false;
+            likesLoadedAt = System.currentTimeMillis();
+            if (page == null || page.items == null) return;
+            likesLoadedRevision = revision;
+            if (mergeHead(likes, page.items) == 0) return;
+            if (activeTab == TAB_LIKES) renderContent();
+            else paintTabs();
+        });
+    }
+
+    /** 把 fresh 里排在本地第一条之前的作品插到最前，返回新增条数（0 = 没新增）。 */
+    private static int mergeHead(List<Aweme> list, List<Aweme> fresh) {
+        if (fresh == null || fresh.isEmpty()) return 0;
+        java.util.HashSet<String> known = new java.util.HashSet<>();
+        for (Aweme a : list) known.add(a.id);
+        List<Aweme> add = new ArrayList<>();
+        for (Aweme a : fresh) {
+            if (known.contains(a.id)) break;   // 撞到已有作品就停：后面都是本地的旧数据
+            add.add(a);
+        }
+        if (add.isEmpty()) return 0;
+        list.addAll(0, add);
+        return add.size();
+    }
+
+    private static boolean sameIds(List<Aweme> a, List<Aweme> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).id.equals(b.get(i).id)) return false;
+        }
+        return true;
+    }
+
     private void refreshLikesIfChanged() {
         if (!loaded[TAB_LIKES] || likesLoadedRevision == App.get().api().likeRevision()) return;
-        loaded[TAB_LIKES] = false;
+        // 自己刚点过赞：不整页重拉，只把探测提前，让它自己比对开头要不要插新作品
+        likesLoadedAt = 0L;
+        probeLikesHead();
     }
 
     private void loadProfile() {

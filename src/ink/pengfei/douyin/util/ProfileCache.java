@@ -27,9 +27,16 @@ public final class ProfileCache {
         }
     }
 
-    private static final int MAX_ENTRIES = 6;
-    private static final long TTL_MS = 180000L;
+    private static final int MAX_ENTRIES = 8;
+    /**
+     * 作者资料和第一页作品都变得很慢：10 分钟内重复开同一个人的面板直接吃缓存，
+     * 一次面板省两个接口，这是最省的一刀（也不会让用户觉得数据旧）。
+     */
+    private static final long TTL_MS = 600000L;
+    /** 两个接口都空手而归后，60 秒内不再为同一个人打请求（风控只会越打越死）。 */
+    private static final long MISS_TTL_MS = 60000L;
     private static final Map<String, Entry> CACHE = new HashMap<>();
+    private static final Map<String, Long> MISSED = new HashMap<>();
 
     private ProfileCache() {}
 
@@ -46,6 +53,7 @@ public final class ProfileCache {
 
     public static synchronized void put(String secUid, UserProfile profile, DouyinApi.AwemePage page) {
         if (secUid == null || secUid.isEmpty() || (profile == null && page == null)) return;
+        MISSED.remove(secUid);
         if (!CACHE.containsKey(secUid) && CACHE.size() >= MAX_ENTRIES) {
             String oldest = null;
             long oldestAt = Long.MAX_VALUE;
@@ -58,5 +66,23 @@ public final class ProfileCache {
             if (oldest != null) CACHE.remove(oldest);
         }
         CACHE.put(secUid, new Entry(profile, page));
+    }
+
+    /** 两个接口都没拿到东西：记一笔，短时间内别再来。 */
+    public static synchronized void markMiss(String secUid) {
+        if (secUid == null || secUid.isEmpty()) return;
+        MISSED.put(secUid, System.currentTimeMillis());
+    }
+
+    /** 刚刚失败过（风控/断网），这段时间内改成本地兜底渲染，不再打请求。 */
+    public static synchronized boolean recentlyMissed(String secUid) {
+        if (secUid == null || secUid.isEmpty()) return false;
+        Long at = MISSED.get(secUid);
+        if (at == null) return false;
+        if (System.currentTimeMillis() - at > MISS_TTL_MS) {
+            MISSED.remove(secUid);
+            return false;
+        }
+        return true;
     }
 }

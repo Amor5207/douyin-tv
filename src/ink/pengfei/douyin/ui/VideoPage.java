@@ -713,8 +713,11 @@ public class VideoPage extends FrameLayout {
         Context c = getContext();
         creatorBody.removeAllViews();
         Aweme a = item;
+        // 加载态先按 feed 自带的粉丝数把这一行占住，接口慢或被风控时也不空着
+        String stats = a != null && a.authorFollowerCount > 0
+                ? "粉丝 " + Ui.count(a.authorFollowerCount) : "";
         creatorBody.addView(creatorHeader(c, a == null ? "" : a.authorName,
-                a == null ? "" : a.authorAvatar, "", "", ""),
+                a == null ? "" : a.authorAvatar, stats, "", ""),
                 Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), 0));
         DouyinLoader bar = new DouyinLoader(c);
         LinearLayout.LayoutParams bp = Ui.lpm(Ui.dp(c, 30), Ui.dp(c, 30));
@@ -770,10 +773,25 @@ public class VideoPage extends FrameLayout {
             renderCreator(secUid, cached.profile, cached.page);
             return;
         }
+        if (ink.pengfei.douyin.util.ProfileCache.recentlyMissed(secUid)) {
+            // 刚被风控过：直接用本地那份作者信息渲染，别接着打接口
+            renderCreator(secUid, null, null);
+            return;
+        }
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
-                ink.pengfei.douyin.model.UserProfile p = App.get().api().profile(secUid);
-                ink.pengfei.douyin.net.DouyinApi.AwemePage page = App.get().api().postPage(secUid, 0);
+                // 两个接口各自兜住：资料被风控挡了，作品页照样能用；任一半成功就进缓存，
+                // 下次开面板不再重复请求（粉丝行也就不会整行消失）
+                ink.pengfei.douyin.model.UserProfile p = null;
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = null;
+                try {
+                    p = App.get().api().profile(secUid);
+                } catch (Exception ignored) {
+                }
+                try {
+                    page = App.get().api().postPage(secUid, 0);
+                } catch (Exception ignored) {
+                }
                 return new Object[]{p, page};
             }
         }, (value, error) -> {
@@ -782,6 +800,9 @@ public class VideoPage extends FrameLayout {
                 ink.pengfei.douyin.util.ProfileCache.put(secUid,
                         (ink.pengfei.douyin.model.UserProfile) value[0],
                         (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1]);
+                if (value[0] == null && value[1] == null) {
+                    ink.pengfei.douyin.util.ProfileCache.markMiss(secUid);
+                }
             }
             renderCreator(secUid, value == null ? null : (ink.pengfei.douyin.model.UserProfile) value[0],
                     value == null ? null : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1]);
@@ -798,12 +819,32 @@ public class VideoPage extends FrameLayout {
 
             creatorBody.removeAllViews();
             Aweme cur = item;
+            // 资料没拿到时，用作品列表里作者自带的那份信息兜底（feed/post 接口本来就带，零额外请求）
+            Aweme sample = null;
+            if (p == null) {
+                if (cur != null && secUid.equals(cur.authorSecUid)) sample = cur;
+                else {
+                    for (Aweme a : posts) {
+                        if (secUid.equals(a.authorSecUid)) { sample = a; break; }
+                    }
+                }
+            }
             String name = p != null && p.nickname != null && !p.nickname.isEmpty() ? p.nickname
-                    : (cur == null ? "" : cur.authorName);
+                    : (sample != null && !sample.authorName.isEmpty() ? sample.authorName
+                    : (cur == null ? "" : cur.authorName));
             String avatar = p != null && p.avatar != null && !p.avatar.isEmpty() ? p.avatar
-                    : (cur == null ? "" : cur.authorAvatar);
-            String stats = p == null ? "" : ("作品 " + Ui.count(p.awemes) + " · 粉丝 " + Ui.count(p.followers)
-                    + " · 获赞 " + Ui.count(p.likes));
+                    : (sample != null && !sample.authorAvatar.isEmpty() ? sample.authorAvatar
+                    : (cur == null ? "" : cur.authorAvatar));
+            String stats;
+            if (p != null) {
+                stats = "作品 " + Ui.count(p.awemes) + " · 粉丝 " + Ui.count(p.followers)
+                        + " · 获赞 " + Ui.count(p.likes);
+            } else {
+                // 只有粉丝数能就地拿到：宁可少一行数字，也不让整行空着
+                long fans = sample != null ? sample.authorFollowerCount
+                        : (cur == null ? 0L : cur.authorFollowerCount);
+                stats = fans > 0 ? "粉丝 " + Ui.count(fans) : "";
+            }
             creatorBody.addView(creatorHeader(c, name, avatar, stats,
                     p == null ? "" : p.signature, p == null ? secUid : p.secUid),
                     Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), Ui.dp(c, 14)));

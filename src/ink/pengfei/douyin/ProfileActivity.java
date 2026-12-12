@@ -157,10 +157,24 @@ public class ProfileActivity extends Activity {
             applyLoaded(cached.profile, cached.page);
             return;
         }
+        if (ink.pengfei.douyin.util.ProfileCache.recentlyMissed(secUid)) {
+            // 刚被风控过：别接着打接口，直接给重试页
+            applyLoaded(null, null);
+            return;
+        }
         Async.run(new Async.Fn<Object[]>() {
             @Override public Object[] run() throws Exception {
-                UserProfile p = App.get().api().profile(secUid);
-                ink.pengfei.douyin.net.DouyinApi.AwemePage page = App.get().api().postPage(secUid, 0);
+                // 两个接口分开兜：资料挂了作品页还能出来，也不至于整页报错
+                UserProfile p = null;
+                ink.pengfei.douyin.net.DouyinApi.AwemePage page = null;
+                try {
+                    p = App.get().api().profile(secUid);
+                } catch (Exception ignored) {
+                }
+                try {
+                    page = App.get().api().postPage(secUid, 0);
+                } catch (Exception ignored) {
+                }
                 return new Object[]{p, page};
             }
         }, new Async.Cb<Object[]>() {
@@ -169,7 +183,12 @@ public class ProfileActivity extends Activity {
                 UserProfile p = value == null ? null : (UserProfile) value[0];
                 ink.pengfei.douyin.net.DouyinApi.AwemePage page = value == null ? null
                         : (ink.pengfei.douyin.net.DouyinApi.AwemePage) value[1];
-                if (value != null) ink.pengfei.douyin.util.ProfileCache.put(secUid, p, page);
+                if (value != null) {
+                    ink.pengfei.douyin.util.ProfileCache.put(secUid, p, page);
+                    if (p == null && page == null) {
+                        ink.pengfei.douyin.util.ProfileCache.markMiss(secUid);
+                    }
+                }
                 applyLoaded(p, page);
             }
         });
