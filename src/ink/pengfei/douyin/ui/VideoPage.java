@@ -183,8 +183,8 @@ public class VideoPage extends FrameLayout {
     private int imageIndex;
     /** 图文背景音乐：只在图文作品里存在，视频一律不用。 */
     private android.media.MediaPlayer imageMusic;
-    /** 这条图文是否已经补拉过音乐地址（同一条只补一次，别再打请求）。 */
-    private boolean musicLookupDone;
+    /** 这条图文的背景音乐重建过几次（失败重试用，换作品清零）。 */
+    private int musicRetry;
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
@@ -1596,7 +1596,7 @@ public class VideoPage extends FrameLayout {
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
         imageIndex = 0;
-        musicLookupDone = false;
+        musicRetry = 0;
         // 换作品：把上一条图文的分段条与背景音乐一起收掉，免得串声
         hideImageOverlays();
         releaseImageMusic();
@@ -2970,15 +2970,11 @@ public class VideoPage extends FrameLayout {
     private void startImageMusic() {
         if (!isImagePost() || item == null) return;
         String url = item.musicUrl;
-        if (url == null || url.isEmpty()) {
-            // 「喜欢」这类列表接口返回的图文常常不带 music.play_url（创作者作品接口带），
-            // 缺地址时补拉一次详情拿音乐，同一条只补一次
-            fetchImageMusicOnce();
-            return;
-        }
+        if (url == null || url.isEmpty()) return;
         if (imageMusic != null) {
+            // 已经在建/在播：prepare 未完成时 start() 会抛，交给 onPrepared 回调起播
             try {
-                if (!imageMusic.isPlaying()) imageMusic.start();
+                if (wantPlay && !userPaused && !imageMusic.isPlaying()) imageMusic.start();
             } catch (Exception ignored) {}
             return;
         }
@@ -2987,21 +2983,56 @@ public class VideoPage extends FrameLayout {
             imageMusic = mp;
             mp.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC);
             mp.setLooping(true);
-            // 下载完可能已经滑走了，按当前状态决定要不要出声
+            // 这条判断别再加别的条件：图文进来时刚 release 掉视频解码器，
+            // prepare 往往这时才回来，缺了一半就永远不响，只能靠锁屏重进才恢复。
             mp.setOnPreparedListener(p -> {
-                if (imageMusic == p && wantPlay && !userPaused) {
-                    try { p.start(); } catch (Exception ignored) {}
-                }
+                if (imageMusic != p) return;
+                try {
+                    if (wantPlay && !userPaused) p.start();
+                    else p.pause();
+                } catch (Exception ignored) {}
             });
             mp.setOnErrorListener((p, what, extra) -> {
-                if (imageMusic == p) releaseImageMusic();
+                if (imageMusic != p) return true;
+                releaseImageMusic();
+                retryImageMusicLater();
                 return true;
             });
             mp.setDataSource(url);
             mp.prepareAsync();
+            // 看门狗：3 秒还没响（prepare 卡住、或回调时状态不对被吞掉）就重建一次。
+            // 以前这种情况要锁屏再进来才会被第二次 startImageMusic 救活，现在自己兜住。
+            final android.media.MediaPlayer created = mp;
+            handler.postDelayed(() -> {
+                if (imageMusic != created) return;
+                boolean playing;
+                try {
+                    playing = created.isPlaying();
+                } catch (Exception e) {
+                    playing = false;
+                }
+                if (playing || !wantPlay || userPaused) return;
+                releaseImageMusic();
+                retryImageMusicLater();
+            }, 3000L);
         } catch (Throwable t) {
             releaseImageMusic();
+            retryImageMusicLater();
         }
+    }
+
+    /**
+     * 图文背景音乐起不来时补一次：刚释放视频解码器/音频焦点还没还回来，
+     * MediaPlayer 这一下常失败，等一会儿重建就能响（最多两次，绝不无限重试）。
+     */
+    private void retryImageMusicLater() {
+        if (!isImagePost() || item == null || musicRetry >= 2) return;
+        musicRetry++;
+        handler.postDelayed(() -> {
+            if (!isImagePost() || item == null || imageMusic != null) return;
+            if (!wantPlay || userPaused) return;
+            startImageMusic();
+        }, 600L);
     }
 
     private void pauseImageMusic() {
@@ -3017,21 +3048,6 @@ public class VideoPage extends FrameLayout {
         if (mp == null) return;
         try { mp.stop(); } catch (Exception ignored) {}
         try { mp.release(); } catch (Exception ignored) {}
-    }
-
-    /** 图文没有音乐地址时补拉一次详情（同一条作品只补一次），拿到地址后再起播。 */
-    private void fetchImageMusicOnce() {
-        if (musicLookupDone || item == null || item.id.isEmpty()) return;
-        musicLookupDone = true;
-        final Aweme target = item;
-        final String id = target.id;
-        Async.run(() -> App.get().api().detail(id), (fresh, error) -> {
-            if (fresh == null || item != target || !isImagePost()) return;
-            if (fresh.musicUrl == null || fresh.musicUrl.isEmpty()) return;
-            target.musicUrl = fresh.musicUrl;
-            target.musicTitle = fresh.musicTitle;
-            if (wantPlay && !userPaused) startImageMusic();
-        });
     }
 
     /**
