@@ -244,10 +244,12 @@ public class MePage extends ShellPage {
         col.addView(header, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 22)));
         paintProfile();
 
-        // 2. 分区标签栏（无下划线，保持轻量化风格）
+        // 2. 分区标签栏
+        boolean touchTabs = Ui.hasTouch(c);
         LinearLayout tabRow = Ui.row(c);
-        tabRow.setGravity(Gravity.CENTER_VERTICAL);
+        tabRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
         tabRow.setClipChildren(false);
+        if (touchTabs) Ui.padding(tabRow, 4, 0, 4, 0);
         for (int i = 0; i < TAB_NAMES.length; i++) {
             if (!logged && i < 3) {
                 tabViews[i] = null;
@@ -257,13 +259,14 @@ public class MePage extends ShellPage {
             }
             FrameLayout tab = buildTab(c, i);
             tabViews[i] = tab;
-            // 等分整行宽度，菜单整体铺满
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
+            // 触摸版按文字宽度紧凑排（像抖音官方）；电视版等分铺满，遥控焦点更好找
+            LinearLayout.LayoutParams tlp = touchTabs
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, 38))
+                    : new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
             tabRow.addView(tab, tlp);
         }
-        // 触摸版标签铺到屏幕两边；电视版保留原来的左右留白（遥控焦点更好看）
-        int outTab = Ui.hasTouch(c) ? -Ui.dp(c, 56) : 0;
-        col.addView(tabRow, Ui.margin(-1, -2, outTab, 0, outTab, Ui.dp(c, 6)));
+        // 从左边缘起排，不再拉负边距去铺满
+        col.addView(tabRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
         tabSummary.setGravity(Gravity.RIGHT);
         tabSummary.setVisibility(View.GONE);
@@ -292,7 +295,8 @@ public class MePage extends ShellPage {
         tab.setContentDescription(TAB_NAMES[index]);
         tab.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(tab);
-        Ui.padding(tab, 18, 0, 18, 0);
+        boolean touch = Ui.hasTouch(c);
+        Ui.padding(tab, touch ? 13 : 18, 0, touch ? 13 : 18, 0);
 
         TextView label = Ui.text(c, TAB_NAMES[index], 15, Ui.TEXT_2, false);
         label.setSingleLine(true);
@@ -302,9 +306,10 @@ public class MePage extends ShellPage {
         tab.addView(label, lpLabel);
 
         View underline = new View(c);
-        // 下横条铺满整个 tab 宽度
+        // 触摸版是文字下面一条短横（抖音官方那种）；电视版铺满整格
         FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 3), Gravity.BOTTOM);
+                touch ? Ui.dp(c, 22) : ViewGroup.LayoutParams.MATCH_PARENT,
+                Ui.dp(c, 3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lpLine.bottomMargin = 0;
         tab.addView(underline, lpLine);
 
@@ -433,6 +438,7 @@ public class MePage extends ShellPage {
 
     private void paintTabs() {
         Context c = getContext();
+        boolean touch = Ui.hasTouch(c);
         for (int i = 0; i < tabViews.length; i++) {
             FrameLayout tab = tabViews[i];
             if (tab == null) continue;
@@ -440,17 +446,25 @@ public class MePage extends ShellPage {
             boolean active = i == activeTab;
             tab.setScaleX(1f);
             tab.setScaleY(1f);
-            if (focused) {
-                // 铺满后不再用胶囊底色，焦点用文字高亮 + 下横条表达
-                tab.setBackground(null);
+            tab.setBackground(null);
+            if (focused && !touch) {
+                // 电视版：焦点用文字高亮 + 下横条表达
                 tabLabels[i].setTextColor(Ui.TEXT);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                 if (tabLines[i] != null) {
                     tabLines[i].setBackground(Ui.round(c, Ui.TEXT, 2));
                     tabLines[i].setVisibility(View.VISIBLE);
                 }
+            } else if (touch) {
+                // 触摸版像抖音官方：未选中灰字+半透明白线，选中白字+黄线，线一直都在
+                tabLabels[i].setTextColor(active ? Ui.TEXT : Ui.TEXT_3);
+                tabLabels[i].setTypeface(Typeface.defaultFromStyle(
+                        active ? Typeface.BOLD : Typeface.NORMAL));
+                if (tabLines[i] != null) {
+                    tabLines[i].setBackground(Ui.round(c, active ? Ui.GOLD : 0x66FFFFFF, 2));
+                    tabLines[i].setVisibility(View.VISIBLE);
+                }
             } else {
-                tab.setBackground(null);
                 tabLabels[i].setTextColor(active ? Ui.ACCENT_TEXT : Ui.TEXT_3);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
@@ -522,8 +536,16 @@ public class MePage extends ShellPage {
 
         if (!loaded[tab] && !failed[tab]) {
             setTabSummary("");
-            // 骨架屏是给遥控器版的长加载兜底的；触摸版加载快，不放骨架，免得闪一下电视样式
-            if (!Ui.hasTouch(c)) contentHost.addView(Ui.skeletonGrid(c, 7, 2));
+            if (Ui.hasTouch(c)) {
+                // 触摸版不放骨架：用全软件统一的双球加载动画，居中一行
+                ink.pengfei.douyin.ui.DouyinLoader loader = new ink.pengfei.douyin.ui.DouyinLoader(c);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        Ui.dp(c, 34), Ui.dp(c, 34), Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+                lp.topMargin = Ui.dp(c, 44);
+                contentHost.addView(loader, lp);
+            } else {
+                contentHost.addView(Ui.skeletonGrid(c, 7, 2));
+            }
             return;
         }
 
