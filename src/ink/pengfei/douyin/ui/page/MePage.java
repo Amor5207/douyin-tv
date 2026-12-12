@@ -244,12 +244,11 @@ public class MePage extends ShellPage {
         col.addView(header, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 22)));
         paintProfile();
 
-        // 2. 分区标签栏
+        // 2. 分区标签栏：等分铺满整行（触摸版拉到屏幕两边，不留左右空）
         boolean touchTabs = Ui.hasTouch(c);
         LinearLayout tabRow = Ui.row(c);
-        tabRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        tabRow.setGravity(Gravity.CENTER_VERTICAL);
         tabRow.setClipChildren(false);
-        if (touchTabs) Ui.padding(tabRow, 4, 0, 4, 0);
         for (int i = 0; i < TAB_NAMES.length; i++) {
             if (!logged && i < 3) {
                 tabViews[i] = null;
@@ -259,14 +258,17 @@ public class MePage extends ShellPage {
             }
             FrameLayout tab = buildTab(c, i);
             tabViews[i] = tab;
-            // 触摸版按文字宽度紧凑排（像抖音官方）；电视版等分铺满，遥控焦点更好找
-            LinearLayout.LayoutParams tlp = touchTabs
-                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, 38))
-                    : new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f);
-            tabRow.addView(tab, tlp);
+            tabRow.addView(tab, new LinearLayout.LayoutParams(0, Ui.dp(c, 38), 1f));
         }
-        // 从左边缘起排，不再拉负边距去铺满
-        col.addView(tabRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
+        // 触摸版用负边距把整行顶到屏幕两边；电视版保留左右留白
+        int outTab = touchTabs ? -Ui.dp(c, 56) : 0;
+        col.addView(tabRow, Ui.margin(-1, -2, outTab, 0, outTab, Ui.dp(c, 6)));
+        if (touchTabs) {
+            // 整栏底下一条贯穿的细白线，默认就显示；选中的黄线压在上面
+            View divider = new View(c);
+            divider.setBackgroundColor(0x26FFFFFF);
+            col.addView(divider, Ui.margin(-1, Ui.dp(c, 1), 0, 0, 0, Ui.dp(c, 10)));
+        }
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
         tabSummary.setGravity(Gravity.RIGHT);
         tabSummary.setVisibility(View.GONE);
@@ -295,8 +297,7 @@ public class MePage extends ShellPage {
         tab.setContentDescription(TAB_NAMES[index]);
         tab.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(tab);
-        boolean touch = Ui.hasTouch(c);
-        Ui.padding(tab, touch ? 13 : 18, 0, touch ? 13 : 18, 0);
+        Ui.padding(tab, 18, 0, 18, 0);
 
         TextView label = Ui.text(c, TAB_NAMES[index], 15, Ui.TEXT_2, false);
         label.setSingleLine(true);
@@ -306,10 +307,9 @@ public class MePage extends ShellPage {
         tab.addView(label, lpLabel);
 
         View underline = new View(c);
-        // 触摸版是文字下面一条短横（抖音官方那种）；电视版铺满整格
+        // 下横条铺满整格，选中才显（黄色）
         FrameLayout.LayoutParams lpLine = new FrameLayout.LayoutParams(
-                touch ? Ui.dp(c, 22) : ViewGroup.LayoutParams.MATCH_PARENT,
-                Ui.dp(c, 3), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 3), Gravity.BOTTOM);
         lpLine.bottomMargin = 0;
         tab.addView(underline, lpLine);
 
@@ -456,13 +456,13 @@ public class MePage extends ShellPage {
                     tabLines[i].setVisibility(View.VISIBLE);
                 }
             } else if (touch) {
-                // 触摸版像抖音官方：未选中灰字+半透明白线，选中白字+黄线，线一直都在
+                // 触摸版像抖音官方：选中白字 + 黄线，未选中灰字无线（整栏那条细白线是分隔线）
                 tabLabels[i].setTextColor(active ? Ui.TEXT : Ui.TEXT_3);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackground(Ui.round(c, active ? Ui.GOLD : 0x66FFFFFF, 2));
-                    tabLines[i].setVisibility(View.VISIBLE);
+                    tabLines[i].setBackground(Ui.round(c, Ui.GOLD, 2));
+                    tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
                 }
             } else {
                 tabLabels[i].setTextColor(active ? Ui.ACCENT_TEXT : Ui.TEXT_3);
