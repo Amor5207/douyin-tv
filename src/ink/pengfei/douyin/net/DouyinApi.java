@@ -578,6 +578,58 @@ public final class DouyinApi {
         return liveList("/webcast/feed/", count, true);
     }
 
+    /**
+     * 关注流：登录态接口，只返回自己关注的人发的视频。
+     * 参数和推荐流同源，端点换成 follow/feed，签名走 ticket-guard（未登录请求必被打回）。
+     */
+    public List<Aweme> followFeed(int count) throws IOException {
+        if (!loggedIn()) return Collections.emptyList();
+        bootstrap();
+        Map<String, String> p = base();
+        p.put("count", String.valueOf(Math.max(count, 10)));
+        p.put("offset", "0");
+        p.put("type", "0");
+        p.put("max_cursor", "0");
+        p.put("min_cursor", "0");
+        p.put("refresh_index", "1");
+        p.put("video_type_select", "1");
+        p.put("aweme_publish_time", "0");
+        p.put("pull_type", "0");
+        p.put("filterGids", "");
+        p.put("need_toutiao_switch", "0");
+        p.put("tag_id", "");
+        p.put("music_id", "");
+        p.put("msToken", cookies.get("msToken"));
+        Http.Resp r = getAuthedJson(HOST, "/aweme/v1/web/follow/feed/", p, HOST + "/");
+        String body = r == null ? null : r.text;
+        if (body == null || body.trim().isEmpty()) {
+            Diag.w("follow", "empty body HTTP " + (r == null ? -1 : r.status));
+            return Collections.emptyList();
+        }
+        JSONArray arr = null;
+        try {
+            JSONObject o = new JSONObject(body);
+            arr = o.optJSONArray("aweme_list");
+            if (arr == null) arr = o.optJSONArray("data");
+            int code = o.optInt("status_code", 0);
+            if (code != 0) Diag.w("follow", "status_code=" + code + " msg=" + o.optString("status_msg"));
+        } catch (Exception e) {
+            try {
+                arr = new JSONArray(body);
+            } catch (Exception ignored) {
+                return Collections.emptyList();
+            }
+        }
+        List<Aweme> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Aweme a : Aweme.list(arr)) {
+            if (!a.playable() || a.images) continue;
+            if (seen.add(a.id)) out.add(a);
+        }
+        Diag.i("follow", "raw=" + (arr == null ? 0 : arr.length()) + " playable=" + out.size());
+        return out;
+    }
+
     public List<LiveRoom> liveFollowing(int count) throws IOException {
         return liveList("/webcast/web/feed/follow/", count, false);
     }

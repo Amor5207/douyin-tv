@@ -53,6 +53,7 @@ public class FeedView extends FrameLayout {
     private final List<Aweme> items = new ArrayList<>();
     private final Set<String> sessionIds = new HashSet<>();
     private boolean dedupWithStore;
+    private boolean preloadEnabled = true;
     private String lastWatchedId;
     private boolean lastWatchedFinished;
     private final VideoPage[] pages = new VideoPage[2];
@@ -249,7 +250,7 @@ public class FeedView extends FrameLayout {
 
     private void schedulePreloadAround(final int at) {
         cancelPendingPreload();
-        if (at < 0 || items.isEmpty() || !playbackEnabled) return;
+        if (!preloadEnabled || at < 0 || items.isEmpty() || !playbackEnabled) return;
         pendingPreload = () -> {
             pendingPreload = null;
             if (!isAttachedToWindow() || !playbackEnabled || transitioning || index != at) return;
@@ -261,7 +262,7 @@ public class FeedView extends FrameLayout {
     }
 
     private void preloadAround(int at) {
-        if (at < 0 || items.isEmpty() || !playbackEnabled) return;
+        if (!preloadEnabled || at < 0 || items.isEmpty() || !playbackEnabled) return;
         VideoPage cur = pages[curSlot];
         if (cur == null || !cur.hasRenderedFrame()) return;
         // 门限只有一道：当前这条自己都要见底了，封面和片段一律先不取
@@ -317,6 +318,14 @@ public class FeedView extends FrameLayout {
 
     public void setFilterSeenFromStore(boolean enabled) {
         dedupWithStore = enabled;
+    }
+
+    /**
+     * 关掉预载：关注流按需拉，不替用户提前吃带宽。
+     * 只是不发预载请求，当前这条该缓冲的还是照常缓冲。
+     */
+    public void setPreloadEnabled(boolean enabled) {
+        this.preloadEnabled = enabled;
     }
 
     public Set<String> sessionItemIds() {
