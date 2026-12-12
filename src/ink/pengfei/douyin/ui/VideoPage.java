@@ -181,9 +181,6 @@ public class VideoPage extends FrameLayout {
     private boolean renderedFirstFrame;
     /** 图文作品的当前图片序号（视频作品恒为 0）。 */
     private int imageIndex;
-    /** 图文跟手滑动的相邻图（只有手指真正拖起来才创建，静止时不存在这个 View）。 */
-    private android.widget.ImageView imageNext;
-    private int imageNextIndex = -1;
     /** 图文背景音乐：只在图文作品里存在，视频一律不用。 */
     private android.media.MediaPlayer imageMusic;
     private boolean failed;
@@ -1537,12 +1534,8 @@ public class VideoPage extends FrameLayout {
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
         imageIndex = 0;
-        // 换作品：把上一条图文的邻图与背景音乐一起收掉，免得串声
-        if (imageNext != null) clearImageNeighbor();
-        if (a != null && a.images) {
-            coverView.animate().cancel();
-            coverView.setTranslationX(0f);
-        }
+        // 换作品：把上一条图文的分段条与背景音乐一起收掉，免得串声
+        if (imageDots != null) imageDots.setVisibility(GONE);
         if (imageMusic != null) releaseImageMusic();
         danmakuGeneration++;
         danmakuTimeline.clear();
@@ -1850,6 +1843,12 @@ public class VideoPage extends FrameLayout {
         Async.run(() -> App.get().api().detail(target.id), (fresh, err) -> {
             if (released || item != target || itemGeneration != gen) return;
             if (fresh != null) {
+                // 详情带回的统计补回当前条目：本地缓存常只存了点赞数，评论/转发不能丢
+                target.commentCount = fresh.commentCount;
+                target.shareCount = fresh.shareCount;
+                if (fresh.diggCount > 0) target.diggCount = fresh.diggCount;
+                if (commentLabel != null) commentLabel.setLabelText(Ui.count(target.commentCount));
+                if (shareLabel != null) shareLabel.setLabelText(Ui.count(target.shareCount));
                 List<String> refreshed = fresh.playCandidates(q);
                 if (!refreshed.isEmpty()) {
                     target.copyStreamsFrom(fresh);
@@ -2762,7 +2761,7 @@ public class VideoPage extends FrameLayout {
         return item == null ? 0 : item.imageUrls.size();
     }
 
-    /** 左右切图（遥控器/键盘用）。返回 false 表示已经到头，交给上层决定要不要切下一条。 */
+    /** 左右切图（遥控器/触摸/键盘共用）。返回 false 表示已经到头，交给上层决定要不要切下一条。 */
     public boolean imageStep(int dir) {
         if (!isImagePost() || dir == 0) return false;
         int count = item.imageUrls.size();
@@ -2773,133 +2772,50 @@ public class VideoPage extends FrameLayout {
         return true;
     }
 
-    private float imageLayerWidth() {
-        int w = getWidth();
-        return w > 0 ? w : 1080f;
+    // -------------------------------------------------- 图文分段进度条
+
+    /** 底部常驻的分段进度条：几张图分几段，当前段亮色，不随控制层隐藏。 */
+    private android.widget.LinearLayout imageDots;
+
+    private void buildImageDots() {
+        if (imageDots != null) return;
+        imageDots = new android.widget.LinearLayout(getContext());
+        imageDots.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        imageDots.setGravity(Gravity.CENTER);
+        imageDots.setVisibility(GONE);
+        addView(imageDots, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        ((android.widget.FrameLayout.LayoutParams) imageDots.getLayoutParams()).bottomMargin = Ui.dp(getContext(), 96);
     }
 
-    /** 手指按下：把上一次的回弹/过渡动画停住，从当前状态接手。 */
-    public void imageDragBegin() {
-        if (!isImagePost()) return;
-        coverView.animate().cancel();
-        if (imageNext != null) imageNext.animate().cancel();
-    }
-
-    /**
-     * 图文跟手：手指往哪儿走图就往哪儿走，相邻那张从侧面推入。
-     * 全程只改 translationX（GPU 平移，不重新布局、不解码），静止时相邻视图会被移除。
-     */
-    public void imageDrag(float dx) {
-        if (!isImagePost() || item.imageUrls.isEmpty()) return;
-        float w = imageLayerWidth();
-        int count = item.imageUrls.size();
-        float d = dx;
-        // 到头了给一点阻尼，手感上知道没图了
-        if ((d < 0 && imageIndex + 1 >= count) || (d > 0 && imageIndex <= 0)) d *= 0.28f;
-        if (d > w) d = w;
-        else if (d < -w) d = -w;
-        coverView.setTranslationX(d);
-        if (Math.abs(d) < 8f) {
-            clearImageNeighbor();
+    /** 图文摆图后重建/刷新分段条。 */
+    private void refreshImageDots() {
+        if (!isImagePost()) {
+            if (imageDots != null) imageDots.setVisibility(GONE);
             return;
         }
-        int idx = d < 0 ? imageIndex + 1 : imageIndex - 1;
-        if (idx < 0 || idx >= count) {
-            clearImageNeighbor();
-            return;
-        }
-        ensureImageNeighbor(idx, d < 0 ? w + d : -w + d);
-    }
-
-    /** 松手：超过 1/6 屏宽就定格到下一张，否则回弹。只做位移动画 + 一次 drawable 交接。 */
-    public void imageDragEnd(float dx) {
-        if (!isImagePost()) return;
-        float w = imageLayerWidth();
+        buildImageDots();
         int count = item.imageUrls.size();
-        int dir = Math.abs(dx) > w * 0.16f ? (dx < 0 ? 1 : -1) : 0;
-        if (imageIndex + dir < 0 || imageIndex + dir >= count) dir = 0;
-        if (dir == 0) {
-            coverView.animate().translationX(0f).setDuration(150).start();
-            if (imageNext != null) {
-                final android.widget.ImageView nxt = imageNext;
-                nxt.animate().translationX(dx < 0 ? w : -w).setDuration(150)
-                        .withEndAction(new Runnable() {
-                            @Override public void run() { clearImageNeighbor(); }
-                        }).start();
+        if (imageDots.getChildCount() != count) {
+            imageDots.removeAllViews();
+            int segW = Ui.dp(getContext(), 12);
+            int segH = Ui.dp(getContext(), 2);
+            int gap = Ui.dp(getContext(), 4);
+            for (int i = 0; i < count; i++) {
+                android.view.View seg = new android.view.View(getContext());
+                android.widget.LinearLayout.LayoutParams lp =
+                        new android.widget.LinearLayout.LayoutParams(segW, segH);
+                lp.leftMargin = i == 0 ? 0 : gap;
+                seg.setLayoutParams(lp);
+                imageDots.addView(seg);
             }
-            return;
         }
-        final int target = imageIndex + dir;
-        final android.widget.ImageView nxt = imageNext;
-        coverView.animate().translationX(dir > 0 ? -w : w).setDuration(160).start();
-        if (nxt == null || imageNextIndex != target) {
-            // 拖太快邻图还没挂上：当前图直接归位再换，宁可不跟手也不要闪
-            coverView.animate().cancel();
-            coverView.setTranslationX(0f);
-            imageIndex = target;
-            clearImageNeighbor();
-            showImageFrame();
-            return;
+        for (int i = 0; i < count; i++) {
+            android.view.View seg = imageDots.getChildAt(i);
+            boolean active = i == imageIndex;
+            seg.setBackgroundColor(active ? 0xFFFFFFFF : 0x55FFFFFF);
         }
-        imageIndex = target;
-        final long gen = itemGeneration;
-        nxt.animate().translationX(0f).setDuration(160).withEndAction(new Runnable() {
-            @Override public void run() {
-                if (gen != itemGeneration) return;
-                // 邻图已经解好码了，直接把这张搬到封面层：同一帧交接，不会黑一下
-                android.graphics.drawable.Drawable shot = nxt.getDrawable();
-                Object tag = nxt.getTag();
-                imageNext = null;
-                imageNextIndex = -1;
-                nxt.setImageDrawable(null);
-                nxt.setTag(null);
-                removeView(nxt);
-                coverView.animate().cancel();
-                coverView.setTranslationX(0f);
-                coverView.setAlpha(1f);
-                coverView.setVisibility(VISIBLE);
-                coverView.setImageDrawable(shot);
-                coverView.setTag(tag);
-                afterImageSwap();
-            }
-        }).start();
-    }
-
-    private void ensureImageNeighbor(int idx, float x) {
-        if (imageNext == null) {
-            imageNext = new android.widget.ImageView(getContext());
-            imageNext.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            imageNext.setBackgroundColor(Color.BLACK);
-            addView(imageNext, indexOfChild(coverView) + 1,
-                    new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        }
-        if (imageNextIndex != idx) {
-            imageNextIndex = idx;
-            imageNext.setTag(null);
-            imageNext.setImageDrawable(null);
-            ink.pengfei.douyin.util.Images.load(item.imageUrls.get(idx), imageNext, 1600, 0);
-        }
-        imageNext.setVisibility(VISIBLE);
-        imageNext.setTranslationX(x);
-    }
-
-    private void clearImageNeighbor() {
-        if (imageNext == null) return;
-        if (imageNext.getVisibility() != GONE) {
-            imageNext.animate().cancel();
-            imageNext.setTranslationX(0f);
-            imageNext.setVisibility(GONE);
-        }
-        imageNextIndex = -1;
-    }
-
-    /** 换图后只更新页码和预取，不重新解码刚显示的那张。 */
-    private void afterImageSwap() {
-        int count = item.imageUrls.size();
-        time.setText((imageIndex + 1) + " / " + count + mixSuffix);
-        if (imageIndex + 1 < count) {
-            ink.pengfei.douyin.util.Images.preload(item.imageUrls.get(imageIndex + 1), 1600);
-        }
+        imageDots.setVisibility(VISIBLE);
     }
 
     // -------------------------------------------------- 图文背景音乐
@@ -2968,7 +2884,6 @@ public class VideoPage extends FrameLayout {
         String url = item.imageUrls.get(imageIndex);
         renderedFirstFrame = true;
         prepared = true;
-        clearImageNeighbor();
         coverView.animate().cancel();
         coverView.setTranslationX(0f);
         coverView.setAlpha(1f);
@@ -2976,6 +2891,7 @@ public class VideoPage extends FrameLayout {
         coverView.setTag(url);
         ink.pengfei.douyin.util.Images.load(url, coverView, 1600, 0);
         hideLoadingSpinner();
+        refreshImageDots();
         // 进度条对图文没有意义，直接收掉；时间位置改成页码
         if (seek != null) {
             seek.setVisibility(INVISIBLE);
@@ -3117,7 +3033,7 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
         releaseImageMusic();
-        clearImageNeighbor();
+        if (imageDots != null) imageDots.setVisibility(GONE);
         danmaku.clear();
     }
 

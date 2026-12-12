@@ -417,9 +417,9 @@ public class SearchPage extends ShellPage {
         List<CardGrid.Card> out = new ArrayList<>();
         for (int i = from; i < list.size(); i++) {
             Aweme a = list.get(i);
-            String dur = a.durationMs > 0 ? VideoPage.fmt(a.durationMs) : "";
-            CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc, dur);
-            if (a.diggCount > 0) card.topBadge = "♥ " + Ui.count(a.diggCount);
+            String badge = a.diggCount > 0 ? "♥ " + Ui.count(a.diggCount) : "";
+            CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc, badge);
+            card.topBadge = "";
             card.subtitle = (a.authorName != null && !a.authorName.isEmpty()) ? ("@" + a.authorName) : "";
             card.payload = i;
             out.add(card);

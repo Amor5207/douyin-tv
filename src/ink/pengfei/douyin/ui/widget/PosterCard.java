@@ -66,8 +66,8 @@ public class PosterCard extends LinearLayout {
         topBadge = makeCornerBadge(c, Gravity.TOP | Gravity.LEFT);
         frame.addView(topBadge, badgeParams(c, Gravity.TOP | Gravity.LEFT));
 
-        badge = makeCornerBadge(c, Gravity.BOTTOM | Gravity.RIGHT);
-        frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.RIGHT));
+        badge = makeCornerBadge(c, Gravity.BOTTOM | Gravity.LEFT);
+        frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.LEFT));
 
         titleView = Ui.text(c, "", 14, Ui.TEXT_2, false);
         titleView.setSingleLine(true);

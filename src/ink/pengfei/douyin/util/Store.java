@@ -115,6 +115,9 @@ public final class Store {
             a.videoUri = o.optString("uri");
             a.userDigged = o.optInt("userDigged");
             a.diggCount = o.optLong("diggCount");
+            // 评论/转发数也要随作品一起存，否则从最近观看、喜欢列表点进去会显示 0
+            a.commentCount = o.optLong("commentCount");
+            a.shareCount = o.optLong("shareCount");
             JSONArray urls = o.optJSONArray("urls");
             if (urls != null) {
                 for (int k = 0; k < urls.length(); k++) a.playUrls.add(urls.optString(k));
@@ -163,6 +166,8 @@ public final class Store {
         o.put("uri", a.videoUri);
         o.put("userDigged", a.userDigged);
         o.put("diggCount", a.diggCount);
+        o.put("commentCount", a.commentCount);
+        o.put("shareCount", a.shareCount);
         JSONArray urls = new JSONArray();
         for (int i = 0; i < Math.min(a.playUrls.size(), 3); i++) urls.put(a.playUrls.get(i));
         o.put("urls", urls);

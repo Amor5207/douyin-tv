@@ -584,7 +584,8 @@ public class MePage extends ShellPage {
         List<CardGrid.Card> entries = new ArrayList<>();
         for (int i = from; i < data.size(); i++) {
             Aweme item = data.get(i);
-            String badge = item.durationMs > 0 ? VideoPage.fmt(item.durationMs) : "";
+            // 卡片左下角统一显示点赞数，不再显示时长
+            String badge = item.diggCount > 0 ? "♥ " + Ui.count(item.diggCount) : "";
             CardGrid.Card entry = new CardGrid.Card(item.id, item.poster(), item.desc, badge);
             entry.payload = i;
             entry.subtitle = "";

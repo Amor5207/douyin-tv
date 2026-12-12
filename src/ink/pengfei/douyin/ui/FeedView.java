@@ -73,6 +73,8 @@ public class FeedView extends FrameLayout {
     private boolean longMenuOpened;
     private long lastTapAt;
     private float downX, downY;
+    /** 图文左右切图的基准位移：超过一步切一张，基准归零，一次拖动只切一张。 */
+    private float imageBaseX;
     private boolean tapCandidate;
 
     private FrameLayout menu;
@@ -627,7 +629,7 @@ public class FeedView extends FrameLayout {
                 touchMode = TOUCH_IDLE;
                 longSpeedOn = false;
                 lastSeekAt = 0;
-                if (page != null) page.imageDragBegin();
+                imageBaseX = touchDownX;
                 if (!hasFocus()) requestFocus();
                 // 长按 300ms 才倍速，避免轻点误触
                 handler.removeCallbacks(longSpeedTask);
@@ -655,8 +657,15 @@ public class FeedView extends FrameLayout {
                     }
                 }
                 if (touchMode == TOUCH_SEEK && page != null && page.isImagePost()) {
-                    // 图文：整张跟手平移，邻图从侧面推入，不涉及播放器 seek
-                    page.imageDrag(dx);
+                    // 图文：左右滑一张一切，一次拖动只切一张，不连跳
+                    float step = Ui.dp(this, 48);
+                    if (dx - imageBaseX > step) {
+                        page.imageStep(-1);
+                        imageBaseX = dx;
+                    } else if (dx - imageBaseX < -step) {
+                        page.imageStep(1);
+                        imageBaseX = dx;
+                    }
                 } else if (touchMode == TOUCH_SEEK && page != null && seekSpan > 0) {
                     // 拖动全程约 0.85 个屏宽对应整段视频，细节区域更跟手
                     long target = (long) (seekBasePos + dx / Math.max(1f, getWidth() * 0.85f) * seekSpan);
@@ -687,12 +696,6 @@ public class FeedView extends FrameLayout {
                     return true;
                 }
                 if (touchMode == TOUCH_SEEK) {
-                    if (page != null && page.isImagePost()) {
-                        // 图文：松手才决定停在哪一张（拖动中不切，全程只跟手）
-                        page.imageDragEnd(dx);
-                        touchMode = TOUCH_IDLE;
-                        return true;
-                    }
                     if (page != null && seekSpan > 0) {
                         long target = (long) (seekBasePos + dx / Math.max(1f, getWidth() * 0.85f) * seekSpan);
                         target = Math.max(0, Math.min(seekSpan, target));
@@ -729,9 +732,6 @@ public class FeedView extends FrameLayout {
                 hideSpeedHud();
                 if (touchMode == TOUCH_VERT && page != null) {
                     page.animate().translationY(0f).setDuration(150).start();
-                }
-                if (touchMode == TOUCH_SEEK && page != null && page.isImagePost()) {
-                    page.imageDragEnd(0f);
                 }
                 touchMode = TOUCH_IDLE;
                 return true;

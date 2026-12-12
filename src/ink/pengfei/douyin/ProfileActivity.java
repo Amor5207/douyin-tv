@@ -307,6 +307,7 @@ public class ProfileActivity extends Activity {
             for (int i = 0; i < posts.size(); i++) {
                 Aweme a = posts.get(i);
                 CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc);
+                card.badge = a.diggCount > 0 ? "♥ " + Ui.count(a.diggCount) : "";
                 card.subtitle = "";
                 card.payload = i;
                 cards.add(card);
@@ -411,6 +412,7 @@ public class ProfileActivity extends Activity {
             posts.add(a);
             added.add(a);
             CardGrid.Card card = new CardGrid.Card(a.id, a.poster(), a.desc);
+            card.badge = a.diggCount > 0 ? "♥ " + Ui.count(a.diggCount) : "";
             card.subtitle = "";
             card.payload = idx;
             cards.add(card);
