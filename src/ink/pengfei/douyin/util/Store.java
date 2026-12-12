@@ -119,6 +119,14 @@ public final class Store {
             if (urls != null) {
                 for (int k = 0; k < urls.length(); k++) a.playUrls.add(urls.optString(k));
             }
+            JSONArray imgs = o.optJSONArray("images");
+            if (imgs != null) {
+                for (int k = 0; k < imgs.length(); k++) {
+                    String u = imgs.optString(k);
+                    if (!u.isEmpty()) a.imageUrls.add(u);
+                }
+                a.images = !a.imageUrls.isEmpty();
+            }
             if (!a.id.isEmpty()) out.add(a);
         }
         return out;
@@ -155,6 +163,12 @@ public final class Store {
         JSONArray urls = new JSONArray();
         for (int i = 0; i < Math.min(a.playUrls.size(), 3); i++) urls.put(a.playUrls.get(i));
         o.put("urls", urls);
+        // 图文也要能从最近观看 / 收藏重新打开，最多存 9 张，别把 prefs 撑大
+        if (a.images && !a.imageUrls.isEmpty()) {
+            JSONArray imgs = new JSONArray();
+            for (int i = 0; i < Math.min(a.imageUrls.size(), 9); i++) imgs.put(a.imageUrls.get(i));
+            o.put("images", imgs);
+        }
         return o;
     }
 
@@ -371,6 +385,15 @@ public final class Store {
 
     public void setDanmakuOn(boolean value) {
         prefs.edit().putBoolean("dm_on", value).putBoolean("dm_seeded", true).apply();
+    }
+
+    /** 播放流（推荐/关注）里是否放图文作品，默认关闭：图文不占解码器，但会改变流的长度构成。 */
+    public boolean imagesInFeed() {
+        return prefs.getBoolean("img_feed", false);
+    }
+
+    public void setImagesInFeed(boolean value) {
+        prefs.edit().putBoolean("img_feed", value).apply();
     }
 
     public int danmakuSpeed() {

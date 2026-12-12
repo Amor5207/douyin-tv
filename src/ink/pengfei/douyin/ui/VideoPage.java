@@ -179,6 +179,8 @@ public class VideoPage extends FrameLayout {
     /** 触摸屏长按临时倍速（0 = 用设置里的倍速）。 */
     private float tempSpeed;
     private boolean renderedFirstFrame;
+    /** 图文作品的当前图片序号（视频作品恒为 0）。 */
+    private int imageIndex;
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
@@ -1529,6 +1531,7 @@ public class VideoPage extends FrameLayout {
         if (hasMix && a.mixId != null && !a.mixId.equals(mixLoadedId)) mixItems.clear();
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
+        imageIndex = 0;
         danmakuGeneration++;
         danmakuTimeline.clear();
         danmakuSeen.clear();
@@ -1558,6 +1561,11 @@ public class VideoPage extends FrameLayout {
         if (urls.size() > 1) urls = PlayRoute.sort(urls);
         paintCenterToggle();
         if (!autoPlay) return;
+        if (a != null && a.images && !a.imageUrls.isEmpty()) {
+            // 图文：直接摆图，不进播放器流程（不探测、不建解码器）
+            showImageFrame();
+            return;
+        }
         scheduleLoadingSpinner();
         if (!urls.isEmpty()) {
             probeThenOpen(itemGeneration);
@@ -2240,6 +2248,11 @@ public class VideoPage extends FrameLayout {
     };
 
     public void play() {
+        // 图文：没有播放器也没有起播静默期，直接把图摆出来
+        if (isImagePost()) {
+            playNow();
+            return;
+        }
         // 静默期内不再往下走，起播由 quietWatch 负责触发
         if (quietActive) return;
         // 触屏版：从后台回来时控制层要还在（后台只该停播放，不该收起菜单）
@@ -2262,6 +2275,23 @@ public class VideoPage extends FrameLayout {
     }
 
     private void playNow() {
+        if (isImagePost()) {
+            // 图文走独立分支：不建播放器、不拉视频流，只把第 0 张图显示出来
+            wantPlay = true;
+            userPaused = false;
+            standbyMode = false;
+            releasePlayer();
+            urls.clear();
+            paintCenterToggle();
+            if (item != null) {
+                App.get().api().applyKnownLike(item);
+                setDigg(item.diggCount, item.userDigged == 1);
+            }
+            showImageFrame();
+            danmaku.setPaused(false);
+            if (chromeVisible) resetChromeTimeout();
+            return;
+        }
         boolean wasStandby = standbyMode;
         standbyMode = false;
         wantPlay = true;
@@ -2425,6 +2455,13 @@ public class VideoPage extends FrameLayout {
     /** 切换播放条显示方式后立即生效。 */
     public void applyChromeSettings() {
         if (seekFlashActive) return;   // 快进提示还在亮，等它自己收
+        if (isImagePost()) {
+            // 图文没有进度可言，任何模式下都不显示进度条
+            seek.animate().cancel();
+            seek.setAlpha(0f);
+            seek.setVisibility(INVISIBLE);
+            return;
+        }
         int mode = seekMode();
         seek.animate().cancel();
         if (mode == 1) {
@@ -2445,7 +2482,7 @@ public class VideoPage extends FrameLayout {
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
         for (View v : chromeGroup()) {
-            if (v == seek && seekFlashActive) continue;   // 快进提示正亮着，别被控制层同步掐掉
+            if (v == seek && (seekFlashActive || isImagePost())) continue;
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -2689,10 +2726,63 @@ public class VideoPage extends FrameLayout {
     }
 
     public boolean isPlaying() {
+        if (isImagePost()) return wantPlay && !userPaused;
         try {
             return player != null && player.isPlaying();
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    // ---------------------------------------------------------------- 图文作品
+
+    /** 图文作品：只用封面 ImageView 显示，不建解码器、不下载视频流。 */
+    public boolean isImagePost() {
+        return item != null && item.images && !item.imageUrls.isEmpty();
+    }
+
+    public int imageCount() {
+        return item == null ? 0 : item.imageUrls.size();
+    }
+
+    /** 左右切图。返回 false 表示已经到头，交给上层决定要不要切下一条。 */
+    public boolean imageStep(int dir) {
+        if (!isImagePost() || dir == 0) return false;
+        int count = item.imageUrls.size();
+        int next = imageIndex + dir;
+        if (next < 0 || next >= count) return false;
+        imageIndex = next;
+        showImageFrame();
+        return true;
+    }
+
+    /**
+     * 摆当前这张图。复用封面那层 ImageView：它已经是全屏 FIT_CENTER + 黑底，
+     * 图文正好是同一种呈现，不再额外加视图，也就没有额外绘制开销。
+     */
+    private void showImageFrame() {
+        if (!isImagePost()) return;
+        int count = item.imageUrls.size();
+        if (imageIndex < 0) imageIndex = 0;
+        if (imageIndex >= count) imageIndex = count - 1;
+        String url = item.imageUrls.get(imageIndex);
+        renderedFirstFrame = true;
+        prepared = true;
+        coverView.animate().cancel();
+        coverView.setAlpha(1f);
+        coverView.setVisibility(VISIBLE);
+        coverView.setTag(url);
+        ink.pengfei.douyin.util.Images.load(url, coverView, 1600, 0);
+        hideLoadingSpinner();
+        // 进度条对图文没有意义，直接收掉；时间位置改成页码
+        if (seek != null) {
+            seek.setVisibility(INVISIBLE);
+            seek.setAlpha(0f);
+        }
+        time.setText((imageIndex + 1) + " / " + count + mixSuffix);
+        // 只预取下一张图（一两百 KB 的静态图，走图片缓存，不占播放带宽）
+        if (imageIndex + 1 < count) {
+            ink.pengfei.douyin.util.Images.preload(item.imageUrls.get(imageIndex + 1), 1600);
         }
     }
 

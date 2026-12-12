@@ -73,6 +73,8 @@ public class FeedView extends FrameLayout {
     private boolean longMenuOpened;
     private long lastTapAt;
     private float downX, downY;
+    /** 图文左右滑动切图的基准位移（触发一张后重新计基准）。 */
+    private float imageLastDx;
     private boolean tapCandidate;
 
     private FrameLayout menu;
@@ -280,6 +282,11 @@ public class FeedView extends FrameLayout {
         }
         if (!App.get().store().preload() || at + 1 >= items.size()) return;
         Aweme next = items.get(at + 1);
+        if (next.images && !next.imageUrls.isEmpty()) {
+            // 图文不占播放带宽，只预取第一张图，切过去不用等
+            ink.pengfei.douyin.util.Images.preload(next.imageUrls.get(0), 1600);
+            return;
+        }
         if (ahead < preloadHeadroomMs()) {
             // 缓冲不算厚：只给下一条垫最小一份（低端 512KB / 正常 1MB）。
             // 以前这里是直接不垫，结果切过去从零开始拉，看着比现在更慢。
@@ -501,6 +508,11 @@ public class FeedView extends FrameLayout {
                     handler.postDelayed(dismissSeek, 700);
                     if (curPage != null && curPage.isChromeVisible()) curPage.resetChromeTimeout();
                 } else if (!event.isCanceled() && curPage != null) {
+                    if (curPage.isImagePost()) {
+                        // 图文：左右键逐张切换，到头就停住（不切下一条，避免手误刷走）
+                        curPage.imageStep(dir);
+                        return true;
+                    }
                     if (!curPage.isChromeVisible()) {
                         // 控制层收着的时候左右键直接快退/快进 5 秒，不再只是唤出右栏
                         long target = curPage.nudgeSeek(dir);
@@ -616,6 +628,7 @@ public class FeedView extends FrameLayout {
                 touchMode = TOUCH_IDLE;
                 longSpeedOn = false;
                 lastSeekAt = 0;
+                imageLastDx = 0f;
                 if (!hasFocus()) requestFocus();
                 // 长按 300ms 才倍速，避免轻点误触
                 handler.removeCallbacks(longSpeedTask);
@@ -634,15 +647,25 @@ public class FeedView extends FrameLayout {
                             seekSpan = page.duration();
                             seekBasePos = page.position();
                             seekResume = page.isPlaying();
-                            // 静默暂停：不用 pause()，否则会顺手把整层控制弹出来
-                            if (seekResume) page.pauseSilently();
+                            // 静默暂停：不用 pause()，否则会顺手把整层控制弹出来；图文没有播放器不用停
+                            if (seekResume && !page.isImagePost()) page.pauseSilently();
                         }
                     } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
                         cancelTempSpeed();
                         touchMode = TOUCH_VERT;
                     }
                 }
-                if (touchMode == TOUCH_SEEK && page != null && seekSpan > 0) {
+                if (touchMode == TOUCH_SEEK && page != null && page.isImagePost()) {
+                    // 图文：左右滑动按张切换（每 48dp 一张），不涉及播放器 seek
+                    float step = Ui.dp(this, 48);
+                    if (dx - imageLastDx > step) {
+                        page.imageStep(-1);
+                        imageLastDx = dx;
+                    } else if (dx - imageLastDx < -step) {
+                        page.imageStep(1);
+                        imageLastDx = dx;
+                    }
+                } else if (touchMode == TOUCH_SEEK && page != null && seekSpan > 0) {
                     // 拖动全程约 0.85 个屏宽对应整段视频，细节区域更跟手
                     long target = (long) (seekBasePos + dx / Math.max(1f, getWidth() * 0.85f) * seekSpan);
                     target = Math.max(0, Math.min(seekSpan, target));

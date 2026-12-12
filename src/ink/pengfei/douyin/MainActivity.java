@@ -557,9 +557,9 @@ public class MainActivity extends Activity implements FeedView.Host {
     private FeedView followFeed() {
         if (followFeed != null) return followFeed;
         followFeed = new FeedView(this);
-        // 关注流不该按「看过」去重：一共就这些人，去重几次就空了；也不预载，按需拉
+        // 关注流不该按「看过」去重：一共就这些人，去重几次就空了。
+        // 预载和推荐流一样（首帧出来后延迟预载下一条），不再单独关掉。
         followFeed.setFilterSeenFromStore(false);
-        followFeed.setPreloadEnabled(false);
         followFeed.setHost(this);
         followFeed.setFullscreen(true);
         followFeed.setVisibility(View.GONE);
@@ -879,6 +879,16 @@ public class MainActivity extends Activity implements FeedView.Host {
             @Override public void refreshPlaybackSettings() {
                 feed.refreshPlaybackSettings();
                 if (followFeed != null) followFeed.refreshPlaybackSettings();
+            }
+
+            @Override public void refreshFeedSources() {
+                // 开关一变，两个流的构成就不同了：清空重拉，别让旧列表里的图文残留
+                feed.clearItems();
+                feedRequestVersion++;
+                followRequestVersion++;
+                if (followFeed != null) followFeed.clearItems();
+                loadFeed();
+                if (selected == TAB_FOLLOW) loadFollow(true);
             }
 
             @Override public void onTabStep(int dir) {

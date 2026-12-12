@@ -79,6 +79,8 @@ public class Aweme {
     public int mixTotal;
     public int userDigged;
     public boolean images;
+    /** 图文作品的图片地址（顺序即左右切换顺序）。 */
+    public final List<String> imageUrls = new ArrayList<>();
     public boolean isAd;
     public String videoUri = "";
     public final List<String> playUrls = new ArrayList<>();
@@ -322,8 +324,35 @@ public class Aweme {
             a.playUrls.addAll(urls);
         }
         JSONArray imgs = o.optJSONArray("images");
-        if (imgs != null && imgs.length() > 0) a.images = true;
+        if (imgs == null || imgs.length() == 0) {
+            JSONObject post = o.optJSONObject("image_post_info");
+            if (post != null) imgs = post.optJSONArray("images");
+        }
+        if (imgs == null || imgs.length() == 0) imgs = o.optJSONArray("image_list");
+        if (imgs != null && imgs.length() > 0) {
+            a.images = true;
+            for (int i = 0; i < imgs.length(); i++) {
+                JSONObject it = imgs.optJSONObject(i);
+                if (it == null) continue;
+                // 有的给 url_list，有的包一层 display_image / origin_image
+                String url = firstUrlIn(it);
+                if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("display_image"));
+                if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("origin_image"));
+                if (!url.isEmpty()) a.imageUrls.add(url);
+            }
+        }
         return a;
+    }
+
+    private static String firstUrlIn(JSONObject o) {
+        if (o == null) return "";
+        JSONArray urls = o.optJSONArray("url_list");
+        if (urls == null || urls.length() == 0) return "";
+        for (int i = 0; i < urls.length(); i++) {
+            String u = urls.optString(i, "");
+            if (!u.isEmpty()) return u;
+        }
+        return "";
     }
 
     private void addCompatible(JSONObject address, int bitrate, boolean hevc, boolean hdr10, String gearName) {

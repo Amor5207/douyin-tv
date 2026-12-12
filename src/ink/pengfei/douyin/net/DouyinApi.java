@@ -553,8 +553,11 @@ public final class DouyinApi {
             int before = out.size();
             List<Aweme> playable = new ArrayList<>();
             Set<String> responseIds = new HashSet<>();
+            // 设置里打开「播放流显示图文」才收图文；默认仍然只要视频，列表更紧凑也省得白占一条
+            final boolean keepImages = ink.pengfei.douyin.App.get().store().imagesInFeed();
             for (Aweme a : Aweme.list(arr)) {
-                if (!a.playable() || a.images) continue;
+                boolean imagePost = a.images && keepImages && !a.imageUrls.isEmpty();
+                if (!imagePost && (!a.playable() || a.images)) continue;
                 if (responseIds.add(a.id)) playable.add(a);
                 if (!batchSeen.add(a.id) || (excludeIds != null && excludeIds.contains(a.id))) {
                     filteredDup++;
@@ -607,6 +610,8 @@ public final class DouyinApi {
                 parsed++;
                 if (a.images) {
                     images++;
+                    // 图文同样占一条流位置，设置里开关打开才收
+                    if (ink.pengfei.douyin.App.get().store().imagesInFeed() && !a.imageUrls.isEmpty()) out.add(a);
                     continue;
                 }
                 if (a.playable()) {
