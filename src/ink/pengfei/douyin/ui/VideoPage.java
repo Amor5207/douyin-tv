@@ -1547,8 +1547,8 @@ public class VideoPage extends FrameLayout {
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
         imageIndex = 0;
         // 换作品：把上一条图文的分段条与背景音乐一起收掉，免得串声
-        if (imageDots != null) imageDots.setVisibility(GONE);
-        if (imageMusic != null) releaseImageMusic();
+        hideImageOverlays();
+        releaseImageMusic();
         danmakuGeneration++;
         danmakuTimeline.clear();
         danmakuSeen.clear();
@@ -2868,6 +2868,8 @@ public class VideoPage extends FrameLayout {
 
     /** 底部常驻的分段进度条：几张图分几段，当前段亮色，不随控制层隐藏。 */
     private android.widget.LinearLayout imageDots;
+    /** 已经点亮的那一段，切图时只动这两格。 */
+    private int imageDotActive = -1;
 
     private void buildImageDots() {
         if (imageDots != null) return;
@@ -2880,16 +2882,13 @@ public class VideoPage extends FrameLayout {
         ((android.widget.FrameLayout.LayoutParams) imageDots.getLayoutParams()).bottomMargin = Ui.dp(getContext(), 96);
     }
 
-    /** 图文摆图后重建/刷新分段条。 */
+    /** 图文摆图后刷新分段条：段数变了才重建，否则只换亮的那一格。 */
     private void refreshImageDots() {
-        if (!isImagePost()) {
-            if (imageDots != null) imageDots.setVisibility(GONE);
-            return;
-        }
         buildImageDots();
         int count = item.imageUrls.size();
         if (imageDots.getChildCount() != count) {
             imageDots.removeAllViews();
+            imageDotActive = -1;
             int segW = Ui.dp(getContext(), 12);
             int segH = Ui.dp(getContext(), 2);
             int gap = Ui.dp(getContext(), 4);
@@ -2899,13 +2898,18 @@ public class VideoPage extends FrameLayout {
                         new android.widget.LinearLayout.LayoutParams(segW, segH);
                 lp.leftMargin = i == 0 ? 0 : gap;
                 seg.setLayoutParams(lp);
+                seg.setBackgroundColor(0x55FFFFFF);
                 imageDots.addView(seg);
             }
         }
-        for (int i = 0; i < count; i++) {
-            android.view.View seg = imageDots.getChildAt(i);
-            boolean active = i == imageIndex;
-            seg.setBackgroundColor(active ? 0xFFFFFFFF : 0x55FFFFFF);
+        if (imageDotActive != imageIndex) {
+            if (imageDotActive >= 0 && imageDotActive < count) {
+                imageDots.getChildAt(imageDotActive).setBackgroundColor(0x55FFFFFF);
+            }
+            if (imageIndex >= 0 && imageIndex < count) {
+                imageDots.getChildAt(imageIndex).setBackgroundColor(0xFFFFFFFF);
+            }
+            imageDotActive = imageIndex;
         }
         imageDots.setVisibility(VISIBLE);
     }
@@ -2927,20 +2931,15 @@ public class VideoPage extends FrameLayout {
             imageMusic = mp;
             mp.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC);
             mp.setLooping(true);
-            mp.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
-                @Override public void onPrepared(android.media.MediaPlayer p) {
-                    if (imageMusic != p) return;
-                    // 下载完可能已经滑走了，按当前状态决定要不要出声
-                    if (wantPlay && !userPaused) {
-                        try { p.start(); } catch (Exception ignored) {}
-                    }
+            // 下载完可能已经滑走了，按当前状态决定要不要出声
+            mp.setOnPreparedListener(p -> {
+                if (imageMusic == p && wantPlay && !userPaused) {
+                    try { p.start(); } catch (Exception ignored) {}
                 }
             });
-            mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
-                @Override public boolean onError(android.media.MediaPlayer p, int what, int extra) {
-                    releaseImageMusic();
-                    return true;
-                }
+            mp.setOnErrorListener((p, what, extra) -> {
+                if (imageMusic == p) releaseImageMusic();
+                return true;
             });
             mp.setDataSource(url);
             mp.prepareAsync();
@@ -3128,8 +3127,14 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
         releaseImageMusic();
-        if (imageDots != null) imageDots.setVisibility(GONE);
+        hideImageOverlays();
         danmaku.clear();
+    }
+
+    /** 图文附加物（分段条）收起来：换条、释放时都走这里。 */
+    private void hideImageOverlays() {
+        if (imageDots != null) imageDots.setVisibility(GONE);
+        imageDotActive = -1;
     }
 
     private void updateProgress(long pos, long dur) {

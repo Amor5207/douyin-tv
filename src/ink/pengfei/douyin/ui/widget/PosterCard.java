@@ -19,8 +19,6 @@ public class PosterCard extends LinearLayout {
     private final TextView missing;
     private final TextView topBadge;
     private final LinearLayout badge;
-    private final TextView badgeText;
-    private final ink.pengfei.douyin.ui.IconView badgeHeart;
     private final TextView titleView;
     private final int cardW;
     private final int cardH;
@@ -68,20 +66,8 @@ public class PosterCard extends LinearLayout {
         topBadge = makeCornerBadge(c, Gravity.TOP | Gravity.LEFT);
         frame.addView(topBadge, badgeParams(c, Gravity.TOP | Gravity.LEFT));
 
-        // 左下角点赞：实心白心 + 数字，两者都带和标题同款的轻投影
-        badge = new LinearLayout(c);
-        badge.setOrientation(LinearLayout.HORIZONTAL);
-        badge.setGravity(Gravity.CENTER_VERTICAL);
-        badgeHeart = new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 11);
-        badgeHeart.setFilled(true);
-        badgeHeart.setColor(Ui.VIDEO_TEXT);
-        badgeHeart.setSoftShadow(0x80000000, 0, 1);
-        badge.addView(badgeHeart);
-        badgeText = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
-        badgeText.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
-        LinearLayout.LayoutParams btp = new LinearLayout.LayoutParams(-2, -2);
-        btp.leftMargin = Ui.dp(c, 3);
-        badge.addView(badgeText, btp);
+        // 左下角点赞：实心白心 + 数字（同一套尺寸与投影，各页卡片共用）
+        badge = buildDiggBadge(c);
         frame.addView(badge, badgeParams(c, Gravity.BOTTOM | Gravity.LEFT));
 
         titleView = Ui.text(c, "", 14, Ui.TEXT_2, false);
@@ -111,19 +97,18 @@ public class PosterCard extends LinearLayout {
         return t;
     }
 
-    /** 左下角点赞数：实心白心 + 白字 + 一点阴影，不铺黑底方块（各页卡片统一这一种）。 */
-    /** 创作者面板等手写卡片复用：白心 + 数字 + 和标题同款轻投影，返回外层容器。 */
+    /** 左下角点赞数：实心白心 + 白字，两者同一档 12（图标 12dp / 文字 12sp），都带标题同款轻投影。 */
     public static LinearLayout buildDiggBadge(Context c) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         ink.pengfei.douyin.ui.IconView heart =
-                new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 11);
+                new ink.pengfei.douyin.ui.IconView(c, ink.pengfei.douyin.ui.IconView.HEART, 12);
         heart.setFilled(true);
         heart.setColor(Ui.VIDEO_TEXT);
         heart.setSoftShadow(0x80000000, 0, 1);
         row.addView(heart);
-        TextView text = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
+        TextView text = Ui.text(c, "", 12, Ui.VIDEO_TEXT, true);
         text.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.leftMargin = Ui.dp(c, 3);
