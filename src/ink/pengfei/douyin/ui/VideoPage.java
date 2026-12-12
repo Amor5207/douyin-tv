@@ -183,6 +183,8 @@ public class VideoPage extends FrameLayout {
     private int imageIndex;
     /** 图文背景音乐：只在图文作品里存在，视频一律不用。 */
     private android.media.MediaPlayer imageMusic;
+    /** 这条图文是否已经补拉过音乐地址（同一条只补一次，别再打请求）。 */
+    private boolean musicLookupDone;
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
@@ -1594,6 +1596,7 @@ public class VideoPage extends FrameLayout {
         seek.setProgress(0);
         time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs) + mixSuffix);
         imageIndex = 0;
+        musicLookupDone = false;
         // 换作品：把上一条图文的分段条与背景音乐一起收掉，免得串声
         hideImageOverlays();
         releaseImageMusic();
@@ -2931,7 +2934,7 @@ public class VideoPage extends FrameLayout {
         if (imageDots.getChildCount() != count) {
             imageDots.removeAllViews();
             imageDotActive = -1;
-            int segW = Ui.dp(getContext(), 20);
+            int segW = Ui.dp(getContext(), 32);
             int segH = Ui.dp(getContext(), 2);
             int gap = Ui.dp(getContext(), 4);
             // 图多的时候（图文最多三十几张）别把条拉出屏幕：超过屏宽 62% 就按比例缩窄
@@ -2967,7 +2970,12 @@ public class VideoPage extends FrameLayout {
     private void startImageMusic() {
         if (!isImagePost() || item == null) return;
         String url = item.musicUrl;
-        if (url == null || url.isEmpty()) return;
+        if (url == null || url.isEmpty()) {
+            // 「喜欢」这类列表接口返回的图文常常不带 music.play_url（创作者作品接口带），
+            // 缺地址时补拉一次详情拿音乐，同一条只补一次
+            fetchImageMusicOnce();
+            return;
+        }
         if (imageMusic != null) {
             try {
                 if (!imageMusic.isPlaying()) imageMusic.start();
@@ -3009,6 +3017,21 @@ public class VideoPage extends FrameLayout {
         if (mp == null) return;
         try { mp.stop(); } catch (Exception ignored) {}
         try { mp.release(); } catch (Exception ignored) {}
+    }
+
+    /** 图文没有音乐地址时补拉一次详情（同一条作品只补一次），拿到地址后再起播。 */
+    private void fetchImageMusicOnce() {
+        if (musicLookupDone || item == null || item.id.isEmpty()) return;
+        musicLookupDone = true;
+        final Aweme target = item;
+        final String id = target.id;
+        Async.run(() -> App.get().api().detail(id), (fresh, error) -> {
+            if (fresh == null || item != target || !isImagePost()) return;
+            if (fresh.musicUrl == null || fresh.musicUrl.isEmpty()) return;
+            target.musicUrl = fresh.musicUrl;
+            target.musicTitle = fresh.musicTitle;
+            if (wantPlay && !userPaused) startImageMusic();
+        });
     }
 
     /**
