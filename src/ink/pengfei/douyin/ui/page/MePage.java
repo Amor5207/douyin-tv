@@ -262,13 +262,15 @@ public class MePage extends ShellPage {
         }
         // 触摸版用负边距把整行顶到屏幕两边；电视版保留左右留白
         int outTab = touchTabs ? -Ui.dp(c, 56) : 0;
-        col.addView(tabRow, Ui.margin(-1, -2, outTab, 0, outTab, Ui.dp(c, 6)));
+        // 白线是整行底部那条贯穿细线，和选中格的黄线压在同一基线上；黄线在上层盖住对应那一格
+        FrameLayout tabWrap = new FrameLayout(c);
+        tabWrap.addView(tabRow, new FrameLayout.LayoutParams(-1, -1));
         if (touchTabs) {
-            // 整栏底下一条贯穿的细白线，默认就显示；选中的黄线压在上面
             View divider = new View(c);
             divider.setBackgroundColor(0x26FFFFFF);
-            col.addView(divider, Ui.margin(-1, Ui.dp(c, 1), 0, 0, 0, Ui.dp(c, 10)));
+            tabWrap.addView(divider, new FrameLayout.LayoutParams(-1, Ui.dp(c, 1), Gravity.BOTTOM));
         }
+        col.addView(tabWrap, Ui.margin(-1, -2, outTab, 0, outTab, Ui.dp(c, 6)));
         tabSummary = Ui.text(c, "", 13, Ui.TEXT_3, false);
         tabSummary.setGravity(Gravity.RIGHT);
         tabSummary.setVisibility(View.GONE);
@@ -297,7 +299,6 @@ public class MePage extends ShellPage {
         tab.setContentDescription(TAB_NAMES[index]);
         tab.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         ink.pengfei.douyin.compat.Compat.noFocusHighlight(tab);
-        Ui.padding(tab, 18, 0, 18, 0);
 
         TextView label = Ui.text(c, TAB_NAMES[index], 15, Ui.TEXT_2, false);
         label.setSingleLine(true);
