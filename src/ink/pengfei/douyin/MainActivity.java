@@ -136,7 +136,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             focusNavTab(TAB_FEED, false);
         }
         ink.pengfei.douyin.update.UpdateManager.cleanup(this);
-        preloadOtherTabs();
+        // 「我的」的预热挂在首屏成功之后（见 loadFeed），这里只负责把推荐流拉起来
         loadFeed();
         showPendingCrash();
     }
@@ -178,7 +178,7 @@ public class MainActivity extends Activity implements FeedView.Host {
 
         buildLoadingLayer();
         buildTopDock();
-        updateDockAppearance();
+        // 顶栏的可见性由 onCreate 里按设备摆好 dockOpen 之后统一应用，这里不再先铺一遍
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((previous, next) -> {
             if (isUnder(pageHost, next)) contentFocus[selected] = next;
         });
@@ -649,6 +649,11 @@ public class MainActivity extends Activity implements FeedView.Host {
         return pages[index];
     }
 
+    /**
+     * 预热「我的」：只在首屏拉到数据之后才排，且再等 8 秒。
+     * 冷启动那一瞬间只该有一个请求（推荐流），同时打三路最容易吃风控；
+     * 真在 8 秒内切过去也不怕，MePage.onShow 自己会加载。
+     */
     private void preloadOtherTabs() {
         if (otherTabsPreloaded) return;
         otherTabsPreloaded = true;
@@ -661,7 +666,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             } catch (Throwable t) {
                 toast("预加载失败：" + t);
             }
-        }, 3000L);
+        }, 8000L);
     }
 
     private void paintTabs() {

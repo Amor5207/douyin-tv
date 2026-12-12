@@ -105,21 +105,32 @@ public final class VideoCache {
     }
 
     /**
-     * 启动早期调用（必须早于任何播放、SimpleCache 还没建立）：目录真实占用超过上限的 1.5 倍就整体清空。
+     * 启动早期调用（必须早于任何播放、SimpleCache 还没建立）：目录真实占用超过上限的 2 倍就整体清空。
      * 索引损坏或索引丢失时旧分片会变成孤儿文件，只有这样才能把它们收回来。
+     *
+     * 注意锁的粒度：量目录（可能上千个文件）放在锁外做，否则首播建 SimpleCache 会排队等它，
+     * 冷启动点第一条视频就慢半拍。真正要删之前再抢锁并复查一次 instance。
      */
-    public static synchronized void trimOnStart(Context c) {
-        if (instance != null) return;
+    public static void trimOnStart(Context c) {
+        final Context app = c.getApplicationContext();
+        final File dir = new File(app.getCacheDir(), "media3_video");
+        if (!dir.exists()) return;
+        final long budget = cacheBudgetBytes(app) * 2;
+        long size;
         try {
-            Context app = c.getApplicationContext();
-            File dir = new File(app.getCacheDir(), "media3_video");
-            if (!dir.exists()) return;
-            long size = dirSize(dir);
-            if (size > cacheBudgetBytes(app) * 2) {
+            size = dirSize(dir);
+        } catch (Throwable t) {
+            return;
+        }
+        if (size <= budget) return;
+        synchronized (VideoCache.class) {
+            if (instance != null) return;      // 已经在播了，就别动目录
+            try {
                 deleteTree(dir);
                 dir.mkdirs();
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {}
+        }
     }
 
     private static long dirSize(File dir) {
