@@ -42,8 +42,8 @@ import java.util.Set;
 public class MainActivity extends Activity implements FeedView.Host {
     private static final int REQ_LOGIN = 100;
     private static final int TOP_BAR_H = 56;
-    private static final String[] TAB_NAMES = {"直播", "推荐", "关注", "搜索", "我的"};
-    private static final int TAB_LIVE = 0, TAB_FEED = 1, TAB_FOLLOW = 2, TAB_SEARCH = 3, TAB_ME = 4;
+    private static final String[] TAB_NAMES = {"直播", "关注", "推荐", "搜索", "我的"};
+    private static final int TAB_LIVE = 0, TAB_FOLLOW = 1, TAB_FEED = 2, TAB_SEARCH = 3, TAB_ME = 4;
     /** 视频流 tab：铺满全屏、顶栏透明、右栏可用，焦点也直接给播放器。 */
     private static boolean isStreamTab(int index) {
         return index == TAB_FEED || index == TAB_FOLLOW || index == TAB_LIVE;
@@ -801,7 +801,11 @@ public class MainActivity extends Activity implements FeedView.Host {
             if (session != api.loginSessionVersion()) return;
             if (error != null || list == null || list.isEmpty()) {
                 if (f.items().isEmpty()) {
-                    f.flash(firstPage ? "关注列表暂时拉不到，稍后再试" : "没有更多了");
+                    String dbg = api.lastFollowDebug;
+                    if (dbg != null && dbg.length() > 90) dbg = dbg.substring(0, 90) + "…";
+                    f.flash(firstPage
+                            ? ("关注拉不到" + (dbg == null || dbg.isEmpty() ? "（接口没返回内容）" : "：" + dbg))
+                            : "没有更多了");
                     Diag.w("follow", "load failed " + lastFollowError);
                 }
                 return;

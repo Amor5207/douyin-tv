@@ -578,13 +578,41 @@ public final class DouyinApi {
         return liveList("/webcast/feed/", count, true);
     }
 
+    /** 关注流最近一次探测的细节，界面上出错时直接带出来，省得只能看日志。 */
+    public volatile String lastFollowDebug = "";
+
     /**
      * 关注流：登录态接口，只返回自己关注的人发的视频。
-     * 参数和推荐流同源，端点换成 follow/feed，签名走 ticket-guard（未登录请求必被打回）。
+     * 抖音这个端点对签名组合比较挑（普通 a_bogus / argus / ticket-guard 三种都见过能出数的版本），
+     * 所以按顺序各试一次，谁能出数据就用谁；全空就把每次的 HTTP 状态与 status_code 记下来。
      */
     public List<Aweme> followFeed(int count) throws IOException {
+        lastFollowDebug = "";
         if (!loggedIn()) return Collections.emptyList();
         bootstrap();
+        StringBuilder log = new StringBuilder();
+        String[] modes = {"plain", "argus", "authed"};
+        for (String mode : modes) {
+            JSONArray arr = followFeedOnce(count, mode, log);
+            if (arr == null) continue;
+            List<Aweme> out = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (Aweme a : Aweme.list(arr)) {
+                if (!a.playable() || a.images) continue;
+                if (seen.add(a.id)) out.add(a);
+            }
+            if (!out.isEmpty()) {
+                Diag.i("follow", mode + " → " + out.size() + " items; " + log);
+                lastFollowDebug = "";
+                return out;
+            }
+        }
+        lastFollowDebug = log.toString();
+        Diag.w("follow", "all modes empty: " + lastFollowDebug);
+        return Collections.emptyList();
+    }
+
+    private JSONArray followFeedOnce(int count, String mode, StringBuilder log) {
         Map<String, String> p = base();
         p.put("count", String.valueOf(Math.max(count, 10)));
         p.put("offset", "0");
@@ -594,40 +622,49 @@ public final class DouyinApi {
         p.put("refresh_index", "1");
         p.put("video_type_select", "1");
         p.put("aweme_publish_time", "0");
-        p.put("pull_type", "0");
+        p.put("pull_type", "argus".equals(mode) ? "1" : "0");
         p.put("filterGids", "");
         p.put("need_toutiao_switch", "0");
         p.put("tag_id", "");
         p.put("music_id", "");
         p.put("msToken", cookies.get("msToken"));
-        Http.Resp r = getAuthedJson(HOST, "/aweme/v1/web/follow/feed/", p, HOST + "/");
-        String body = r == null ? null : r.text;
-        if (body == null || body.trim().isEmpty()) {
-            Diag.w("follow", "empty body HTTP " + (r == null ? -1 : r.status));
-            return Collections.emptyList();
-        }
-        JSONArray arr = null;
+        final String path = "/aweme/v1/web/follow/feed/";
         try {
-            JSONObject o = new JSONObject(body);
-            arr = o.optJSONArray("aweme_list");
-            if (arr == null) arr = o.optJSONArray("data");
-            int code = o.optInt("status_code", 0);
-            if (code != 0) Diag.w("follow", "status_code=" + code + " msg=" + o.optString("status_msg"));
-        } catch (Exception e) {
-            try {
-                arr = new JSONArray(body);
-            } catch (Exception ignored) {
-                return Collections.emptyList();
+            Http.Resp r;
+            if ("authed".equals(mode)) {
+                r = getAuthedJson(HOST, path, p, HOST + "/follow");
+            } else {
+                r = getJson(HOST, path, p, "argus".equals(mode) ? HOST + "/follow" : HOST + "/",
+                        "argus".equals(mode));
             }
+            String body = r == null ? null : r.text;
+            int len = body == null ? 0 : body.trim().length();
+            if (len == 0) {
+                log.append(mode).append("=HTTP").append(r == null ? -1 : r.status).append("/empty; ");
+                return null;
+            }
+            JSONArray arr = null;
+            int code = 0;
+            try {
+                JSONObject o = new JSONObject(body);
+                arr = o.optJSONArray("aweme_list");
+                if (arr == null) arr = o.optJSONArray("data");
+                code = o.optInt("status_code", 0);
+            } catch (Exception e) {
+                try {
+                    arr = new JSONArray(body);
+                } catch (Exception ignored) {
+                    log.append(mode).append("=HTTP").append(r.status).append("/badjson(").append(len).append("); ");
+                    return null;
+                }
+            }
+            log.append(mode).append("=HTTP").append(r.status).append("/code").append(code)
+                    .append("/len").append(arr == null ? 0 : arr.length()).append("; ");
+            return arr;
+        } catch (Exception e) {
+            log.append(mode).append("=").append(e.getClass().getSimpleName()).append("; ");
+            return null;
         }
-        List<Aweme> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (Aweme a : Aweme.list(arr)) {
-            if (!a.playable() || a.images) continue;
-            if (seen.add(a.id)) out.add(a);
-        }
-        Diag.i("follow", "raw=" + (arr == null ? 0 : arr.length()) + " playable=" + out.size());
-        return out;
     }
 
     public List<LiveRoom> liveFollowing(int count) throws IOException {

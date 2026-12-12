@@ -156,7 +156,7 @@ public class VideoPage extends FrameLayout {
     /** 触屏版打开评论面板时的画面可用宽度（-1 = 全宽）。 */
     private int mediaClipWidth = -1;
     /** 触屏版右侧面板占屏幕宽度的比例（评论、创作者共用）。 */
-    public static final float COMMENT_PANEL_RATIO = 0.36f;
+    public static final float COMMENT_PANEL_RATIO = 0.34f;
     private final TextView time;
     private TextView errorTitle;
     private TextView errorHint;
@@ -666,10 +666,10 @@ public class VideoPage extends FrameLayout {
                 sidePanelWidth(), -1, Gravity.END));
     }
 
-    /** 右侧面板（评论 / 创作者 / 合集）统一宽度：最宽 400dp，窄屏按屏宽比例收。 */
+    /** 右侧面板（评论 / 创作者 / 合集）统一宽度：最宽 372dp，窄屏按屏宽比例收。 */
     private int sidePanelWidth() {
         int sw = getResources().getDisplayMetrics().widthPixels;
-        return Math.min(Ui.dp(getContext(), 400), Math.round(sw * COMMENT_PANEL_RATIO));
+        return Math.min(Ui.dp(getContext(), 372), Math.round(sw * COMMENT_PANEL_RATIO));
     }
 
     private void openCreatorPanel() {
