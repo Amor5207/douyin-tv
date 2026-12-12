@@ -122,6 +122,24 @@ public final class Ui {
 
     private static float sDensity = 0f;
 
+    /**
+     * 被点卡片相对 parent 的位置与缩放比：{x, y, 缩放X, 缩放Y}；量不出来返回 null。
+     * 卡片展开（页内播放层、侧栏换列表）共用这一套换算。
+     */
+    public static float[] cardTransform(View src, View parent) {
+        if (src == null) return null;
+        int pw = parent != null ? parent.getWidth() : 0;
+        int ph = parent != null ? parent.getHeight() : 0;
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        if (pw <= 0 || ph <= 0 || sw <= 0 || sh <= 0) return null;
+        int[] sl = new int[2];
+        int[] pl = new int[2];
+        src.getLocationOnScreen(sl);
+        if (parent != null) parent.getLocationOnScreen(pl);
+        return new float[]{sl[0] - pl[0], sl[1] - pl[1], sw / (float) pw, sh / (float) ph};
+    }
+
     public static int dp(Context c, float v) {
         float d = sDensity;
         if (d <= 0f) {

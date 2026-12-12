@@ -976,20 +976,10 @@ public class FeedView extends FrameLayout {
         expandFromRect(rect);
     }
 
-    /** 触摸版才需要：把被点卡片换算成「相对本控件的 x / y / w / h」，其它版本返回 null。 */
+    /** 触摸版才需要：被点卡片相对本控件的位置和缩放比，其它版本返回 null。 */
     private float[] rectOf(View src) {
         if (!Ui.hasTouch(getContext())) return null;
-        View parent = getParent() instanceof View ? (View) getParent() : null;
-        int pw = parent != null ? parent.getWidth() : getWidth();
-        int ph = parent != null ? parent.getHeight() : getHeight();
-        int sw = src.getWidth();
-        int sh = src.getHeight();
-        if (pw <= 0 || ph <= 0 || sw <= 0 || sh <= 0) return null;
-        int[] sl = new int[2];
-        int[] pl = new int[2];
-        src.getLocationOnScreen(sl);
-        if (parent != null) parent.getLocationOnScreen(pl);
-        return new float[]{sl[0] - pl[0], sl[1] - pl[1], sw / (float) pw, sh / (float) ph};
+        return Ui.cardTransform(src, getParent() instanceof View ? (View) getParent() : null);
     }
 
     /**
@@ -1001,7 +991,7 @@ public class FeedView extends FrameLayout {
             resetExpand();
             return;
         }
-        animate().cancel();
+        resetExpand();
         setPivotX(0f);
         setPivotY(0f);
         setScaleX(rect[2]);
@@ -1039,13 +1029,7 @@ public class FeedView extends FrameLayout {
     /** 触摸版：换列表（侧栏点开/返回）不硬切，整页 150ms 淡入，只动 alpha 不重排。 */
     private void fadeIn() {
         if (!Ui.hasTouch(getContext())) return;
-        animate().cancel();
-        setPivotX(0f);
-        setPivotY(0f);
-        setScaleX(1f);
-        setScaleY(1f);
-        setTranslationX(0f);
-        setTranslationY(0f);
+        resetExpand();
         setAlpha(0f);
         animate().alpha(1f).setDuration(150).start();
     }

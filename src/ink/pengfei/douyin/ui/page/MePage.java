@@ -266,7 +266,7 @@ public class MePage extends ShellPage {
         int outTab = touchTabs ? -Ui.dp(c, 56) : 0;
         // 白线是整行底部那条贯穿细线，和选中格的黄线压在同一基线上；黄线在上层盖住对应那一格
         FrameLayout tabWrap = new FrameLayout(c);
-        tabWrap.addView(tabRow, new FrameLayout.LayoutParams(-1, -1));
+        tabWrap.addView(tabRow, new FrameLayout.LayoutParams(-1, -2));
         if (touchTabs) {
             View divider = new View(c);
             divider.setBackgroundColor(0x26FFFFFF);
@@ -506,7 +506,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTextColor(Ui.TEXT);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackgroundColor(Ui.TEXT);
+                    tabLines[i].setBackground(Ui.round(c, Ui.TEXT, 2));
                     tabLines[i].setVisibility(View.VISIBLE);
                 }
             } else if (touch) {
@@ -515,7 +515,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackgroundColor(Ui.GOLD);
+                    tabLines[i].setBackground(Ui.round(c, Ui.GOLD, 2));
                     tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
                 }
             } else {
@@ -523,7 +523,7 @@ public class MePage extends ShellPage {
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
                 if (tabLines[i] != null) {
-                    tabLines[i].setBackgroundColor(Ui.ACCENT_TEXT);
+                    tabLines[i].setBackground(Ui.round(c, Ui.ACCENT_TEXT, 2));
                     tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
                 }
             }

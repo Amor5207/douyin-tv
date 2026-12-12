@@ -84,30 +84,21 @@ public class InlinePlayer extends FrameLayout {
     }
 
     /**
-     * 触摸版：从被点的卡片展开到全屏。只在这里摆好起始位置/缩放，
+     * 触摸版：从被点的卡片展开到全屏。只在这里摆好起始状态，
      * 真正放大由 play() 之后的第一帧来做，避免先闪一下全屏再跳回卡片。
-     * 同时记下来源矩形，收起时缩回同一张卡片。
      */
     public void expandFrom(View src) {
         closing = false;
         animate().cancel();
         if (src == null || !Ui.hasTouch(getContext())) return;
-        View parent = getParent() instanceof View ? (View) getParent() : null;
-        int pw = parent != null ? parent.getWidth() : getWidth();
-        int ph = parent != null ? parent.getHeight() : getHeight();
-        int sw = src.getWidth();
-        int sh = src.getHeight();
-        if (pw <= 0 || ph <= 0 || sw <= 0 || sh <= 0) return;
-        int[] sl = new int[2];
-        int[] pl = new int[2];
-        src.getLocationOnScreen(sl);
-        if (parent != null) parent.getLocationOnScreen(pl);
+        float[] r = Ui.cardTransform(src, getParent() instanceof View ? (View) getParent() : null);
+        if (r == null) return;
         setPivotX(0f);
         setPivotY(0f);
-        setScaleX(sw / (float) pw);
-        setScaleY(sh / (float) ph);
-        setTranslationX(sl[0] - pl[0]);
-        setTranslationY(sl[1] - pl[1]);
+        setScaleX(r[2]);
+        setScaleY(r[3]);
+        setTranslationX(r[0]);
+        setTranslationY(r[1]);
         setAlpha(0.4f);
         expandPending = true;
     }
@@ -134,8 +125,7 @@ public class InlinePlayer extends FrameLayout {
     public void play(List<Aweme> items, int index) {
         if (items == null || items.isEmpty()) return;
         closing = false;
-        animate().cancel();
-        // 没有展开动画（比如电视版/无来源卡片）就确保是铺满状态，别残留上次收起的缩放
+        // 没有展开动画（电视版 / 无来源卡片）就确保是铺满状态，别残留上次收起的状态
         if (!expandPending) resetExpand();
         feed.showItems(items, Math.max(0, Math.min(index, items.size() - 1)));
         setVisibility(VISIBLE);

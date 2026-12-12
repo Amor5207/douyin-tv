@@ -725,13 +725,17 @@ public class VideoPage extends FrameLayout {
         if (!creatorOpen) return;
         creatorOpen = false;
         creatorSecUid = "";
-        if (creatorPanel != null) {
-            creatorPanel.animate().cancel();
-            creatorPanel.setTranslationX(0f);
-            creatorPanel.setVisibility(GONE);
-        }
+        hidePanelNow(creatorPanel);
         resetMediaLayout();
         if (actions != null) actions.onSidePanelChanged(false);
+    }
+
+    /** 面板当场收起：不播滑出动画，位置/画面一并复位。 */
+    private void hidePanelNow(View panel) {
+        if (panel == null) return;
+        panel.animate().cancel();
+        panel.setTranslationX(0f);
+        panel.setVisibility(GONE);
     }
 
     private void renderCreatorLoading() {
@@ -1017,11 +1021,7 @@ public class VideoPage extends FrameLayout {
     private void closeMixPanelNow() {
         if (!mixOpen) return;
         mixOpen = false;
-        if (mixPanel != null) {
-            mixPanel.animate().cancel();
-            mixPanel.setTranslationX(0f);
-            mixPanel.setVisibility(GONE);
-        }
+        hidePanelNow(mixPanel);
         resetMediaLayout();
         if (actions != null) actions.onSidePanelChanged(commentsOpen);
         if (!requestFocus()) {
@@ -2158,16 +2158,13 @@ public class VideoPage extends FrameLayout {
 
     /** 居中的控件在画面让位时也跟到左区中间。 */
     private void centerOverMedia(View v) {
-        if (v == null) return;
-        if (!(v.getLayoutParams() instanceof LayoutParams)) return;
+        if (v == null || !(v.getLayoutParams() instanceof LayoutParams)) return;
         LayoutParams lp = (LayoutParams) v.getLayoutParams();
-        if (mediaClipWidth > 0) {
-            lp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
-            lp.leftMargin = Math.max(0, (mediaClipWidth - lp.width) / 2);
-        } else {
-            lp.gravity = Gravity.CENTER;
-            lp.leftMargin = 0;
-        }
+        int gravity = mediaClipWidth > 0 ? (Gravity.LEFT | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
+        int left = mediaClipWidth > 0 ? Math.max(0, (mediaClipWidth - lp.width) / 2) : 0;
+        if (lp.gravity == gravity && lp.leftMargin == left) return;
+        lp.gravity = gravity;
+        lp.leftMargin = left;
         v.setLayoutParams(lp);
     }
 
