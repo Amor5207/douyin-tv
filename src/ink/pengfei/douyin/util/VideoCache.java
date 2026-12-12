@@ -52,6 +52,18 @@ public final class VideoCache {
         return ink.pengfei.douyin.ui.Ui.lowEnd() ? 512L * 1024L : 1024L * 1024L;
     }
 
+    /**
+     * 超过这个时长（2 分钟）的视频不写磁盘缓存：预算也就够八十秒左右的 1080p，
+     * 写满之后每个新分片都要同步逐出旧分片，老机器的存储 IO 扛不住，后段就开始缓冲。
+     * 长视频本来是顺序播放，缓存对它没有收益。
+     */
+    public static final long NO_CACHE_OVER_MS = 120_000L;
+
+    /** 这条视频是否值得落缓存。 */
+    public static boolean cacheWorthy(Aweme a) {
+        return a != null && (a.durationMs <= 0 || a.durationMs <= NO_CACHE_OVER_MS);
+    }
+
     private static SimpleCache instance;
     // 单线程：只预载一条，串行跑，不和起播抢带宽，也不和另一路并发请求叠在一起
     private static final java.util.concurrent.ThreadPoolExecutor EXEC =
@@ -228,6 +240,8 @@ public final class VideoCache {
 
     private static void submitPreload(Context c, Aweme item, final int token, final long bytes) {
         if (item == null) return;
+        // 长视频播放时根本不走缓存（见 NO_CACHE_OVER_MS），给它垫缓存纯属白花带宽和磁盘
+        if (!cacheWorthy(item)) return;
         final List<String> candidates = item.playCandidates(App.get().store().quality());
         String chosen = null;
         for (String u : candidates) {

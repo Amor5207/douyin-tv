@@ -1729,8 +1729,17 @@ public class VideoPage extends FrameLayout {
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build();
 
+            // 长视频不落磁盘缓存：缓存预算只有 96~256MB，1080p 大约八十秒就能写满，
+            // 之后每写一个新分片都要同步逐出旧分片（删文件 + 提交索引库），老电视的存储 IO 顶不住，
+            // 表现就是「播到后面开始缓冲」。长视频顺序播放本来也用不到缓存，短视频照旧。
+            boolean cachedSource = item == null || item.durationMs <= 0
+                    || item.durationMs <= VideoCache.NO_CACHE_OVER_MS;
+            final com.google.android.exoplayer2.upstream.DataSource.Factory sourceFactory = cachedSource
+                    ? VideoCache.dataSourceFactory(getContext())
+                    : VideoCache.httpFactory();
+
             final ExoPlayer exo = new ExoPlayer.Builder(getContext(), renderers)
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(VideoCache.dataSourceFactory(getContext()))
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(sourceFactory)
                             .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(2)))
                     .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, !standbyMode)
