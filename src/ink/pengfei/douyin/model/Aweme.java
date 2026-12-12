@@ -63,6 +63,9 @@ public class Aweme {
     public String cover = "";
     /** 原始封面，通常最接近视频画面（切集垫底用）。 */
     public String originCover = "";
+    /** 图文的背景音乐（音频直链 + 标题）。视频不用它，播放器自己出声音。 */
+    public String musicUrl = "";
+    public String musicTitle = "";
 
     /** 列表卡片的封面：统一用「我的」页那一张（抖音裁好的 cover），别再各页面各挑一张。 */
     public String poster() {
@@ -241,6 +244,13 @@ public class Aweme {
             a.commentCount = stats.optLong("comment_count");
             a.shareCount = stats.optLong("share_count");
         }
+        // 图文自带背景音乐：只有图文会用，视频一律不读，省得白解析
+        JSONObject music = o.optJSONObject("music");
+        if (music != null) {
+            a.musicTitle = music.optString("title", "");
+            a.musicUrl = httpFirst(music.optJSONObject("play_url"));
+            if (a.musicUrl.isEmpty()) a.musicUrl = httpFirst(music.optJSONObject("play_url_lowbr"));
+        }
         JSONObject mix = o.optJSONObject("mix_info");
         if (mix == null) mix = o.optJSONObject("mixInfo");
         if (mix != null) {
@@ -396,6 +406,21 @@ public class Aweme {
             if (u.startsWith("http")) return u;
         }
         return "";
+    }
+
+    /** 音频地址优先取 http：老安卓（4.x）的 MediaPlayer 走 https 容易连不上。 */
+    private static String httpFirst(JSONObject obj) {
+        if (obj == null) return "";
+        JSONArray list = obj.optJSONArray("url_list");
+        if (list == null) return "";
+        String fallback = "";
+        for (int i = 0; i < list.length(); i++) {
+            String u = list.optString(i, "");
+            if (!u.startsWith("http")) continue;
+            if (u.startsWith("http://")) return u;
+            if (fallback.isEmpty()) fallback = u;
+        }
+        return fallback;
     }
 
     public static String optId(JSONObject o, String key) {

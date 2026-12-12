@@ -126,6 +126,9 @@ public final class Store {
                     if (!u.isEmpty()) a.imageUrls.add(u);
                 }
                 a.images = !a.imageUrls.isEmpty();
+                // 图文的背景音乐跟着作品一起存，最近观看里重开也还有声
+                a.musicUrl = o.optString("musicUrl", "");
+                a.musicTitle = o.optString("musicTitle", "");
             }
             if (!a.id.isEmpty()) out.add(a);
         }
@@ -168,6 +171,10 @@ public final class Store {
             JSONArray imgs = new JSONArray();
             for (int i = 0; i < Math.min(a.imageUrls.size(), 9); i++) imgs.put(a.imageUrls.get(i));
             o.put("images", imgs);
+            if (a.musicUrl != null && !a.musicUrl.isEmpty()) {
+                o.put("musicUrl", a.musicUrl);
+                o.put("musicTitle", a.musicTitle);
+            }
         }
         return o;
     }
