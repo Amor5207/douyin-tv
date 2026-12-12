@@ -81,12 +81,6 @@ public final class UpdateManager {
         return name == null || name.isEmpty() ? "抖音TV" : "抖音TV " + name;
     }
 
-    /** 关于页展示：有待安装的新版本时返回版本名，否则返回 null。 */
-    public static String availableVersion() {
-        UpdateInfo i = info;
-        return i == null || state == State.IDLE ? null : i.versionName;
-    }
-
     /** 首页恢复时调用：每次冷启动立即检查；同一次进程内按间隔节流；有后台下好的新版本则提示安装。绝不抛异常。 */
     public static void onHomeResume(Activity host) {
         try {

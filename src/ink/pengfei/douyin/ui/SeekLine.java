@@ -28,11 +28,6 @@ public class SeekLine extends View {
         dot.setColor(Ui.PRIMARY);
     }
 
-    public void setMax(int value) {
-        max = Math.max(1, value);
-        invalidate();
-    }
-
     public void setEdgeToEdge(boolean value) {
         edgeToEdge = value;
         requestLayout();

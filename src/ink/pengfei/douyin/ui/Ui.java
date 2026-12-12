@@ -226,25 +226,6 @@ public final class Ui {
         appDm.densityDpi = useDpi;
     }
 
-    public static View pauseIndicator(Context context) {
-        LinearLayout badge = column(context);
-        badge.setGravity(Gravity.CENTER);
-        padding(badge, 22, 15, 22, 14);
-        badge.setBackground(round(context, 0xD91B221E, 16));
-        IconView icon = new IconView(context, IconView.PAUSE, 24);
-        icon.setColor(VIDEO_TEXT);
-        badge.addView(icon, lp(dp(context, 30), dp(context, 30)));
-        badge.addView(bold(context, "已暂停", 13, VIDEO_TEXT),
-                margin(-2, -2, 0, dp(context, 4), 0, 0));
-        badge.setVisibility(View.GONE);
-        return badge;
-    }
-
-    /** 旧接口：按 sp 设置字号（使用系统密度换算）。 */
-    public static void setSize(TextView t, float sp) {
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-    }
-
     public static String count(long n) {
         if (n >= 100000000L) return trim(n / 10000000L / 10.0) + "亿";
         if (n >= 10000L) return trim(n / 1000L / 10.0) + "万";
@@ -272,11 +253,6 @@ public final class Ui {
         return d;
     }
 
-    public static GradientDrawable focusRing(Context c, boolean hot) {
-        return roundStroke(c, hot ? SURFACE_2 : 0x00000000, 12,
-                hot ? PRIMARY : 0x00000000, 2);
-    }
-
     public static GradientDrawable pill(Context c, int color) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
@@ -287,23 +263,6 @@ public final class Ui {
     public static GradientDrawable scrimBottom(Context c) {
         return new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xF20B0E11, 0xCC0B0E11, 0x400B0E11, 0x000B0E11});
-    }
-
-    public static GradientDrawable scrimLeft(Context c) {
-        return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xF20B0E11, 0xE00B0E11, 0x800B0E11, 0x000B0E11});
-    }
-
-    /** 顶部向下渐隐的黑色遮罩（视频页顶部 Tab 栏可读性）。 */
-    public static GradientDrawable scrimTop(Context c) {
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xE60B0E11, 0xB30B0E11, 0x000B0E11});
-    }
-
-    public static GradientDrawable verticalGradient(int top, int bottom, float radius) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom});
-        d.setCornerRadius(radius);
-        return d;
     }
 
     // ------------------------------------------------------------ 文字
@@ -420,29 +379,6 @@ public final class Ui {
         return view;
     }
 
-    /** 旧接口：胶囊按钮（亮/暗两种基调），现在统一为设计系统的动作按钮。 */
-    public static TextView button(Context c, String label, boolean light) {
-        return action(c, label, -1, false);
-    }
-
-    /** 旧接口：无底色的可聚焦文字。 */
-    public static TextView plainButton(Context c, String label, int color) {
-        final TextView t = text(c, label, 15f, color, false);
-        t.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
-        t.setFocusable(true);
-        t.setOnFocusChangeListener((v, has) -> {
-            t.setTextColor(has ? ON_FOCUS : color);
-            t.setBackground(has ? pill(c, FOCUS_FILL) : null);
-        });
-        return t;
-    }
-
-    /** 旧接口：焦点放大已废弃 —— 统一改为实底色块，不缩放。 */
-    public static void focusScale(final View v, final float ignored) {
-        v.setFocusable(true);
-        v.setOnFocusChangeListener((view, has) -> focus(view));
-    }
-
     // ------------------------------------------------------------ 聚焦状态
 
     public static void focus(View v) {
@@ -474,17 +410,6 @@ public final class Ui {
             v.setVisibility(View.GONE);
             v.setAlpha(1f);
         }).start();
-    }
-
-    /** 淡入显示。 */
-    public static void fadeIn(final View v, long ms) {
-        if (v == null) return;
-        v.animate().cancel();
-        if (v.getVisibility() != View.VISIBLE) {
-            v.setAlpha(0f);
-            v.setVisibility(View.VISIBLE);
-        }
-        v.animate().alpha(1f).setDuration(ms).setInterpolator(ease()).start();
     }
 
     /** 白底圆角品牌图标（充足留白，深浅主题下均保持白底质感）。 */
@@ -655,13 +580,6 @@ public final class Ui {
         }
     }
 
-    public static View blank(Context c) {
-        View v = new View(c);
-        v.setBackgroundColor(Color.TRANSPARENT);
-        return v;
-    }
-
-    public static void hide(View v) { if (v != null) v.setVisibility(View.GONE); }
     public static void show(View v) { if (v != null) v.setVisibility(View.VISIBLE); }
 
     /** 压在画面上的主文字投影（标题）：2dp 模糊、下移 1dp、纯黑八成。 */
@@ -755,10 +673,6 @@ public final class Ui {
 
             setOnFocusChangeListener((v, has) -> repaint());
             repaint();
-        }
-
-        public void setIconType(int type) {
-            icon.setType(type);
         }
 
         public void setLabelText(String text) {
@@ -895,24 +809,6 @@ public final class Ui {
         return btn;
     }
 
-    public static void overlayButtonState(TextView button, boolean focused, boolean active) {
-        Context c = button.getContext();
-        focus(button);
-        if (focused) {
-            button.setBackground(pill(c, 0xFFFFFFFF));
-            button.setTextColor(0xFF000000);
-            tintIcons(button, 0xFF000000);
-            button.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
-        } else {
-            button.setBackground(roundStroke(c, active ? 0x30FFFFFF : 0x7A0F1412, 100,
-                    active ? 0x80FFFFFF : 0x2EFFFFFF, 1));
-            int fg = active ? 0xFFFFFFFF : 0xFFFFFFFF;
-            button.setTextColor(fg);
-            tintIcons(button, fg);
-            button.setTypeface(Typeface.defaultFromStyle(active ? Typeface.BOLD : Typeface.NORMAL));
-        }
-    }
-
     public static void overlayCircleState(android.widget.FrameLayout button, boolean focused) {
         Context c = button.getContext();
         focus(button);
@@ -940,25 +836,6 @@ public final class Ui {
         box.setOnFocusChangeListener((v, has) -> overlayCircleState(box, has));
         box.setOnClickListener(v -> { if (onClick != null) onClick.run(); });
         return box;
-    }
-
-    public static TextView overlayControlButton(Context c, String label, String description,
-                                                  int icon, Runnable onClick) {
-        TextView button = action(c, label, icon, false);
-        button.setTextSize(13);
-        button.setContentDescription(description);
-        button.setFocusable(true);
-        if (label.isEmpty()) {
-            button.setPadding(0, 0, 0, 0);
-            button.setCompoundDrawablePadding(0);
-            if (icon >= 0) icon(button, icon, 0xFFFFFFFF, 20);
-        } else {
-            padding(button, 12, 0, 14, 0);
-        }
-        overlayButtonState(button, false, false);
-        button.setOnFocusChangeListener((v, has) -> overlayButtonState(button, has, Boolean.TRUE.equals(button.getTag())));
-        button.setOnClickListener(v -> { if (onClick != null) onClick.run(); });
-        return button;
     }
 
     // ------------------------------------------------------------ 骨架屏
@@ -1029,24 +906,6 @@ public final class Ui {
                 addView(line, margin(-1, -2, 0, 0, 0, rowGapPx));
             }
         }
-    }
-
-    public static LinearLayout skeletonRows(Context c, int count) {
-        LinearLayout box = column(c);
-        for (int i = 0; i < count; i++) {
-            LinearLayout item = row(c);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            padding(item, 10, 6, 10, 6);
-            View avatar = new View(c);
-            avatar.setBackground(pill(c, SKELETON));
-            item.addView(avatar, lp(dp(c, 38), dp(c, 38)));
-            LinearLayout lines = column(c);
-            padding(lines, 10, 0, 0, 0);
-            lines.addView(skeletonBlock(c, 108, 14, 6));
-            item.addView(lines, lp(0, -2, 1f));
-            box.addView(item, margin(-1, dp(c, 58), 0, 0, 0, dp(c, 4)));
-        }
-        return pulse(box);
     }
 
     public static LinearLayout skeletonProfileHeader(Context c) {

@@ -20,19 +20,6 @@ public final class Compat {
         } catch (Throwable ignored) { }
     }
 
-    public static void tintProgress(ProgressBar pb, int color) {
-        if (pb == null) return;
-        try {
-            ColorStateList csl = ColorStateList.valueOf(color);
-            ProgressBar.class.getMethod("setIndeterminateTintList", ColorStateList.class).invoke(pb, csl);
-        } catch (Throwable ignored) {
-            try {
-                android.graphics.drawable.Drawable d = pb.getIndeterminateDrawable();
-                if (d != null) d.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
-            } catch (Throwable ignored2) { }
-        }
-    }
-
     public static void translationZ(View v, float z) {
         if (v == null) return;
         try {

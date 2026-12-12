@@ -1502,10 +1502,6 @@ public class VideoPage extends FrameLayout {
         danmaku.setSpeedBoost(tempSpeed > 0f ? tempSpeed : 1f);
     }
 
-    public float tempSpeed() {
-        return tempSpeed;
-    }
-
     /** 手指拖动进度：直接跳到绝对位置，并把进度条变粗显示落点。 */
     public void touchSeekTo(long posMs) {
         flashSeek();
@@ -2640,12 +2636,6 @@ public class VideoPage extends FrameLayout {
         focusCenterToggle();
     }
 
-    /** 短按右键直接唤出控制层并聚焦右侧操作栏「喜欢」。 */
-    public void revealRightRail() {
-        showChrome();
-        focusRightRail();
-    }
-
     /** 短按确认键：弹整套控制层，同时立刻切换播放/暂停——一次按键两件事都办了。 */
     public void togglePlayPauseAndReveal() {
         if (wantsPlayback() && !standbyMode) {
@@ -2823,10 +2813,6 @@ public class VideoPage extends FrameLayout {
     /** 图文作品：只用封面 ImageView 显示，不建解码器、不下载视频流。 */
     public boolean isImagePost() {
         return item != null && item.images && !item.imageUrls.isEmpty();
-    }
-
-    public int imageCount() {
-        return item == null ? 0 : item.imageUrls.size();
     }
 
     /** 左右切图（遥控器/触摸/键盘共用）。返回 false 表示已经到头，交给上层决定要不要切下一条。 */

@@ -49,10 +49,6 @@ public class LivePageView extends FrameLayout {
         default void onChromeVisibilityChanged(boolean visible) {}
     }
 
-    public interface FrameCallback {
-        void onBitmap(android.graphics.Bitmap bitmap);
-    }
-
     private static final long INFO_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
     // 3 秒对电视上的 HLS/FLV 首帧太紧，弱网或换台时会误判失败并跳过；放宽后仍在房间总超时内。
@@ -1016,13 +1012,6 @@ public class LivePageView extends FrameLayout {
 
     public boolean hasRenderedFrame() {
         return renderedFirstFrame && !released;
-    }
-
-    public int renderedWidth() { return surface.getWidth(); }
-    public int renderedHeight() { return surface.getHeight(); }
-
-    public void captureFrame(final FrameCallback cb) {
-        if (cb != null) cb.onBitmap(null);
     }
 
     public void release() {

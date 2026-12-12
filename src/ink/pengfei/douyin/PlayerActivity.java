@@ -22,39 +22,17 @@ import ink.pengfei.douyin.util.Theme;
 import java.util.Collections;
 import java.util.List;
 
-/** Full-screen feed for a supplied list: posts, history or one shared video. */
+/** 独立播放页：只留给「分享看视频」和「最近观看」两个入口，其余入口都走页内播放。 */
 public class PlayerActivity extends Activity implements FeedView.Host {
     public static final String MODE = "mode";
-    public static final String SEC_UID = "secUid";
     public static final String INDEX = "index";
-    public static final String NAME = "name";
-
-    public interface Pager {
-        boolean hasMore();
-        List<Aweme> loadMore() throws Exception;
-    }
 
     private static Aweme handoff;
-    private static List<Aweme> handoffList;
-    private static Pager handoffPager;
-    private static boolean handoffShared;
 
     private FeedView feed;
     private TextView hint;
     private String mode;
-    private String secUid;
     private int startIndex;
-    private boolean loading;
-    private long cursor;
-    private Pager pager;
-    private boolean sharedSource;
-
-    public static void openSingle(Context c, Aweme a) {
-        if (a == null) return;
-        handoff = a;
-        c.startActivity(new Intent(c, PlayerActivity.class)
-                .putExtra(MODE, "single").putExtra("awemeId", a.id));
-    }
 
     public static void openShared(Context c, Store.ShareEntry entry) {
         openShared(c, entry, null);
@@ -72,29 +50,6 @@ public class PlayerActivity extends Activity implements FeedView.Host {
                 .putExtra(MODE, "recent").putExtra(INDEX, index));
     }
 
-    public static void openHistory(Context c) {
-        c.startActivity(new Intent(c, PlayerActivity.class).putExtra(MODE, "history"));
-    }
-
-    public static void openPosts(Context c, String secUid, String name, int index) {
-        c.startActivity(new Intent(c, PlayerActivity.class)
-                .putExtra(MODE, "posts").putExtra(SEC_UID, secUid)
-                .putExtra(NAME, name).putExtra(INDEX, index));
-    }
-
-    public static void openList(Context c, List<Aweme> items, int index) {
-        openFeed(c, items, index, false, null);
-    }
-
-    public static void openFeed(Context c, List<Aweme> items, int index, boolean shared, Pager pager) {
-        if (items == null || items.isEmpty()) return;
-        handoffList = new java.util.ArrayList<>(items);
-        handoffPager = pager;
-        handoffShared = shared;
-        c.startActivity(new Intent(c, PlayerActivity.class)
-                .putExtra(MODE, "list").putExtra(INDEX, Math.max(0, Math.min(items.size() - 1, index))));
-    }
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -107,7 +62,6 @@ public class PlayerActivity extends Activity implements FeedView.Host {
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
         mode = getIntent().getStringExtra(MODE);
         if (mode == null) mode = "recent";
-        secUid = getIntent().getStringExtra(SEC_UID);
         startIndex = getIntent().getIntExtra(INDEX, 0);
 
         FrameLayout root = new FrameLayout(this);
@@ -138,29 +92,8 @@ public class PlayerActivity extends Activity implements FeedView.Host {
     }
 
     private void load() {
-        if ("list".equals(mode)) {
-            List<Aweme> items = handoffList;
-            pager = handoffPager;
-            sharedSource = handoffShared;
-            handoffList = null;
-            handoffPager = null;
-            handoffShared = false;
-            hideHint();
-            if (items == null || items.isEmpty()) {
-                finishWithError("没有可播放的视频");
-                return;
-            }
-            int idx = Math.max(0, Math.min(startIndex, items.size() - 1));
-            feed.showItems(items, idx);
-            if (idx >= items.size() - 2 && pager != null && pager.hasMore()) {
-                loadMoreFromPager();
-            }
-            feed.requestFocus();
-            return;
-        }
-        if ("single".equals(mode) || "shared".equals(mode)) {
+        if ("shared".equals(mode)) {
             String id = getIntent().getStringExtra("awemeId");
-            boolean shared = "shared".equals(mode);
             Aweme selected = handoff;
             handoff = null;
             if (selected != null && selected.id.equals(id) && (selected.playable() || selected.images)) {
@@ -181,48 +114,27 @@ public class PlayerActivity extends Activity implements FeedView.Host {
                     finishWithError("视频暂时无法播放");
                     return;
                 }
-                if (shared && !a.desc.isEmpty()) App.get().store().renameShare(a.id, a.desc);
+                if (!a.desc.isEmpty()) App.get().store().renameShare(a.id, a.desc);
                 feed.addItems(Collections.singletonList(a));
                 hideHint();
             });
             return;
         }
-        loading = true;
         Async.run(new Async.Fn<List<Aweme>>() {
             @Override public List<Aweme> run() throws Exception {
-                if ("posts".equals(mode)) {
-                    return App.get().api().posts(secUid, 0);
-                } else if ("history".equals(mode)) {
-                    return App.get().api().history();
-                } else {
-                    return App.get().store().recent();
-                }
+                return App.get().store().recent();
             }
         }, new Async.Cb<List<Aweme>>() {
             @Override public void done(List<Aweme> list, Exception error) {
-                loading = false;
                 hideHint();
                 if (list == null || list.isEmpty()) {
-                    if ("history".equals(mode)) {
-                        List<Aweme> local = App.get().store().recent();
-                        if (!local.isEmpty()) {
-                            feed.showItems(local, Math.min(startIndex, local.size() - 1));
-                            return;
-                        }
-                    }
                     finishWithError("没有可播放的视频");
                     return;
-                }
-                if (!list.isEmpty()) {
-                    Aweme last = list.get(list.size() - 1);
-                    cursor = last.createTime > 0 ? last.createTime * 1000 : 0;
                 }
                 int start = Math.min(startIndex, list.size() - 1);
                 feed.showItems(list, start);
                 feed.requestFocus();
-                if ("recent".equals(mode) || "history".equals(mode)) {
-                    refreshCurrentDetail(list.get(start));
-                }
+                refreshCurrentDetail(list.get(start));
             }
         });
     }
@@ -237,30 +149,6 @@ public class PlayerActivity extends Activity implements FeedView.Host {
             target.commentCount = fresh.commentCount;
             target.shareCount = fresh.shareCount;
             if (feed != null) feed.refreshCurrentMeta(target);
-        });
-    }
-
-    private void loadMorePosts() {
-        if (!"posts".equals(mode) || loading || cursor <= 0) return;
-        loading = true;
-        final long at = cursor;
-        Async.run(new Async.Fn<List<Aweme>>() {
-            @Override public List<Aweme> run() throws Exception {
-                return App.get().api().posts(secUid, at);
-            }
-        }, new Async.Cb<List<Aweme>>() {
-            @Override public void done(List<Aweme> list, Exception error) {
-                loading = false;
-                if (list != null && !list.isEmpty()) {
-                    Aweme last = list.get(list.size() - 1);
-                    long next = last.createTime > 0 ? last.createTime * 1000 : 0;
-                    if (next >= cursor) cursor = next - 1000;
-                    else cursor = next;
-                    feed.addItems(list);
-                } else {
-                    cursor = 0;
-                }
-            }
         });
     }
 
@@ -297,20 +185,8 @@ public class PlayerActivity extends Activity implements FeedView.Host {
         startActivity(new Intent(this, LoginActivity.class));
     }
 
-    private void loadMoreFromPager() {
-        if (pager == null || loading || !pager.hasMore()) return;
-        loading = true;
-        Async.run(pager::loadMore, (more, error) -> {
-            loading = false;
-            if (isFinishing() || isDestroyed()) return;
-            if (more != null && !more.isEmpty()) feed.addItems(more);
-        });
-    }
-
     @Override
     public void onNearEnd() {
-        if (pager != null) loadMoreFromPager();
-        else loadMorePosts();
     }
 
     @Override
@@ -338,10 +214,8 @@ public class PlayerActivity extends Activity implements FeedView.Host {
 
     @Override
     public void onPlaybackError(Aweme a) {
-        if (a != null && (sharedSource || "shared".equals(mode))) {
-            if ("shared".equals(mode) || feed.items().size() <= 1) {
-                finishWithError("该视频无法播放，已移除");
-            }
+        if (a != null && "shared".equals(mode)) {
+            finishWithError("该视频无法播放，已移除");
         }
     }
 

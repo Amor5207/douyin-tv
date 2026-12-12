@@ -1068,41 +1068,6 @@ public class MePage extends ShellPage {
         accountStats.addView(stat, Ui.margin(-2, -2, Ui.dp(c, 14), 0, Ui.dp(c, 10), 0));
     }
 
-    /** 右上角图标入口：图标在上、小字在下，聚焦时整块变亮绿。 */
-    private View iconTile(Context c, int iconType, String label) {
-        LinearLayout tile = Ui.column(c);
-        tile.setGravity(Gravity.CENTER);
-        tile.setFocusable(true);
-        tile.setContentDescription(label);
-        ink.pengfei.douyin.compat.Compat.noFocusHighlight(tile);
-        Ui.padding(tile, 14, 5, 14, 5);
-
-        FrameLayout iconBox = new FrameLayout(c);
-        final IconView icon = new IconView(c, iconType, 22);
-        icon.setColor(Ui.TEXT_2);
-        iconBox.addView(icon, new FrameLayout.LayoutParams(
-                Ui.dp(c, 22), Ui.dp(c, 22), Gravity.CENTER));
-        final TextView cap = Ui.text(c, label, 12, Ui.TEXT_2, false);
-        cap.setGravity(Gravity.CENTER);
-        tile.addView(iconBox, Ui.lp(Ui.dp(c, 42), Ui.dp(c, 26)));
-        LinearLayout.LayoutParams cl = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.topMargin = Ui.dp(c, 3);
-        tile.addView(cap, cl);
-
-        final Runnable paint = () -> {
-            boolean f = tile.hasFocus();
-            tile.setBackground(f ? Ui.round(c, Ui.FOCUS_FILL, 16) : Ui.round(c, Ui.FILL_2, 16));
-            int fg = f ? Ui.ON_FOCUS : Ui.TEXT_2;
-            icon.setColor(fg);
-            cap.setTextColor(fg);
-            cap.setTypeface(Typeface.defaultFromStyle(f ? Typeface.BOLD : Typeface.NORMAL));
-        };
-        paint.run();
-        tile.setOnFocusChangeListener((v, has) -> paint.run());
-        return tile;
-    }
-
     private void confirmLogout() {
         TvDialog.confirm((Activity) getContext(), "退出登录？",
                 "退出后将清除本机观看记录，并返回扫码登录页。", "退出",

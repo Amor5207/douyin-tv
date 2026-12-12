@@ -131,13 +131,7 @@ public class CardGrid extends LinearLayout {
 
     public void setOnNearEnd(Runnable callback) { nearEnd = callback; }
 
-    public void setBatchSize(int size) { batch = Math.max(4, size); }
-
-    public void setAutoBatch(boolean value) { autoBatch = value; }
-
     public List<Card> items() { return data; }
-
-    public int columnCount() { return cols; }
 
     public void setData(List<Card> cards) {
         data.clear();

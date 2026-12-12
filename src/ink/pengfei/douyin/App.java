@@ -1,8 +1,6 @@
 package ink.pengfei.douyin;
 
-import android.app.Activity;
 import android.app.Application;
-import android.os.Bundle;
 
 import ink.pengfei.douyin.net.CookieStore;
 import ink.pengfei.douyin.net.DouyinApi;
@@ -12,7 +10,6 @@ import ink.pengfei.douyin.util.Store;
 
 public class App extends Application {
     private static App instance;
-    private static Activity currentActivity;
     private DouyinApi api;
     private Store store;
 
@@ -43,17 +40,6 @@ public class App extends Application {
                 } catch (Throwable ignored2) { }
             } catch (Throwable ignored) {}
             if (prevHandler != null) prevHandler.uncaughtException(t, e);
-        });
-        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
-            @Override public void onActivityResumed(Activity a) { currentActivity = a; }
-            @Override public void onActivityPaused(Activity a) {
-                if (currentActivity == a) currentActivity = null;
-            }
-            @Override public void onActivityCreated(Activity a, Bundle b) { }
-            @Override public void onActivityStarted(Activity a) { }
-            @Override public void onActivityStopped(Activity a) { }
-            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
-            @Override public void onActivityDestroyed(Activity a) { }
         });
         store = new Store(this);
         api = new DouyinApi(new CookieStore(this));
@@ -122,10 +108,6 @@ public class App extends Application {
             ctx.init(null, tmf.getTrustManagers(), new java.security.SecureRandom());
             javax.net.ssl.HttpsURLConnection.setDefaultSSLSocketFactory(ctx.getSocketFactory());
         } catch (Throwable ignored) {}
-    }
-
-    public static Activity currentActivity() {
-        return currentActivity;
     }
 
     /** 取走上一次崩溃记录（读一次即删），用于启动时提示用户。 */

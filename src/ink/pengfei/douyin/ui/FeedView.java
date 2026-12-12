@@ -350,10 +350,6 @@ public class FeedView extends FrameLayout {
      * 关掉预载：关注流按需拉，不替用户提前吃带宽。
      * 只是不发预载请求，当前这条该缓冲的还是照常缓冲。
      */
-    public void setPreloadEnabled(boolean enabled) {
-        this.preloadEnabled = enabled;
-    }
-
     public Set<String> sessionItemIds() {
         return new HashSet<>(sessionIds);
     }

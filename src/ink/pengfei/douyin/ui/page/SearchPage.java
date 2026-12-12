@@ -430,23 +430,15 @@ public class SearchPage extends ShellPage {
 
     private void openResultPlayer(int index) {
         if (results.isEmpty()) return;
+        if (!(getContext() instanceof ink.pengfei.douyin.MainActivity)) return;
         final int at = Math.max(0, Math.min(index, results.size() - 1));
-        ResultPager pager = new ResultPager();
         // 和「我的」「创作者作品」一致：页内播放，左上角返回回到搜索结果
-        if (getContext() instanceof ink.pengfei.douyin.MainActivity) {
-            ((ink.pengfei.douyin.MainActivity) getContext())
-                    .playInline(new ArrayList<>(results), at, pager);
-            return;
-        }
-        PlayerActivity.openFeed(getContext(), results, at, false, pager);
+        ((ink.pengfei.douyin.MainActivity) getContext())
+                .playInline(new ArrayList<>(results), at, new ResultPager());
     }
 
-    /**
-     * 搜索结果的续页：两个播放宿主（页内层、独立播放页）要的接口一样，
-     * 一个实现同时满足，别各写一份翻页逻辑。
-     */
-    private final class ResultPager
-            implements ink.pengfei.douyin.ui.InlinePlayer.Pager, PlayerActivity.Pager {
+    /** 搜索结果的续页：页内播放层要的翻页接口。 */
+    private final class ResultPager implements ink.pengfei.douyin.ui.InlinePlayer.Pager {
         @Override public boolean hasMore() {
             return hasMore && !activeKeyword.isEmpty();
         }

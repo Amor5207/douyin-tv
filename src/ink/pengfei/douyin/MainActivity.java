@@ -18,7 +18,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import ink.pengfei.douyin.model.Aweme;
-import ink.pengfei.douyin.model.Friend;
 import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.FeedView;
 import ink.pengfei.douyin.ui.IconView;

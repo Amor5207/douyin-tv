@@ -171,16 +171,10 @@ public final class ShareHub {
                     resp = pageMsg("没有识别到视频", "请在手机上粘贴抖音分享链接后重试。", false);
                 } else {
                     if (from.isEmpty()) from = "手机朋友";
-                    ink.pengfei.douyin.model.Friend friend = new ink.pengfei.douyin.model.Friend();
-                    friend.id = "lan:" + from;
-                    friend.name = from;
-                    friend.source = "lan";
-                    friend.lastActive = System.currentTimeMillis();
-                    store.upsertFriend(friend);
                     Store.ShareEntry e = new Store.ShareEntry();
                     e.awemeId = id;
-                    e.fromId = friend.id;
-                    e.fromName = friend.name;
+                    e.fromId = "lan:" + from;
+                    e.fromName = from;
                     e.time = System.currentTimeMillis();
                     store.addShare(e);
                     resp = pageMsg("已发送到电视", "在电视「收到的视频」中播放。", true);

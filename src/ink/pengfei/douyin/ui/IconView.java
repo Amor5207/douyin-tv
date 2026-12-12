@@ -76,15 +76,4 @@ public class IconView extends View {
         }
         icon.draw(canvas);
     }
-
-    public static int withAlpha(int color, int alpha) { return (color & 0x00ffffff) | ((alpha & 255) << 24); }
-
-    public static int blend(int c1, int c2, float t) {
-        t = Math.max(0, Math.min(1, t));
-        return Color.argb(
-                (int) (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * t),
-                (int) (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * t),
-                (int) (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * t),
-                (int) (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * t));
-    }
 }

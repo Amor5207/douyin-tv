@@ -374,10 +374,6 @@ public final class Http {
         return request("GET", url, headers, (String) null, cookies, true, true);
     }
 
-    public static Resp postBytes(String url, Map<String, String> headers, byte[] body,
-                                 CookieStore cookies) throws IOException {
-        return request("POST", url, headers, body, cookies, true, true);
-    }
 /** JS encodeURIComponent equivalent for ASCII/UTF-8. */
     public static String enc(String s) {
         if (s == null) return "";

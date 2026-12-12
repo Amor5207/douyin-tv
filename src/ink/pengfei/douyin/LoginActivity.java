@@ -188,33 +188,6 @@ public class LoginActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    /** 仅限 debug 包本地验证扫码状态与内联短信验证码界面。 */
-    public void debugShowState(String mode) {
-        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
-        if ("scanned".equals(mode)) {
-            hideMfaForm(false);
-            scanned = true;
-            setScanned(true, "已扫码", "请在手机上点击「确认登录」");
-            setStatusText("已扫码，等待手机确认…", true);
-            setSub("");
-        } else if ("mfa".equals(mode)) {
-            try {
-                JSONObject fake = new JSONObject();
-                fake.put("mobile", "138****8888");
-                mfaData = fake;
-                scanned = true;
-                showMfaForm("验证码已发送至 138****8888");
-                startResendCooldown(60);
-            } catch (Exception ignored) {}
-        } else if ("qr".equals(mode)) {
-            hideMfaForm(false);
-            scanned = false;
-            setScanned(false, null, null);
-            setStatusText("请用手机抖音 App 扫码", false);
-            setSub("");
-        }
-    }
-
     private void setScanned(boolean on) {
         setScanned(on, "已扫码", "请在手机上点击「确认登录」");
     }

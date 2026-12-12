@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import ink.pengfei.douyin.model.Aweme;
-import ink.pengfei.douyin.model.Friend;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -203,14 +202,6 @@ public final class Store {
         } catch (Exception ignored) {}
     }
 
-    public List<ShareEntry> sharesFor(String friendId) {
-        List<ShareEntry> out = new ArrayList<>();
-        for (ShareEntry e : shares()) {
-            if (friendId != null && !friendId.isEmpty() && friendId.equals(e.fromId)) out.add(e);
-        }
-        return out;
-    }
-
     public List<ShareEntry> shares() {
         List<ShareEntry> out = new ArrayList<>();
         JSONArray arr = sharesJson();
@@ -256,59 +247,6 @@ public final class Store {
         prefs.edit().putString("account_avatar", url == null ? "" : url).apply();
     }
 
-    public List<Friend> friends() {
-        List<Friend> out = new ArrayList<>();
-        try {
-            JSONArray arr = new JSONArray(prefs.getString("friends", "[]"));
-            for (int i = 0; i < arr.length(); i++) {
-                Friend f = Friend.from(arr.optJSONObject(i));
-                if (f != null) out.add(f);
-            }
-        } catch (Exception ignored) {}
-        java.util.Collections.sort(out, new java.util.Comparator<Friend>() {
-            @Override public int compare(Friend a, Friend b) {
-                return Long.compare(b.lastActive, a.lastActive);
-            }
-        });
-        return out;
-    }
-
-    public Friend friend(String id) {
-        for (Friend f : friends()) {
-            if (f.id.equals(id) || (!f.secUid.isEmpty() && f.secUid.equals(id))) return f;
-        }
-        return null;
-    }
-
-    public synchronized Friend upsertFriend(Friend f) {
-        if (f == null || (f.id.isEmpty() && f.name.isEmpty())) return null;
-        if (f.id.isEmpty()) f.id = f.name;
-        try {
-            JSONArray arr = new JSONArray(prefs.getString("friends", "[]"));
-            JSONArray out = new JSONArray();
-            Friend existing = null;
-            for (int i = 0; i < arr.length(); i++) {
-                Friend old = Friend.from(arr.optJSONObject(i));
-                if (old != null && (old.id.equals(f.id) || (!f.secUid.isEmpty() && old.secUid.equals(f.secUid)))) {
-                    existing = old;
-                } else if (old != null) {
-                    out.put(old.toJson());
-                }
-            }
-            if (existing != null) {
-                if (f.name.isEmpty()) f.name = existing.name;
-                if (f.avatar.isEmpty()) f.avatar = existing.avatar;
-                if (f.secUid.isEmpty()) f.secUid = existing.secUid;
-                f.lastActive = Math.max(f.lastActive, existing.lastActive);
-            }
-            out.put(f.toJson());
-            prefs.edit().putString("friends", out.toString()).apply();
-            return f;
-        } catch (Exception e) {
-            return f;
-        }
-    }
-
     public String quality() {
         // API19 老电视默认给 720P：1080P/4K 解码容易掉帧，"自动"还会挑最高档。
         String q = prefs.getString("quality", null);
@@ -327,10 +265,6 @@ public final class Store {
 
     public boolean preload() {
         return prefs.getBoolean("preload", true);
-    }
-
-    public void setPreload(boolean value) {
-        prefs.edit().putBoolean("preload", value).apply();
     }
 
     /** 双播放器首帧预热。会额外占用一路硬解，默认关闭，仅确认设备支持多路硬解时开启。 */
@@ -371,19 +305,6 @@ public final class Store {
     public void setSeekMode(int value) {
         int v = value < 0 ? 0 : (value > 2 ? 2 : value);
         prefs.edit().putInt("seek_mode", v).putBoolean("seek_persistent", v == 1).apply();
-    }
-
-    /** 播放条是否常驻（仅模式 1）。 */
-    public boolean seekPersistent() {
-        return seekMode() == 1;
-    }
-
-    public void setSeekPersistent(boolean value) {
-        setSeekMode(value ? 1 : 0);
-    }
-
-    public void setStandbyPreload(boolean value) {
-        prefs.edit().putBoolean("standby_preload", value).apply();
     }
 
     public boolean danmakuOn() {
@@ -465,39 +386,6 @@ public final class Store {
         prefs.edit().putInt("live_protocol_v2", mode).apply();
     }
 
-    // ---- 消息角标：记住看过的分享视频，未看过的数量显示在「消息」图标上
-
-    private String seenKey() {
-        String name = lastAccountName();
-        return "msg_seen_" + (name == null || name.isEmpty() ? "anon" : name);
-    }
-
-    public java.util.Set<String> messagesSeen() {
-        java.util.Set<String> out = new java.util.HashSet<>();
-        String raw = prefs.getString(seenKey(), "");
-        if (raw == null || raw.isEmpty()) return out;
-        for (String id : raw.split(",")) if (!id.isEmpty()) out.add(id);
-        return out;
-    }
-
-    /** 把已看过的分享视频记入已读，最多保留最近 300 条。 */
-    public void markMessagesSeen(java.util.Collection<String> ids) {
-        if (ids == null || ids.isEmpty()) return;
-        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>(messagesSeen());
-        seen.addAll(ids);
-        while (seen.size() > 300) {
-            java.util.Iterator<String> it = seen.iterator();
-            it.next();
-            it.remove();
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String id : seen) {
-            if (sb.length() > 0) sb.append(',');
-            sb.append(id);
-        }
-        prefs.edit().putString(seenKey(), sb.toString()).apply();
-    }
-
     private String feedAccountKey() {
         String name = lastAccountName();
         return name == null || name.isEmpty() ? "anon" : name;
@@ -556,14 +444,6 @@ public final class Store {
         int next = prefs.getInt(key, 1);
         prefs.edit().putInt(key, next == 9999 ? 1 : next + 1).apply();
         return next;
-    }
-
-    public int unreadMessages() {
-        return prefs.getInt("msg_unread", 0);
-    }
-
-    public void setUnreadMessages(int value) {
-        prefs.edit().putInt("msg_unread", Math.max(0, value)).apply();
     }
 
     public List<String> searchHistory() {

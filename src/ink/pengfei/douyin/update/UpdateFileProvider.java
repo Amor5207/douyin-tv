@@ -17,12 +17,6 @@ import java.io.FileNotFoundException;
 public final class UpdateFileProvider extends ContentProvider {
     static final String AUTHORITY_SUFFIX = ".updates";
 
-    static Uri uriFor(android.content.Context c, File f) {
-        return new Uri.Builder().scheme("content")
-                .authority(c.getPackageName() + AUTHORITY_SUFFIX)
-                .appendPath(f.getName()).build();
-    }
-
     static File safeFile(File dir, String name) {
         if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
                 || name.contains("..") || !name.endsWith(".apk")) return null;

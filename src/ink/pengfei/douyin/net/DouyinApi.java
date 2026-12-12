@@ -1,7 +1,6 @@
 package ink.pengfei.douyin.net;
 
 import ink.pengfei.douyin.model.Aweme;
-import ink.pengfei.douyin.model.Friend;
 import ink.pengfei.douyin.model.LiveRoom;
 import ink.pengfei.douyin.model.UserProfile;
 import ink.pengfei.douyin.util.Diag;
@@ -765,10 +764,6 @@ public final class DouyinApi {
         return UserProfile.from(o.optJSONObject("user"));
     }
 
-    public List<Aweme> posts(String secUid, long maxCursor) throws IOException {
-        return postPage(secUid, maxCursor).items;
-    }
-
     public AwemePage postPage(String secUid, long maxCursor) throws IOException {
         Map<String, String> p = base();
         p.put("sec_user_id", secUid);
@@ -979,36 +974,6 @@ public final class DouyinApi {
                             item.avatar = ink.pengfei.douyin.model.Aweme.firstUrl(user.optJSONObject("avatar_thumb"));
                         }
                         out.add(item);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
-    }
-
-    public List<String> comments(String awemeId, int count) {
-        List<String> out = new ArrayList<>();
-        if (awemeId == null || awemeId.isEmpty()) return out;
-        try {
-            Map<String, String> p = base();
-            p.put("aweme_id", awemeId);
-            p.put("cursor", "0");
-            p.put("count", String.valueOf(Math.max(10, Math.min(50, count))));
-            p.put("item_type", "0");
-            p.put("insert_ids", "");
-            p.put("whale_cut_token", "");
-            p.put("cut_version", "1");
-            p.put("msToken", cookies.get("msToken"));
-            JSONObject o = json(getJson(HOST, "/aweme/v1/web/comment/list/", p, HOST + "/video/" + awemeId, false));
-            if (o != null) {
-                JSONArray arr = o.optJSONArray("comments");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject c = arr.optJSONObject(i);
-                        if (c == null) continue;
-                        String text = c.optString("text", "");
-                        if (!text.isEmpty()) out.add(text);
                     }
                 }
             }
@@ -1315,10 +1280,6 @@ public final class DouyinApi {
         return new AwemePage(o, "max_cursor", true);
     }
 
-    public List<Aweme> collections(int count) throws IOException {
-        return collectionPage(count, 0).items;
-    }
-
     public AwemePage collectionPage(int count, long cursor) throws IOException {
         Map<String, String> p = base();
         p.put("count", String.valueOf(count));
@@ -1357,102 +1318,6 @@ public final class DouyinApi {
         }
     }
 
-    /** 抖音好友（互关 + 最近私信），按最近互动排序。 */
-    public List<Friend> contacts() throws IOException {
-        Map<String, String> p = base();
-        p.put("count", "50");
-        p.put("source", "coldup");
-        p.put("max_time", "0");
-        p.put("min_time", "0");
-        p.put("need_remove_share_panel", "true");
-        p.put("need_sorted_info", "true");
-        p.put("with_fstatus", "1");
-        p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/im/spotlight/relation/", p, HOST + "/", false));
-        List<Friend> out = new ArrayList<>();
-        if (o == null) return out;
-        Map<String, Long> recent = new HashMap<>();
-        JSONArray shares = o.optJSONArray("single_recent_share_users");
-        if (shares != null) {
-            for (int i = 0; i < shares.length(); i++) {
-                JSONObject s = shares.optJSONObject(i);
-                if (s == null) continue;
-                recent.put(s.optString("uid", ""), s.optLong("timestamp"));
-            }
-        }
-        JSONArray arr = o.optJSONArray("followings");
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject u = arr.optJSONObject(i);
-                if (u == null) continue;
-                Friend f = new Friend();
-                f.id = u.optString("uid", "");
-                f.name = u.optString("nickname", "");
-                f.secUid = u.optString("sec_uid", "");
-                f.uniqueId = u.optString("unique_id", "");
-                f.avatar = Aweme.firstUrl(u.optJSONObject("avatar_small"));
-                if (f.avatar.isEmpty()) f.avatar = Aweme.firstUrl(u.optJSONObject("avatar_thumb"));
-                Long t = recent.get(f.id);
-                if (t != null) f.lastActive = t;
-                if (f.id.isEmpty()) f.id = f.secUid.isEmpty() ? f.name : f.secUid;
-                if (!f.name.isEmpty()) out.add(f);
-            }
-        }
-        Collections.sort(out, (a, b) -> Long.compare(b.lastActive, a.lastActive));
-        return out;
-    }
-
-    /** 朋友页信息流：好友发布 / 分享的视频（分页）。 */
-    public FamiliarPage familiarPage(int count, long cursor) throws IOException {
-        Map<String, String> p = base();
-        p.put("count", String.valueOf(count));
-        p.put("cursor", String.valueOf(cursor));
-        p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/familiar/feed/", p, HOST + "/", true));
-        FamiliarPage page = new FamiliarPage();
-        if (o == null || o.optInt("status_code", 0) != 0) {
-            throw new IOException("朋友分享加载失败");
-        }
-        JSONArray arr = o.optJSONArray("data");
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject item = arr.optJSONObject(i);
-                if (item == null) continue;
-                Aweme a = Aweme.from(item.optJSONObject("aweme"));
-                if (a != null && !a.id.isEmpty() && !a.images) page.items.add(a);
-            }
-        }
-        page.nextCursor = o.optLong("cursor");
-        page.hasMore = !page.items.isEmpty();
-        return page;
-    }
-
-    public static final class FamiliarPage {
-        public final List<Aweme> items = new ArrayList<>();
-        public long nextCursor;
-        public boolean hasMore;
-    }
-
-    /** 朋友页信息流：好友发布 / 分享的视频。 */
-    public List<Aweme> familiarFeed(int count) throws IOException {
-        Map<String, String> p = base();
-        p.put("count", String.valueOf(count));
-        p.put("cursor", "0");
-        p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/familiar/feed/", p, HOST + "/", true));
-        List<Aweme> out = new ArrayList<>();
-        if (o == null) return out;
-        JSONArray arr = o.optJSONArray("data");
-        if (arr == null) return out;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject item = arr.optJSONObject(i);
-            if (item == null) continue;
-            Aweme a = Aweme.from(item.optJSONObject("aweme"));
-            if (a != null && !a.id.isEmpty() && !a.images) out.add(a);
-        }
-        return out;
-    }
-
     public List<Aweme> history() throws IOException {
         Map<String, String> p = base();
         p.put("count", "30");
@@ -1466,10 +1331,6 @@ public final class DouyinApi {
             }
         }
         return out;
-    }
-
-    public void writeHistory(Aweme a, long progressMs) {
-        reportWatch(a, progressMs, null, false);
     }
 
     public void reportWatch(Aweme a, long progressMs, String prevAwemeId, boolean prevSeen) {
@@ -2057,14 +1918,6 @@ public final class DouyinApi {
         return "已登录";
     }
 
-    public String selfUid() throws IOException {
-        JSONObject user = selfUser();
-        String uid = user == null ? "" : Aweme.optId(user, "uid");
-        if (uid.isEmpty() && user != null) uid = Aweme.optId(user, "user_id");
-        if (!uid.matches("[0-9]+")) throw new IOException("未取得抖音账号信息");
-        return uid;
-    }
-
     Map<String, String> imIdentity() throws Exception {
         String path = "/passport/safe/get_identity_security_token/";
         String trace = hex(4);
@@ -2088,30 +1941,6 @@ public final class DouyinApi {
         if (token.isEmpty()) throw new IOException("抖音未授权当前会话发送私信");
         return Http.map("identity_security_token", new JSONObject().put("token", token).toString(),
                 "identity_security_device_id", did);
-    }
-
-    /** 换取 ticket-guard 客户端证书与服务器证书（ECDH 密钥协商材料），结果缓存在 ticket 数据里。 */
-    private void ensureTicketCert() {
-        try {
-            if (!ticketGuard.needsCert() || !loggedIn()) return;
-            String csrB64 = ticketGuard.csrBase64();
-            String body = "csr=" + Http.enc(csrB64) + "&server_data=1&aid=6383";
-            Http.Resp r = Http.postForm(LOGIN_HOST + "/passport/ticket_guard/get_client_cert/"
-                    + "?aid=6383&is_from_ttaccountsdk=1",
-                    Http.map("Accept", "application/json", "Content-Type", "application/x-www-form-urlencoded",
-                            "Referer", HOST + "/", "Origin", HOST), body, cookies);
-            JSONObject o = json(r);
-            JSONObject data = o == null ? null : o.optJSONObject("data");
-            String serverPem = data == null ? "" : data.optString("server_cert", "");
-            String clientPem = data == null ? "" : data.optString("cert", "");
-            android.util.Log.d("dytv-actions", "ticket cert HTTP " + r.status
-                    + ", server=" + serverPem.length() + ", client=" + clientPem.length());
-            if (!serverPem.isEmpty() || !clientPem.isEmpty()) {
-                ticketGuard.setCertBundle(serverPem, clientPem);
-            }
-        } catch (Exception e) {
-            android.util.Log.d("dytv-actions", "ticket cert error " + e);
-        }
     }
 
     Map<String, String> imSignedHeaders(String path) throws Exception {
@@ -2227,36 +2056,6 @@ public final class DouyinApi {
         } catch (Exception ignored) {
             return false;
         }
-    }
-
-    public String debugProbeSession() {
-        StringBuilder sb = new StringBuilder();
-        try {
-            String path = "/passport/web/account/info/";
-            Map<String, String> p = passportBase(PassportRequest.STRATEGY);
-            String q = signedQuery(p, Collections.emptyMap());
-            Http.Resp r1 = Http.get(LOGIN_HOST + path + "?" + q, passportHeaders(path, false), cookies);
-            sb.append("accInfo=").append(r1.status).append(':').append(r1.text == null ? "null"
-                    : r1.text.substring(0, Math.min(200, r1.text.length())));
-        } catch (Exception e) {
-            sb.append("accInfoErr=").append(e);
-        }
-        try {
-            Map<String, String> p = base();
-            String svid = ensureVerifyFp();
-            p.put("verifyFp", svid);
-            p.put("fp", svid);
-            p.put("msToken", cookies.get("msToken"));
-            Http.Resp r2 = getAuthedJson(HOST, "/aweme/v1/web/user/profile/self/", p, HOST + "/");
-            sb.append(" | authedSelf=").append(r2.status)
-                    .append(" tg=").append(r2.header("Bd-Ticket-Guard-Result"))
-                    .append('/').append(r2.header("Bd-Ticket-Guard-Key-Sign-Result"))
-                    .append(':').append(r2.text == null ? "null"
-                            : r2.text.substring(0, Math.min(200, r2.text.length())));
-        } catch (Exception e) {
-            sb.append(" | authedSelfErr=").append(e);
-        }
-        return sb.toString();
     }
 
     public static String rand(int n) {
