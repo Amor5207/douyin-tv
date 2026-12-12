@@ -585,7 +585,7 @@ public class MePage extends ShellPage {
         for (int i = from; i < data.size(); i++) {
             Aweme item = data.get(i);
             // 卡片左下角统一显示点赞数，不再显示时长
-            String badge = item.diggCount > 0 ? "♥ " + Ui.count(item.diggCount) : "";
+            String badge = item.diggCount > 0 ? Ui.count(item.diggCount) : "";
             CardGrid.Card entry = new CardGrid.Card(item.id, item.poster(), item.desc, badge);
             entry.payload = i;
             entry.subtitle = "";

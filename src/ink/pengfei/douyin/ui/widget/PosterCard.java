@@ -96,10 +96,19 @@ public class PosterCard extends LinearLayout {
         return t;
     }
 
-    /** 左下角点赞数：白字 + 一点阴影，不铺黑底方块（各页卡片统一这一种）。 */
+    /** 左下角点赞数：实心白心 + 白字 + 一点阴影，不铺黑底方块（各页卡片统一这一种）。 */
     public static TextView makeDiggBadge(Context c) {
         TextView t = Ui.text(c, "", 13, Ui.VIDEO_TEXT, true);
         t.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0xB3000000);
+        // 字符 ♥ 在安卓上会被 emoji 字体接管、颜色不受控，这里换成矢量实心白心
+        int size = Ui.dp(c, 13);
+        ink.pengfei.douyin.ui.IconDrawable heart =
+                new ink.pengfei.douyin.ui.IconDrawable(ink.pengfei.douyin.ui.IconView.HEART, Ui.VIDEO_TEXT);
+        heart.setFilled(true);
+        heart.setBounds(0, 0, size, size);
+        t.setCompoundDrawables(heart, null, null, null);
+        t.setCompoundDrawablePadding(Ui.dp(c, 3));
+        t.setGravity(Gravity.CENTER_VERTICAL);
         t.setVisibility(View.GONE);
         return t;
     }

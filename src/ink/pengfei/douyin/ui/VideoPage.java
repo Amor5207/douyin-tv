@@ -673,7 +673,7 @@ public class VideoPage extends FrameLayout {
     /** 右侧面板（评论 / 创作者 / 合集）统一宽度：最宽 372dp，窄屏按屏宽比例收。 */
     private int sidePanelWidth() {
         int sw = getResources().getDisplayMetrics().widthPixels;
-        return Math.min(Ui.dp(getContext(), 372), Math.round(sw * COMMENT_PANEL_RATIO));
+        return Math.min(Ui.dp(getContext(), 380), Math.round(sw * COMMENT_PANEL_RATIO));
     }
 
     private void openCreatorPanel() {
@@ -2796,12 +2796,12 @@ public class VideoPage extends FrameLayout {
         coverView.animate().cancel();
     }
 
-    /** 图文跟手：整张图跟着手指走（和视频上下滑是同一个手感，只是方向改成左右）。 */
+    /** 图文跟手：整张图跟着手指走，位移按 0.45 折算（和视频上下滑同样的手感，不用拖很远就能翻）。 */
     public void imageDrag(float dx) {
         if (!isImagePost()) return;
         float w = imageLayerWidth();
         int count = item.imageUrls.size();
-        float d = dx;
+        float d = dx * 0.45f;
         // 到头了给一点阻尼，手感上知道没图了
         if ((d < 0 && imageIndex + 1 >= count) || (d > 0 && imageIndex <= 0)) d *= 0.28f;
         if (d > w) d = w;
@@ -2809,12 +2809,13 @@ public class VideoPage extends FrameLayout {
         coverView.setTranslationX(d);
     }
 
-    /** 松手：超过 12% 屏宽就滑到下一张（滑出→换图→从另一侧滑回），否则回弹。 */
+    /** 松手：手指走过约 1/5 屏宽就翻一张（滑出→换图→从另一侧滑回），否则回弹。 */
     public void imageDragEnd(float dx) {
         if (!isImagePost()) return;
         final float w = imageLayerWidth();
         final int count = item.imageUrls.size();
-        int dir = Math.abs(dx) > w * 0.12f ? (dx < 0 ? 1 : -1) : 0;
+        float moved = dx * 0.45f;
+        int dir = Math.abs(moved) > w * 0.09f ? (dx < 0 ? 1 : -1) : 0;
         final int target = imageIndex + dir;
         if (dir == 0 || target < 0 || target >= count) {
             coverView.animate().translationX(0f).setDuration(160).start();
