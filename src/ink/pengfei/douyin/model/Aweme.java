@@ -67,7 +67,9 @@ public class Aweme {
     /** 列表卡片的封面：统一用「我的」页那一张（抖音裁好的 cover），别再各页面各挑一张。 */
     public String poster() {
         if (cover != null && !cover.isEmpty()) return cover;
-        return originCover == null ? "" : originCover;
+        if (originCover != null && !originCover.isEmpty()) return originCover;
+        // 图文偶尔只有图、没有 cover：卡片直接用第一张图，免得出现空白格子
+        return imageUrls.isEmpty() ? "" : imageUrls.get(0);
     }
     public long diggCount;
     public long commentCount;

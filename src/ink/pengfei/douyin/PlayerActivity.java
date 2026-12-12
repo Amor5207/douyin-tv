@@ -194,7 +194,7 @@ public class PlayerActivity extends Activity implements FeedView.Host {
             boolean shared = "shared".equals(mode);
             Aweme selected = handoff;
             handoff = null;
-            if (selected != null && selected.id.equals(id) && selected.playable()) {
+            if (selected != null && selected.id.equals(id) && (selected.playable() || selected.images)) {
                 feed.addItems(Collections.singletonList(selected));
                 hideHint();
                 return;
@@ -203,7 +203,7 @@ public class PlayerActivity extends Activity implements FeedView.Host {
                 Aweme remote = App.get().api().detail(id);
                 if (remote != null) return remote;
                 for (Aweme recent : App.get().store().recent()) {
-                    if (recent.id.equals(id) && recent.playable()) return recent;
+                    if (recent.id.equals(id) && (recent.playable() || recent.images)) return recent;
                 }
                 return null;
             }, (a, error) -> {

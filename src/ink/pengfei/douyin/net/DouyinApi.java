@@ -1340,7 +1340,10 @@ public final class DouyinApi {
             nextCursor = response.optLong(cursorField);
             hasMore = response.optBoolean("has_more") || response.optInt("has_more") == 1;
             for (Aweme item : Aweme.list(response.optJSONArray("aweme_list"))) {
-                if (item.images) continue;
+                // 作品 / 喜欢 / 收藏里也有图文：设置打开就收进来，卡片照样能显示、点开能翻图
+                boolean imagePost = item.images && ink.pengfei.douyin.App.get().store().imagesInFeed()
+                        && !item.imageUrls.isEmpty();
+                if (item.images && !imagePost) continue;
                 if (liked) item.userDigged = 1;
                 items.add(item);
             }
