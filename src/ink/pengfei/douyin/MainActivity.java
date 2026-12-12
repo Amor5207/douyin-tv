@@ -650,9 +650,10 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     /**
-     * 预热「我的」：只在首屏拉到数据之后才排，且再等 8 秒。
+     * 预热「我的」：只在首屏拉到数据之后才排，且再等 3 秒。
      * 冷启动那一瞬间只该有一个请求（推荐流），同时打三路最容易吃风控；
-     * 真在 8 秒内切过去也不怕，MePage.onShow 自己会加载。
+     * 3 秒后首屏基本已经出画、预载也起跑了，这时候补「我的」不撞车。
+     * 真在 3 秒内切过去也不怕，MePage.onShow 自己会加载。
      */
     private void preloadOtherTabs() {
         if (otherTabsPreloaded) return;
@@ -666,7 +667,7 @@ public class MainActivity extends Activity implements FeedView.Host {
             } catch (Throwable t) {
                 toast("预加载失败：" + t);
             }
-        }, 8000L);
+        }, 3000L);
     }
 
     private void paintTabs() {

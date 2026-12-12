@@ -61,9 +61,15 @@ public class App extends Application {
         ink.pengfei.douyin.util.Images.setNoFade(ink.pengfei.douyin.ui.Ui.hasTouch(this));
         // 缓存目录若有孤儿分片（索引丢失/进程被杀），会一路涨到几百 M，启动时先对账清掉。
         // 放到后台做：目录里文件多时主线程等不起，而首次播放远在后面。
+        // 顺手把 SimpleCache 建起来：它要扫目录+开索引库，冷启动第一次播放时在主线程做要白等几百毫秒，
+        // 这里先建好，首播直接拿到现成的（必须排在 trim 之后：trim 要求还没建过实例）。
         new Thread(() -> {
             try {
                 ink.pengfei.douyin.util.VideoCache.trimOnStart(App.this);
+            } catch (Throwable ignored) {
+            }
+            try {
+                ink.pengfei.douyin.util.VideoCache.cache(App.this);
             } catch (Throwable ignored) {
             }
         }, "cache-trim").start();
