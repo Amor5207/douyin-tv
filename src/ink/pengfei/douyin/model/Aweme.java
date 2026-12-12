@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import ink.pengfei.douyin.util.Diag;
+
 public class Aweme {
     private static volatile Boolean cachedHwHevc;
 
@@ -341,11 +343,13 @@ public class Aweme {
             a.playUrls.addAll(urls);
         }
         JSONArray imgs = o.optJSONArray("images");
+        JSONObject post = o.optJSONObject("image_post_info");
         if (imgs == null || imgs.length() == 0) {
-            JSONObject post = o.optJSONObject("image_post_info");
             if (post != null) imgs = post.optJSONArray("images");
         }
         if (imgs == null || imgs.length() == 0) imgs = o.optJSONArray("image_list");
+        // 实况图也可能被单独放在 image_post_info.live_photo 里，按顺序与 images 对应
+        JSONArray lives = post != null ? post.optJSONArray("live_photo") : null;
         if (imgs != null && imgs.length() > 0) {
             a.images = true;
             for (int i = 0; i < imgs.length(); i++) {
@@ -356,11 +360,59 @@ public class Aweme {
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("display_image"));
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("origin_image"));
                 if (url.isEmpty()) continue;
+                String v = liveVideoIn(it);
+                if (v.isEmpty()) v = liveVideoIn(lives, i);
                 a.imageUrls.add(url);
-                a.imageVideos.add(liveVideoIn(it));
+                a.imageVideos.add(v);
             }
+            diagImageStructure(o, post, imgs, lives, a);
         }
         return a;
+    }
+
+    /** 图文结构诊断：只记键名和命中数量，不写完整带签名 URL，方便定位动图到底挂在哪一层。 */
+    private static void diagImageStructure(JSONObject o, JSONObject post, JSONArray imgs,
+                                            JSONArray lives, Aweme a) {
+        try {
+            JSONObject topVideo = o.optJSONObject("video");
+            boolean topPlay = topVideo != null && !playAddrUrl(topVideo).isEmpty();
+            StringBuilder postKeys = new StringBuilder();
+            if (post != null) {
+                java.util.Iterator<String> pk = post.keys();
+                while (pk.hasNext()) postKeys.append(pk.next()).append(',');
+            }
+            int withVideo = 0, withLive = 0, mp4Found = 0, resolved = 0;
+            String firstKeys = "";
+            for (int i = 0; i < imgs.length(); i++) {
+                JSONObject it = imgs.optJSONObject(i);
+                if (it == null) continue;
+                if (it.optJSONObject("video") != null) withVideo++;
+                if (it.optJSONObject("live_photo") != null) withLive++;
+                if (!firstVideoUrl(it, 0).isEmpty()) mp4Found++;
+                if (firstKeys.isEmpty()) {
+                    java.util.Iterator<String> ik = it.keys();
+                    StringBuilder sb = new StringBuilder();
+                    while (ik.hasNext()) sb.append(ik.next()).append(',');
+                    firstKeys = sb.toString();
+                }
+            }
+            for (String v : a.imageVideos) if (!v.isEmpty()) resolved++;
+            Diag.i("image", "structure n=" + a.imageUrls.size() + " topVideo=" + topPlay
+                    + " postKeys=" + postKeys + " lives=" + (lives == null ? 0 : lives.length())
+                    + " item.video=" + withVideo + " item.live=" + withLive + " mp4found=" + mp4Found
+                    + " resolved=" + resolved + " firstKeys=" + firstKeys);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String liveVideoIn(JSONArray lives, int i) {
+        if (lives == null || i < 0 || i >= lives.length()) return "";
+        JSONObject it = lives.optJSONObject(i);
+        if (it == null) return "";
+        JSONObject v = it.optJSONObject("video");
+        if (v != null) return playAddrUrl(v);
+        String u = firstVideoUrl(it, 0);
+        return u;
     }
 
     /**

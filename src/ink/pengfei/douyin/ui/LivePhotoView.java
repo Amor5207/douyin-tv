@@ -32,8 +32,8 @@ final class LivePhotoView extends TextureView implements TextureView.SurfaceText
     }
 
     /** 播这张动图。传空或不支持时等于 stop()。 */
-    void play(String u) {
-        if (u == null) u = "";
+    void play(String incoming) {
+        final String u = incoming == null ? "" : incoming;
         wantPlay = !u.isEmpty();
         if (!wantPlay) {
             stop();
@@ -54,7 +54,6 @@ final class LivePhotoView extends TextureView implements TextureView.SurfaceText
             Surface s = new Surface(getSurfaceTexture());
             surface = s;
             p.setSurface(s);
-            p.setVolume(0f, 0f);
             p.setLooping(true);
             p.setOnVideoSizeChangedListener((m, w, h) -> {
                 videoW = w;
@@ -63,6 +62,7 @@ final class LivePhotoView extends TextureView implements TextureView.SurfaceText
             });
             p.setOnPreparedListener(m -> {
                 if (mp != m || !wantPlay) return;
+                Diag.i("image", "live prepared host=" + Diag.host(u));
                 applyAspect();
                 setVisibility(VISIBLE);
                 try {
