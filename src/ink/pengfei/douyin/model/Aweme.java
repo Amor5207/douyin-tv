@@ -13,8 +13,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import ink.pengfei.douyin.util.Diag;
-
 public class Aweme {
     private static volatile Boolean cachedHwHevc;
 
@@ -348,8 +346,6 @@ public class Aweme {
             if (post != null) imgs = post.optJSONArray("images");
         }
         if (imgs == null || imgs.length() == 0) imgs = o.optJSONArray("image_list");
-        // 实况图也可能被单独放在 image_post_info.live_photo 里，按顺序与 images 对应
-        JSONArray lives = post != null ? post.optJSONArray("live_photo") : null;
         if (imgs != null && imgs.length() > 0) {
             a.images = true;
             for (int i = 0; i < imgs.length(); i++) {
@@ -360,121 +356,31 @@ public class Aweme {
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("display_image"));
                 if (url.isEmpty()) url = firstUrlIn(it.optJSONObject("origin_image"));
                 if (url.isEmpty()) continue;
-                String v = liveVideoIn(it);
-                if (v.isEmpty()) v = liveVideoIn(lives, i);
                 a.imageUrls.add(url);
-                a.imageVideos.add(v);
+                a.imageVideos.add(liveVideoIn(it));
             }
-            diagImageStructure(o, post, imgs, lives, a);
         }
         return a;
     }
 
-    /** 图文结构诊断：只记键名和命中数量，不写完整带签名 URL，方便定位动图到底挂在哪一层。 */
-    private static void diagImageStructure(JSONObject o, JSONObject post, JSONArray imgs,
-                                            JSONArray lives, Aweme a) {
-        try {
-            JSONObject topVideo = o.optJSONObject("video");
-            boolean topPlay = topVideo != null && !playAddrUrl(topVideo).isEmpty();
-            StringBuilder postKeys = new StringBuilder();
-            if (post != null) {
-                java.util.Iterator<String> pk = post.keys();
-                while (pk.hasNext()) postKeys.append(pk.next()).append(',');
-            }
-            int withVideo = 0, withLive = 0, mp4Found = 0, resolved = 0;
-            String firstKeys = "";
-            for (int i = 0; i < imgs.length(); i++) {
-                JSONObject it = imgs.optJSONObject(i);
-                if (it == null) continue;
-                if (it.optJSONObject("video") != null) withVideo++;
-                if (it.optJSONObject("live_photo") != null) withLive++;
-                if (!firstVideoUrl(it, 0).isEmpty()) mp4Found++;
-                if (firstKeys.isEmpty()) {
-                    java.util.Iterator<String> ik = it.keys();
-                    StringBuilder sb = new StringBuilder();
-                    while (ik.hasNext()) sb.append(ik.next()).append(',');
-                    firstKeys = sb.toString();
-                }
-            }
-            for (String v : a.imageVideos) if (!v.isEmpty()) resolved++;
-            Diag.i("image", "structure n=" + a.imageUrls.size() + " topVideo=" + topPlay
-                    + " postKeys=" + postKeys + " lives=" + (lives == null ? 0 : lives.length())
-                    + " item.video=" + withVideo + " item.live=" + withLive + " mp4found=" + mp4Found
-                    + " resolved=" + resolved + " firstKeys=" + firstKeys);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static String liveVideoIn(JSONArray lives, int i) {
-        if (lives == null || i < 0 || i >= lives.length()) return "";
-        JSONObject it = lives.optJSONObject(i);
-        if (it == null) return "";
-        JSONObject v = it.optJSONObject("video");
-        if (v != null) return playAddrUrl(v);
-        String u = firstVideoUrl(it, 0);
-        return u;
-    }
-
     /**
-     * 这一张图是不是「动图」（实况图/动态壁纸）：抖音把它挂在 image 节点下面，
-     * 不同接口层字段名不完全一致，所以按常见位置取，都取不到再在这一项里兜底找一个 mp4。
+     * 这张图是「动图」（实况图/动态壁纸）时返回它那一段视频的地址。
+     * 抖音挂在 images[i].video.play_addr 上（已按实际返回核对过），没有就是普通静图。
      */
     private static String liveVideoIn(JSONObject it) {
-        String u = playAddrUrl(it.optJSONObject("video"));
-        if (u.isEmpty()) {
+        JSONObject v = it.optJSONObject("video");
+        if (v == null) {
             JSONObject live = it.optJSONObject("live_photo");
-            if (live != null) {
-                JSONObject v = live.optJSONObject("video");
-                u = playAddrUrl(v != null ? v : live);
-            }
+            if (live != null) v = live.optJSONObject("video");
         }
+        if (v == null) return "";
+        String u = firstUrlIn(v.optJSONObject("play_addr"));
+        if (u.isEmpty()) u = firstUrlIn(v.optJSONObject("play_addr_h264"));
         if (u.isEmpty()) {
-            String direct = it.optString("video_url", "");
-            if (direct.startsWith("http") && isVideoUrl(direct)) u = direct;
-        }
-        if (u.isEmpty()) u = firstVideoUrl(it, 0);
-        return u;
-    }
-
-    private static String playAddrUrl(JSONObject video) {
-        if (video == null) return "";
-        String u = firstUrlIn(video.optJSONObject("play_addr"));
-        if (u.isEmpty()) u = firstUrlIn(video.optJSONObject("play_addr_h264"));
-        if (u.isEmpty()) u = firstUrlIn(video.optJSONObject("play_addr_265"));
-        if (u.isEmpty()) {
-            String direct = video.optString("play_url", "");
-            if (direct.startsWith("http") && isVideoUrl(direct)) u = direct;
+            String direct = v.optString("play_url", "");
+            if (direct.startsWith("http")) u = direct;
         }
         return u;
-    }
-
-    private static boolean isVideoUrl(String s) {
-        return s.contains("/video/tos/") || s.contains(".mp4");
-    }
-
-    /** 兜底：在这一项里由浅到深找一个视频地址；只认视频路径，不会误命中封面图。 */
-    private static String firstVideoUrl(Object v, int depth) {
-        if (v == null || depth > 3) return "";
-        if (v instanceof String) {
-            String s = (String) v;
-            return s.startsWith("http") && isVideoUrl(s) ? s : "";
-        }
-        if (v instanceof JSONObject) {
-            java.util.Iterator<String> keys = ((JSONObject) v).keys();
-            while (keys.hasNext()) {
-                String u = firstVideoUrl(((JSONObject) v).opt(keys.next()), depth + 1);
-                if (!u.isEmpty()) return u;
-            }
-            return "";
-        }
-        if (v instanceof JSONArray) {
-            JSONArray arr = (JSONArray) v;
-            for (int i = 0; i < arr.length(); i++) {
-                String u = firstVideoUrl(arr.opt(i), depth + 1);
-                if (!u.isEmpty()) return u;
-            }
-        }
-        return "";
     }
 
     private static String firstUrlIn(JSONObject o) {
