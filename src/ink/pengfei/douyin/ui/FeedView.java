@@ -183,7 +183,8 @@ public class FeedView extends FrameLayout {
             pages[i].applyChromeSettings();
             final VideoPage page = pages[i];
             page.setActions(new VideoPage.Actions() {
-                @Override public void onLike() { toggleLike(); }
+                @Override public void onLike() { toggleInteraction(false); }
+                @Override public void onCollect() { toggleInteraction(true); }
                 @Override public void onShare() { shareCurrent(); }
                 @Override public void onControls() { openMenu(); }
                 @Override public void onPlaybackSettings() {
@@ -1147,45 +1148,62 @@ public class FeedView extends FrameLayout {
     // ------------------------------------------------------------ like
 
     private void toggleLike() {
+        toggleInteraction(false);
+    }
+
+    /**
+     * 点赞 / 收藏同一套：先乐观更新按钮，异步提交，失败回滚并提示。
+     * 共用 pendingLikes（键前缀 l:/c: 区分，互不阻塞）和同一份错误文案字段。
+     */
+    private void toggleInteraction(final boolean collect) {
         final Aweme a = current();
         if (a == null) return;
-        android.util.Log.d("dytv-actions", "toggleLike " + a.id + " digged=" + a.userDigged);
         if (!App.get().api().loggedIn()) {
             if (host != null) host.onLoginRequired();
             return;
         }
-        if (!pendingLikes.add(a.id)) return;
-        final boolean target = a.userDigged != 1;
-        if (target) heartBurst();
-        final long oldCount = a.diggCount;
-        a.userDigged = target ? 1 : 0;
-        a.diggCount = Math.max(0, a.diggCount + (target ? 1 : -1));
-        pages[curSlot].setDigg(a.diggCount, target);
-        Async.run(new Async.Fn<Boolean>() {
-            @Override public Boolean run() {
-                return App.get().api().like(a.id, target);
-            }
-        }, new Async.Cb<Boolean>() {
-            @Override public void done(Boolean value, Exception error) {
-                pendingLikes.remove(a.id);
-                if (!Boolean.TRUE.equals(value)) {
+        final String key = (collect ? "c:" : "l:") + a.id;
+        if (!pendingLikes.add(key)) return;
+        final boolean target = collect ? a.userCollected != 1 : a.userDigged != 1;
+        final long oldCount = collect ? a.collectCount : a.diggCount;
+        final long newCount = Math.max(0, oldCount + (target ? 1 : -1));
+        if (!collect && target) heartBurst();
+        if (collect) {
+            a.userCollected = target ? 1 : 0;
+            a.collectCount = newCount;
+            pages[curSlot].setCollect(a.collectCount, target);
+        } else {
+            a.userDigged = target ? 1 : 0;
+            a.diggCount = newCount;
+            pages[curSlot].setDigg(a.diggCount, target);
+        }
+        Async.run(() -> collect ? App.get().api().collect(a.id, target)
+                : App.get().api().like(a.id, target), (ok, error) -> {
+            pendingLikes.remove(key);
+            final String verb = collect ? "收藏" : "点赞";
+            if (!Boolean.TRUE.equals(ok)) {
+                if (collect) {
+                    a.userCollected = target ? 0 : 1;
+                    a.collectCount = oldCount;
+                } else {
                     a.userDigged = target ? 0 : 1;
                     a.diggCount = oldCount;
-                    if (isAttachedToWindow() && current() == a) {
-                        pages[curSlot].setDigg(a.diggCount, a.userDigged == 1);
-                        String reason = App.get().api().lastLikeError();
-                        if (App.get().api().lastLikeAuthError()) {
-                            flash(reason.isEmpty() ? "登录状态已失效，请重新扫码登录" : reason);
-                        } else if (!reason.isEmpty()) {
-                            flash((target ? "点赞失败：" : "取消点赞失败：") + reason);
-                        } else {
-                            flash(target ? "点赞失败，请稍后重试" : "取消点赞失败，请稍后重试");
-                        }
-                    }
-                } else if (isAttachedToWindow() && current() == a) {
-                    if (pages[curSlot].isChromeVisible()) pages[curSlot].resetChromeTimeout();
-                    flash(target ? "已点赞" : "已取消点赞");
                 }
+                if (isAttachedToWindow() && current() == a) {
+                    if (collect) pages[curSlot].setCollect(a.collectCount, a.userCollected == 1);
+                    else pages[curSlot].setDigg(a.diggCount, a.userDigged == 1);
+                    String reason = App.get().api().lastLikeError();
+                    if (App.get().api().lastLikeAuthError()) {
+                        flash(reason.isEmpty() ? "登录状态已失效，请重新扫码登录" : reason);
+                    } else if (!reason.isEmpty()) {
+                        flash((target ? verb + "失败：" : "取消" + verb + "失败：") + reason);
+                    } else {
+                        flash(target ? verb + "失败，请稍后重试" : "取消" + verb + "失败，请稍后重试");
+                    }
+                }
+            } else if (isAttachedToWindow() && current() == a) {
+                if (pages[curSlot].isChromeVisible()) pages[curSlot].resetChromeTimeout();
+                flash(target ? "已" + verb : "已取消" + verb);
             }
         });
     }

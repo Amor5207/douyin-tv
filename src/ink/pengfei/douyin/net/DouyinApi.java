@@ -905,14 +905,21 @@ public final class DouyinApi {
         }
     }
 
-    /** 评论列表（结构化：昵称、头像、正文、点赞），供播放页评论面板用。 */
-    public List<ink.pengfei.douyin.model.CommentItem> commentList(String awemeId, int count) {
-        List<ink.pengfei.douyin.model.CommentItem> out = new ArrayList<>();
-        if (awemeId == null || awemeId.isEmpty()) return out;
+    /** 评论一页：带游标与「还有更多」，面板滚到底时用同一个方法再拉下一页。 */
+    public static final class CommentPage {
+        public final List<ink.pengfei.douyin.model.CommentItem> items = new ArrayList<>();
+        public long cursor;
+        public boolean hasMore;
+    }
+
+    /** 评论列表（结构化：昵称、头像、正文、点赞），供播放页评论面板用。cursor = 0 取第一页。 */
+    public CommentPage commentList(String awemeId, int count, long cursor) {
+        CommentPage page = new CommentPage();
+        if (awemeId == null || awemeId.isEmpty()) return page;
         try {
             Map<String, String> p = base();
             p.put("aweme_id", awemeId);
-            p.put("cursor", "0");
+            p.put("cursor", String.valueOf(Math.max(0L, cursor)));
             p.put("count", String.valueOf(Math.max(10, Math.min(50, count))));
             p.put("item_type", "0");
             p.put("insert_ids", "");
@@ -921,6 +928,10 @@ public final class DouyinApi {
             p.put("msToken", cookies.get("msToken"));
             JSONObject o = json(getJson(HOST, "/aweme/v1/web/comment/list/", p, HOST + "/video/" + awemeId, false));
             if (o != null) {
+                // 抖音偶尔不给 cursor（只给 has_more）：按已加载条数往后推，翻页不会卡在第一页
+                long next = o.optLong("cursor", 0L);
+                page.cursor = next > cursor ? next : cursor + 20;
+                page.hasMore = o.optBoolean("has_more", false) || o.optInt("has_more", 0) == 1;
                 JSONArray arr = o.optJSONArray("comments");
                 if (arr != null) {
                     for (int i = 0; i < arr.length(); i++) {
@@ -962,13 +973,13 @@ public final class DouyinApi {
                             }
                             if (item.replies <= 0) item.replies = item.preview.size();
                         }
-                        out.add(item);
+                        page.items.add(item);
                     }
                 }
             }
         } catch (Exception ignored) {
         }
-        return out;
+        return page;
     }
 
     /** 某条评论下的回复列表（点开二级评论用）。 */
@@ -1187,18 +1198,69 @@ public final class DouyinApi {
             return commitDigg(awemeId, like, retriesLeft - 1);
         }
         if (!ok) {
-            if (code == 8) {
-                lastLikeAuthError = true;
-                lastLikeError = "登录会话已失效，请重新扫码";
-            } else if (bdt != null) {
-                lastLikeError = "触发安全验证，请稍后再试";
-            } else if (r.status == 403 || "1104".equals(tgRes)) {
-                lastLikeError = "请求签名校验未通过（" + r.status + "）";
-            } else if (o != null && !o.optString("status_msg").isEmpty()) {
-                lastLikeError = o.optString("status_msg");
-            }
+            describeActionFailure(r, o, code, bdt, tgRes);
         }
         return ok;
+    }
+
+    /** 收藏 / 取消收藏：接口是 collect，参数 action=1/0。错误文案与点赞共用一套（同为互动操作）。 */
+    public boolean collect(String awemeId, boolean collect) {
+        lastLikeError = "";
+        lastLikeAuthError = false;
+        if (!loggedIn()) {
+            lastLikeAuthError = true;
+            lastLikeError = "请先扫码登录";
+            return false;
+        }
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return false;
+        try {
+            return commitCollect(awemeId, collect, LIKE_TRIES);
+        } catch (Exception e) {
+            android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect") + " error " + e);
+            lastLikeError = e.getMessage() == null ? "网络异常" : e.getMessage();
+            return false;
+        }
+    }
+
+    private boolean commitCollect(String awemeId, boolean collect, int retriesLeft) throws IOException {
+        Map<String, String> p = base();
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        p.put("msToken", cookies.get("msToken"));
+        String form = Http.query(Http.map("action", collect ? "1" : "0",
+                "aweme_id", awemeId, "aweme_type", "0"));
+        Http.Resp r = postSignedForm("/aweme/v1/web/aweme/collect/", p, form,
+                HOST + "/?recommend=1", true);
+        JSONObject o = json(r);
+        int code = o == null ? -1 : o.optInt("status_code", -1);
+        boolean ok = o != null && code == 0;
+        String bdt = r.header("X-Vc-Bdturing-Parameters");
+        String tgRes = r.header("Bd-Ticket-Guard-Result");
+        android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect")
+                + " HTTP " + r.status + ", code=" + code + ", bdt=" + (bdt != null) + ", tg=" + tgRes);
+        if (!ok && retriesLeft > 0 && diggRetryable(r, o, code, bdt, tgRes)) {
+            cookies.put("s_v_web_id", verifyFp());
+            try { bootstrap(true); } catch (Throwable ignored) {}
+            try { Thread.sleep(retriesLeft >= LIKE_TRIES ? 400L : 1000L); } catch (InterruptedException ignored) {}
+            return commitCollect(awemeId, collect, retriesLeft - 1);
+        }
+        if (!ok) describeActionFailure(r, o, code, bdt, tgRes);
+        return ok;
+    }
+
+    /** 互动写接口（点赞 / 收藏）失败时统一归类：会话失效、滑块、签名不通过、接口自带提示。 */
+    private void describeActionFailure(Http.Resp r, JSONObject o, int code, String bdt, String tgRes) {
+        if (code == 8) {
+            lastLikeAuthError = true;
+            lastLikeError = "登录会话已失效，请重新扫码";
+        } else if (bdt != null) {
+            lastLikeError = "触发安全验证，请稍后再试";
+        } else if (r != null && (r.status == 403 || "1104".equals(tgRes))) {
+            lastLikeError = "请求签名校验未通过（" + r.status + "）";
+        } else if (o != null && !o.optString("status_msg").isEmpty()) {
+            lastLikeError = o.optString("status_msg");
+        }
     }
 
     /** 这次失败值不值得换指纹重来：滑块、403、ticket 校验、频繁、会话过期都算。 */

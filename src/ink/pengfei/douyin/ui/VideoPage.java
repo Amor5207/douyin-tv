@@ -56,6 +56,7 @@ public class VideoPage extends FrameLayout {
 
     public interface Actions {
         void onLike();
+        void onCollect();
         void onShare();
         void onProfile();
         void onControls();
@@ -124,6 +125,7 @@ public class VideoPage extends FrameLayout {
     private final Ui.IconButton authorLabel;
     private final Ui.IconButton shareLabel;
     private final Ui.IconButton commentLabel;
+    private final Ui.IconButton collectLabel;
     private FrameLayout commentPanel;
     private LinearLayout commentListBox;
     private TextView commentTitle;
@@ -132,12 +134,21 @@ public class VideoPage extends FrameLayout {
     private FocusScrollView commentScroll;
     private boolean commentsOpen;
     private int commentGeneration;
+    /** 评论分页：游标 + 是否还有更多 + 正在拉（滚到底才发请求，不预取）。 */
+    private long commentCursor;
+    private boolean commentHasMore;
+    private boolean commentLoadingMore;
     private String commentLoadedId = "";
     /** 触屏版：右侧创作者面板（和评论面板同一位置，二选一）。 */
     private FrameLayout creatorPanel;
     private LinearLayout creatorBody;
     private boolean creatorOpen;
     private String creatorSecUid = "";
+    /** 创作者面板的作品：滚到底按 postPage 的 max_cursor 继续拉，追加进同一份列表。 */
+    private final List<Aweme> creatorPosts = new ArrayList<>();
+    private long creatorCursor;
+    private boolean creatorHasMore;
+    private boolean creatorLoadingMore;
     /** 触屏版：右侧合集面板（集数列表），与评论/创作者同一位置。 */
     private FrameLayout mixPanel;
     private LinearLayout mixBody;
@@ -145,6 +156,9 @@ public class VideoPage extends FrameLayout {
     private String mixLoadedId = "";
     private String mixPlayingName = "";
     private final List<Aweme> mixItems = new ArrayList<>();
+    private long mixCursor;
+    private boolean mixHasMore;
+    private boolean mixLoadingMore;
     private String mixSuffix = "";
     private Ui.IconButton mixButton;
     /** 一级评论缓存，用于从二级回复里退回。 */
@@ -482,6 +496,8 @@ public class VideoPage extends FrameLayout {
         });
         diggLabel = actionButton(rightRail, "0", "点赞", IconView.HEART, true, () -> actions.onLike());
         commentLabel = actionButton(rightRail, "0", "评论", IconView.COMMENT, false, () -> toggleComments());
+        collectLabel = actionButton(rightRail, "0", "收藏", IconView.STAR, true, () -> actions.onCollect());
+        collectLabel.setActiveColor(Ui.COLLECT_GOLD);
         shareLabel = actionButton(rightRail, "0", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
         // 合集入口：只有当前视频属于合集时出现，点开是集数列表；排在旋转按钮上面
         mixButton = actionButton(rightRail, "合集", "剧集列表", IconView.COLLECT, false, this::toggleMixPanel);
@@ -558,6 +574,8 @@ public class VideoPage extends FrameLayout {
         commentScroll = new FocusScrollView(c);
         commentScroll.setVerticalScrollBarEnabled(false);
         commentScroll.setClipToPadding(false);
+        // 滚到接近底部继续拉下一页评论（和列表页、侧栏共用同一个机制）
+        commentScroll.setOnNearBottom(this::loadMoreComments);
         commentListBox = Ui.column(c);
         commentListBox.setClipChildren(false);
         commentScroll.addView(commentListBox, new FrameLayout.LayoutParams(-1, -2));
@@ -620,6 +638,9 @@ public class VideoPage extends FrameLayout {
             commentListBox.removeAllViews();
             rootComments.clear();
             replyComments.clear();
+            commentCursor = 0;
+            commentHasMore = true;
+            commentLoadingMore = false;
             commentSpinner.setVisibility(VISIBLE);
             paintCommentHead(false, "");
             loadComments(item, ++commentGeneration);
@@ -673,6 +694,8 @@ public class VideoPage extends FrameLayout {
         FocusScrollView sv = new FocusScrollView(c);
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
+        // 滚到接近底部继续拉该作者的下一页作品
+        sv.setOnNearBottom(this::loadMoreCreator);
         creatorBody = Ui.column(c);
         // 网格要贴边铺满，所以外层不留边，头部自己带内边距
         Ui.padding(creatorBody, 0, 0, 0, 24);
@@ -891,37 +914,77 @@ public class VideoPage extends FrameLayout {
                     p == null ? "" : p.signature, p == null ? secUid : p.secUid),
                     Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 18), Ui.dp(c, 22), Ui.dp(c, 14)));
 
+            // 分页状态跟着首屏一起更新：后面滚到底就按这个游标继续拉
+            creatorPosts.clear();
+            creatorPosts.addAll(posts);
+            creatorCursor = page == null ? 0L : page.nextCursor;
+            creatorHasMore = page != null && page.hasMore && page.nextCursor > 0;
+            creatorLoadingMore = false;
+
             if (posts.isEmpty()) {
                 TextView empty = Ui.text(c, "这个作者暂时没有可播放的作品", 13, Ui.TEXT_3, false);
                 creatorBody.addView(empty, Ui.margin(-1, -2, Ui.dp(c, 22), Ui.dp(c, 10), Ui.dp(c, 22), 0));
                 return;
             }
-            final List<Aweme> list = posts;
-            // 大屏抖音的样子：三列、卡片之间不留缝、直角，右边贴屏幕边
-            int panelW = sidePanelWidth();
-            int cardW = Math.max(1, panelW / 3);
-            int cardH = Math.round(cardW * 4f / 3f);
-            LinearLayout row = null;
-            for (int i = 0; i < list.size(); i++) {
-                if (i % 3 == 0) {
-                    row = Ui.row(c);
-                    row.setClipChildren(false);
-                    creatorBody.addView(row, Ui.lp(-1, -2));
-                }
-                Aweme a = list.get(i);
-                final int index = i;
-                View card = creatorCard(c, a, cardW, cardH);
-                card.setOnClickListener(v -> {
-                    // 先把要播的列表推下去（触摸版会从这张卡片展开到全屏），再把面板直接收起
-                    if (actions != null) actions.onCreatorPostPicked(list, index, v);
-                    closeCreatorPanelNow();
-                });
-                // 最后一列贴着右边，宽度用剩余空间补齐，避免像素取整留下一条缝
-                boolean lastCol = (i % 3 == 2) || i == list.size() - 1;
-                row.addView(card, Ui.lp(lastCol ? 0 : cardW, cardH, lastCol ? 1f : 0f));
-                if (i % 3 == 2) row = null;
-            }
+            addCreatorCards(c, 0);
         }
+    }
+
+    /**
+     * 三列铺卡片（大屏抖音的样子：卡片之间不留缝、直角、右边贴边）。
+     * from 不在整行开头时先撤掉那条不完整的行再重排，末列用权重补齐避免取整留缝。
+     */
+    private void addCreatorCards(Context c, int from) {
+        int panelW = sidePanelWidth();
+        int cardW = Math.max(1, panelW / 3);
+        int cardH = Math.round(cardW * 4f / 3f);
+        int start = from - from % 3;
+        if (start < from && creatorBody.getChildCount() > 0) {
+            creatorBody.removeViewAt(creatorBody.getChildCount() - 1);
+        }
+        LinearLayout row = null;
+        for (int i = start; i < creatorPosts.size(); i++) {
+            if (i % 3 == 0) {
+                row = Ui.row(c);
+                row.setClipChildren(false);
+                creatorBody.addView(row, Ui.lp(-1, -2));
+            }
+            final int index = i;
+            View card = creatorCard(c, creatorPosts.get(i), cardW, cardH);
+            card.setOnClickListener(v -> {
+                // 先把要播的列表推下去（触摸版会从这张卡片展开到全屏），再把面板直接收起
+                if (actions != null) actions.onCreatorPostPicked(creatorPosts, index, v);
+                closeCreatorPanelNow();
+            });
+            boolean lastCol = (i % 3 == 2) || i == creatorPosts.size() - 1;
+            row.addView(card, Ui.lp(lastCol ? 0 : cardW, cardH, lastCol ? 1f : 0f));
+            if (i % 3 == 2) row = null;
+        }
+    }
+
+    /** 创作者面板滚到底：按 max_cursor 再拉 18 条，只追加新卡片，已渲染的行不动。 */
+    private void loadMoreCreator() {
+        if (!creatorOpen || creatorLoadingMore || !creatorHasMore) return;
+        final String secUid = creatorSecUid;
+        final long cursor = creatorCursor;
+        creatorLoadingMore = true;
+        Async.run(() -> App.get().api().postPage(secUid, cursor), (page, error) -> {
+            creatorLoadingMore = false;
+            if (!creatorOpen || !secUid.equals(creatorSecUid)) return;
+            if (page == null || page.items.isEmpty()) {
+                creatorHasMore = false;
+                return;
+            }
+            creatorHasMore = page.hasMore && page.nextCursor > cursor;
+            creatorCursor = page.nextCursor;
+            int from = creatorPosts.size();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Aweme a : creatorPosts) seen.add(a.id);
+            for (Aweme a : page.items) {
+                if (a != null && seen.add(a.id)) creatorPosts.add(a);
+            }
+            addCreatorCards(getContext(), from);
+        });
     }
 
     /** 创作者面板里的作品卡：只有封面，和"我的"页、作者页的卡片保持一致。 */
@@ -969,6 +1032,8 @@ public class VideoPage extends FrameLayout {
         FocusScrollView sv = new FocusScrollView(c);
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
+        // 合集动辄几十集：滚到接近底部继续拉下一页
+        sv.setOnNearBottom(this::loadMoreMix);
         mixBody = Ui.column(c);
         Ui.padding(mixBody, 0, 0, 0, 24);
         sv.addView(mixBody, new FrameLayout.LayoutParams(-1, -2));
@@ -1045,35 +1110,66 @@ public class VideoPage extends FrameLayout {
     }
 
     /** 合集列表缓 3 分钟、最多留 3 个：一个月集动辄几十集，留多了纯占内存。 */
-    private static final java.util.Map<String, List<Aweme>> MIX_CACHE = new java.util.HashMap<>();
+    private static final java.util.Map<String, ink.pengfei.douyin.net.DouyinApi.AwemePage> MIX_CACHE =
+            new java.util.HashMap<>();
     private static final java.util.Map<String, Long> MIX_CACHE_AT = new java.util.HashMap<>();
     private static final long MIX_CACHE_TTL_MS = 180000L;
 
     private void loadMix(final String mixId) {
-        List<Aweme> cached = null;
+        ink.pengfei.douyin.net.DouyinApi.AwemePage cached = null;
         synchronized (MIX_CACHE) {
             Long at = MIX_CACHE_AT.get(mixId);
             if (at != null && System.currentTimeMillis() - at < MIX_CACHE_TTL_MS) cached = MIX_CACHE.get(mixId);
         }
         if (cached != null) {
             mixItems.clear();
-            mixItems.addAll(cached);
+            mixItems.addAll(cached.items);
+            mixCursor = cached.nextCursor;
+            mixHasMore = cached.hasMore && cached.nextCursor > 0;
+            mixLoadingMore = false;
             renderMixList();
             return;
         }
         Async.run(() -> App.get().api().mixPage(mixId, 0), (page, error) -> {
             if (!mixOpen || !mixId.equals(mixLoadedId)) return;
             mixItems.clear();
-            if (page != null && page.items != null) {
+            if (page != null && !page.items.isEmpty()) {
                 mixItems.addAll(page.items);
                 synchronized (MIX_CACHE) {
                     if (MIX_CACHE.size() >= 3 && !MIX_CACHE.containsKey(mixId)) {
                         MIX_CACHE.clear();
                         MIX_CACHE_AT.clear();
                     }
-                    MIX_CACHE.put(mixId, new ArrayList<>(page.items));
+                    MIX_CACHE.put(mixId, page);
                     MIX_CACHE_AT.put(mixId, System.currentTimeMillis());
                 }
+            }
+            mixCursor = page == null ? 0L : page.nextCursor;
+            mixHasMore = page != null && page.hasMore && page.nextCursor > 0;
+            mixLoadingMore = false;
+            renderMixList();
+        });
+    }
+
+    /** 合集面板滚到底：按 cursor 继续拉，集数列表整体重排（本来就要按集数重新编号）。 */
+    private void loadMoreMix() {
+        if (!mixOpen || mixLoadingMore || !mixHasMore) return;
+        final String mixId = mixLoadedId;
+        final long cursor = mixCursor;
+        mixLoadingMore = true;
+        Async.run(() -> App.get().api().mixPage(mixId, cursor), (page, error) -> {
+            mixLoadingMore = false;
+            if (!mixOpen || !mixId.equals(mixLoadedId)) return;
+            if (page == null || page.items.isEmpty()) {
+                mixHasMore = false;
+                return;
+            }
+            mixHasMore = page.hasMore && page.nextCursor > cursor;
+            mixCursor = page.nextCursor;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Aweme a : mixItems) seen.add(a.id);
+            for (Aweme a : page.items) {
+                if (a != null && seen.add(a.id)) mixItems.add(a);
             }
             renderMixList();
         });
@@ -1165,13 +1261,13 @@ public class VideoPage extends FrameLayout {
     }
 
     /** 评论首屏缓 60 秒、最多 6 条视频：只为了反复开关同一个面板不重复请求，不做大池子。 */
-    private static final java.util.Map<String, List<ink.pengfei.douyin.model.CommentItem>> COMMENT_CACHE =
+    private static final java.util.Map<String, ink.pengfei.douyin.net.DouyinApi.CommentPage> COMMENT_CACHE =
             new java.util.HashMap<>();
     private static final java.util.Map<String, Long> COMMENT_CACHE_AT = new java.util.HashMap<>();
     private static final long COMMENT_CACHE_TTL_MS = 60000L;
 
     private void loadComments(final Aweme a, final int gen) {
-        List<ink.pengfei.douyin.model.CommentItem> cached = null;
+        ink.pengfei.douyin.net.DouyinApi.CommentPage cached = null;
         synchronized (COMMENT_CACHE) {
             Long at = COMMENT_CACHE_AT.get(a.id);
             if (at != null && System.currentTimeMillis() - at < COMMENT_CACHE_TTL_MS) {
@@ -1180,27 +1276,61 @@ public class VideoPage extends FrameLayout {
         }
         if (cached != null) {
             commentSpinner.setVisibility(GONE);
-            rootComments.clear();
-            rootComments.addAll(cached);
-            renderCommentList(rootComments, false);
+            applyCommentPage(cached);
             return;
         }
-        Async.run(() -> App.get().api().commentList(a.id, 30), (list, err) -> {
+        Async.run(() -> App.get().api().commentList(a.id, 30, 0), (page, err) -> {
             if (gen != commentGeneration || !commentsOpen) return;
             commentSpinner.setVisibility(GONE);
-            rootComments.clear();
-            if (list != null) {
-                rootComments.addAll(list);
+            if (page != null && !page.items.isEmpty()) {
                 synchronized (COMMENT_CACHE) {
                     if (COMMENT_CACHE.size() >= 6 && !COMMENT_CACHE.containsKey(a.id)) {
                         COMMENT_CACHE.clear();
                         COMMENT_CACHE_AT.clear();
                     }
-                    COMMENT_CACHE.put(a.id, new ArrayList<>(list));
+                    COMMENT_CACHE.put(a.id, page);
                     COMMENT_CACHE_AT.put(a.id, System.currentTimeMillis());
                 }
             }
-            renderCommentList(rootComments, false);
+            applyCommentPage(page);
+        });
+    }
+
+    /** 首屏（缓存或网络）：整块替换；翻页走 loadMoreComments，只追加。 */
+    private void applyCommentPage(ink.pengfei.douyin.net.DouyinApi.CommentPage page) {
+        rootComments.clear();
+        if (page != null) {
+            commentCursor = page.cursor;
+            commentHasMore = page.hasMore;
+            rootComments.addAll(page.items);
+        } else {
+            commentHasMore = false;
+        }
+        renderCommentList(rootComments, false);
+    }
+
+    /** 评论滚到底：只在用户真滚到底时拉下一页（FocusScrollView 的 onNearBottom 是现成机制）。 */
+    private void loadMoreComments() {
+        if (!commentsOpen || commentInReply || commentLoadingMore || !commentHasMore) return;
+        final Aweme a = item;
+        if (a == null) return;
+        final int gen = commentGeneration;
+        final long cursor = commentCursor;
+        commentLoadingMore = true;
+        Async.run(() -> App.get().api().commentList(a.id, 30, cursor), (page, err) -> {
+            commentLoadingMore = false;
+            if (gen != commentGeneration || !commentsOpen) return;
+            if (page == null || page.items.isEmpty()) {
+                commentHasMore = false;
+                return;
+            }
+            commentCursor = page.cursor;
+            commentHasMore = page.hasMore;
+            int base = rootComments.size();
+            rootComments.addAll(page.items);
+            for (int i = 0; i < page.items.size(); i++) {
+                addCommentRow(commentRow(page.items.get(i)), base + i);
+            }
         });
     }
 
@@ -1216,16 +1346,18 @@ public class VideoPage extends FrameLayout {
             return;
         }
         for (int i = 0; i < list.size(); i++) {
-            final int idx = i;
-            View row = commentRow(list.get(i));
-            row.setOnClickListener(v -> {
-                activeRow = idx;
-                openFocusedReply();
-            });
-            commentListBox.addView(row, Ui.lp(-1, -2));
+            addCommentRow(commentRow(list.get(i)), i);
         }
         activeRow = 0;
         focusCommentRow(0);
+    }
+
+    private void addCommentRow(View row, final int idx) {
+        row.setOnClickListener(v -> {
+            activeRow = idx;
+            openFocusedReply();
+        });
+        commentListBox.addView(row, Ui.lp(-1, -2));
     }
 
     private void focusCommentRow(int index) {
@@ -1606,6 +1738,7 @@ public class VideoPage extends FrameLayout {
                 ? "@抖音作者" : "@" + a.authorName.trim());
         author.setVisibility(VISIBLE);
         setDigg(a == null ? 0 : a.diggCount, liked);
+        setCollect(a == null ? 0 : a.collectCount, a != null && a.userCollected == 1);
         if (authorLabel != null) {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
             String avatar = a == null || a.authorAvatar == null ? "" : a.authorAvatar;
@@ -2233,6 +2366,13 @@ public class VideoPage extends FrameLayout {
         setLiked(value);
         diggLabel.setLabelText(Ui.count(count));
         diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
+    }
+
+    /** 收藏数与状态（右栏星标，点亮是金色）。 */
+    public void setCollect(long count, boolean value) {
+        collectLabel.setActive(value);
+        collectLabel.setLabelText(Ui.count(count));
+        collectLabel.setContentDescription((value ? "已收藏，" : "收藏，") + Ui.count(count));
     }
 
     /**

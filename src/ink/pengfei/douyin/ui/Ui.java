@@ -22,6 +22,8 @@ public final class Ui {
     public static final int VIDEO_TEXT = 0xFFF5F7F6;
     public static final int VIDEO_MUTED = 0xFFD1D9D5;
     public static final int VIDEO_ACCENT = 0xFFFF4D6D;
+    /** 收藏点亮色（抖音金星）。 */
+    public static final int COLLECT_GOLD = 0xFFFACE15;
     public static int BG, GROUPED_BG, SURFACE, SURFACE_2, SURFACE_3, ELEVATED;
     public static int FILL, FILL_2, SEPARATOR;
     public static int PRIMARY, PRIMARY_DIM, ACCENT_TEXT, TINT_PRIMARY, ON_ACCENT, ACCENT, GOLD;
@@ -608,6 +610,8 @@ public final class Ui {
         private ink.pengfei.douyin.ui.widget.RoundFrame avatarBox;
         private android.widget.ImageView avatarView;
         private boolean active;
+        /** 点亮时用的颜色：0 表示默认（点赞红）；收藏传金星色。 */
+        private int activeColor;
         private int focusColorOverride;
 
         public IconButton(Context c, int iconType, String text, String description,
@@ -701,6 +705,12 @@ public final class Ui {
             repaint();
         }
 
+        /** 点亮色（收藏用金色）：不调就是点赞那套红色。 */
+        public void setActiveColor(int color) {
+            activeColor = color;
+            repaint();
+        }
+
         public void repaint() {
             Context c = getContext();
             boolean focused = hasFocus();
@@ -711,6 +721,8 @@ public final class Ui {
             label.setVisibility(hasText ? VISIBLE : GONE);
 
             if (overlay && iconBadge != null) {
+                int hotColor = activeColor != 0 ? activeColor : VIDEO_ACCENT;
+                int hotText = activeColor != 0 ? activeColor : 0xFFFF5C77;
                 padding(this, 4, 2, 4, 2);
                 boolean touchRail = hasTouch(c);
                 float scale = focused ? (touchRail ? 1.14f : 1.08f) : 1f;
@@ -728,8 +740,8 @@ public final class Ui {
                     // 触屏版：按钮不要底盘，只留更大的图标 + 数字，靠放大和纯白表示焦点
                     iconBadge.setBackground(null);
                     boolean hot = likeStyle && active;
-                    icon.setColor(hot ? VIDEO_ACCENT : (focused ? 0xFFFFFFFF : 0xF0FFFFFF));
-                    label.setTextColor(hot ? 0xFFFF5C77 : (focused ? 0xFFFFFFFF : 0xE6FFFFFF));
+                    icon.setColor(hot ? hotColor : (focused ? 0xFFFFFFFF : 0xF0FFFFFF));
+                    label.setTextColor(hot ? hotText : (focused ? 0xFFFFFFFF : 0xE6FFFFFF));
                     label.setTypeface(Typeface.defaultFromStyle(
                             (focused || hot) ? Typeface.BOLD : Typeface.NORMAL));
                     return;
@@ -737,13 +749,15 @@ public final class Ui {
 
                 if (likeStyle && active) {
                     if (focused) {
-                        iconBadge.setBackground(pill(c, VIDEO_ACCENT));
+                        iconBadge.setBackground(pill(c, hotColor));
                         icon.setColor(0xFFFFFFFF);
-                        label.setTextColor(0xFFFF6B81);
+                        label.setTextColor(hotText);
                     } else {
-                        iconBadge.setBackground(roundStroke(c, 0x662B0D14, 22, 0x99FF4D6D, 1));
-                        icon.setColor(VIDEO_ACCENT);
-                        label.setTextColor(0xFFFF5C77);
+                        iconBadge.setBackground(roundStroke(c,
+                                (hotColor & 0xFFFFFF) | 0x66000000, 22,
+                                (hotColor & 0xFFFFFF) | 0x99000000, 1));
+                        icon.setColor(hotColor);
+                        label.setTextColor(hotText);
                     }
                     label.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
                     return;

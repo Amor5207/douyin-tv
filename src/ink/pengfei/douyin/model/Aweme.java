@@ -77,6 +77,9 @@ public class Aweme {
     public long diggCount;
     public long commentCount;
     public long shareCount;
+    /** 收藏数 / 我是否已收藏（右栏星标用）。 */
+    public long collectCount;
+    public int userCollected;
     /** 合集信息：mixId 非空表示这条视频属于某个合集（抖音的「合集」/短剧）。 */
     public String mixId = "";
     public String mixName = "";
@@ -242,11 +245,14 @@ public class Aweme {
         a.desc = o.optString("desc", "");
         a.createTime = o.optLong("create_time");
         a.userDigged = o.optBoolean("user_digged", false) || o.optInt("user_digged", 0) == 1 ? 1 : 0;
+        a.userCollected = o.optBoolean("collect_stat", false) || o.optInt("collect_stat", 0) == 1
+                || o.optInt("is_collects_selected", 0) == 1 ? 1 : 0;
         a.isAd = looksLikeAd(o);
         JSONObject stats = o.optJSONObject("statistics");
         if (stats != null) {
             a.diggCount = stats.optLong("digg_count");
             a.commentCount = stats.optLong("comment_count");
+            a.collectCount = stats.optLong("collect_count");
             a.shareCount = stats.optLong("share_count");
         }
         // 图文自带背景音乐：只有图文会用，视频一律不读，省得白解析
