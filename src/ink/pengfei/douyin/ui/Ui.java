@@ -634,18 +634,18 @@ public final class Ui {
             }
             if (overlay) {
                 iconBadge = new android.widget.FrameLayout(c);
-                int badgePx = dp(c, 44);
+                // 按钮底盘：触摸版收到 40dp 让整列更紧凑，电视版保持 44dp
+                int badgePx = dp(c, hasTouch(c) ? 40 : 44);
                 android.widget.FrameLayout.LayoutParams iconLp =
                         new android.widget.FrameLayout.LayoutParams(dp(c, iconDp), dp(c, iconDp), Gravity.CENTER);
                 iconBadge.addView(icon, iconLp);
-                // 作者位可以换成创作者头像：圆形裁切，盖在图标上面
+                // 作者位可以换成创作者头像：圆形裁切，盖在图标上面（尺寸与底盘同源）
                 avatarBox = new ink.pengfei.douyin.ui.widget.RoundFrame(c, -1f);
                 avatarView = new android.widget.ImageView(c);
                 avatarView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
                 avatarBox.addView(avatarView, new android.widget.FrameLayout.LayoutParams(-1, -1));
-                int avatarPx = dp(c, 44);
                 iconBadge.addView(avatarBox, new android.widget.FrameLayout.LayoutParams(
-                        avatarPx, avatarPx, Gravity.CENTER));
+                        badgePx, badgePx, Gravity.CENTER));
                 avatarBox.setVisibility(GONE);
                 addView(iconBadge, lp(badgePx, badgePx));
             } else {
@@ -661,7 +661,7 @@ public final class Ui {
                 label.setShadowLayer(dp(c, 4), 0, dp(c, 1), 0xCC000000);
             }
             LayoutParams lpLabel = lp(-2, -2);
-            lpLabel.topMargin = dp(c, overlay ? 5 : 3);
+            lpLabel.topMargin = dp(c, overlay ? 4 : 3);
             addView(label, lpLabel);
 
             setOnFocusChangeListener((v, has) -> repaint());

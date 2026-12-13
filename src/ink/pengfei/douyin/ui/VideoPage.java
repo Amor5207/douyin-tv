@@ -1346,12 +1346,12 @@ public class VideoPage extends FrameLayout {
 
         LinearLayout text = Ui.column(c);
         TextView nickView = Ui.text(c, ci.nick == null || ci.nick.isEmpty() ? "抖音用户" : ci.nick,
-                13f, 0x8AFFFFFF, false);
+                12f, 0x8AFFFFFF, false);
         nickView.setSingleLine(true);
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 14f, 0xE6FFFFFF, false);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13f, 0xE6FFFFFF, false);
         body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);
