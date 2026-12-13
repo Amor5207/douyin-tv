@@ -288,9 +288,10 @@ public final class DouyinApi {
     }
 
     private static final Object SEARCH_LOCK = new Object();
-    /** 搜索是风控最敏感的接口：两次请求至少间隔 4 秒，触发 verify_check 后按倍数退避。 */
-    private static final long SEARCH_MIN_GAP_MS = 4000L;
-    private static final long SEARCH_BLOCK_MS = 90_000L;
+    /** 搜索是风控最敏感的接口：两次请求间隔 3.6~4.5 秒随机抖动，触发风控后按倍数退避。 */
+    private static final long SEARCH_MIN_GAP_MS = 3600L;
+    private static final long SEARCH_JITTER_MS = 900L;
+    private static final long SEARCH_BLOCK_MS = 60_000L;
     private static final long SEARCH_BLOCK_MAX_MS = 900_000L;
     private static final long SEARCH_CACHE_MS = 600_000L;
     private static int searchBlockStreak;
@@ -322,7 +323,9 @@ public final class DouyinApi {
         if (kw.isEmpty()) return res;
         bootstrap();
 
-        final String cacheKey = kw + "|" + offset + "|" + (searchId == null ? "" : searchId);
+        // 缓存按登录态分开：游客搜到的页不能顶给登录态（反之亦然），否则状态字段是错的
+        final String cacheKey = (loggedIn() ? "u:" : "g:") + kw + "|" + offset + "|"
+                + (searchId == null ? "" : searchId);
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
             if (now < searchBlockedUntil) {
@@ -343,7 +346,8 @@ public final class DouyinApi {
             }
             CachedSearch cached = SEARCH_CACHE.get(cacheKey);
             if (cached != null && now - cached.at < SEARCH_CACHE_MS) return cached.result;
-            long wait = searchLastAt + SEARCH_MIN_GAP_MS - now;
+            long wait = searchLastAt + SEARCH_MIN_GAP_MS
+                    + (long) (Math.random() * SEARCH_JITTER_MS) - now;
             if (wait > 0) {
                 try {
                     Thread.sleep(wait);
@@ -436,12 +440,15 @@ public final class DouyinApi {
         JSONObject o = json(r);
         if (o == null) {
             out.debugNote = "null-json status=" + out.httpStatus;
+            // 200 却给空包，是抖音搜索最常见的静默风控形态
+            if (out.httpStatus == 200) out.verificationRequired = true;
             ink.pengfei.douyin.util.Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
             return false;
         }
         JSONObject nilInfo = o.optJSONObject("search_nil_info");
         String nilType = nilInfo == null ? "" : nilInfo.optString("search_nil_type", "");
-        if ("verify_check".equals(nilType)) {
+        if ("verify_check".equals(nilType) || "verify_code".equals(nilType)
+                || "risk_control".equals(nilType) || "captcha".equals(nilType)) {
             out.verificationRequired = true;
         }
         JSONObject biz = o.optJSONObject("business_config");
@@ -490,6 +497,7 @@ public final class DouyinApi {
             }
         }
         int statusCode = o.optInt("status_code", 0);
+        if (statusCode == 2154 || statusCode == 10000 || statusCode == 8) out.verificationRequired = true;
         String msg = o.optString("status_msg", "");
         out.debugNote = "sc=" + statusCode + " nil=" + nilType + " raw=" + rawCount
                 + " playable=" + out.items.size() + (msg.isEmpty() ? "" : " msg=" + msg);
@@ -506,6 +514,9 @@ public final class DouyinApi {
         int next();
     }
 
+    private static final Object FEED_PACE_LOCK = new Object();
+    private static long lastFeedAt;
+
     private synchronized int nextRefreshIndex() {
         int next = refreshIndex;
         refreshIndex = next == 9999 ? 1 : next + 1;
@@ -514,6 +525,16 @@ public final class DouyinApi {
 
     public List<Aweme> feed(int count, Set<String> excludeIds, boolean firstPage,
                             FeedRefreshIndex refreshIndices) throws IOException {
+        // 推荐流相邻两次请求至少隔 0.65~0.95 秒：补量循环、快速重试、切页都不会连打
+        synchronized (FEED_PACE_LOCK) {
+            long wait = lastFeedAt + 650L + (long) (Math.random() * 300L) - System.currentTimeMillis();
+            if (wait > 0 && wait < 2000L) {
+                try { Thread.sleep(wait); } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            lastFeedAt = System.currentTimeMillis();
+        }
         bootstrap();
         List<Aweme> out = new ArrayList<>();
         List<Aweme> lastPlayableFallback = Collections.emptyList();
