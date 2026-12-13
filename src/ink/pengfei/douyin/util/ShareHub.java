@@ -185,6 +185,10 @@ public final class ShareHub {
                 type = "application/json; charset=utf-8";
                 RemoteListener rl = remoteListener;
                 resp = rl != null ? rl.getStatusJson() : "{}";
+            } else if (path.equals("/api/crash")) {
+                type = "text/plain; charset=utf-8";
+                String crash = ink.pengfei.douyin.App.lastCrashText();
+                resp = crash.isEmpty() ? "(no crash log recorded)\n" : crash;
             } else if (path.equals("/api/switch_account")) {
                 type = "application/json; charset=utf-8";
                 String aid = firstNonEmpty(param(query, "id"), param(body, "id")).trim();

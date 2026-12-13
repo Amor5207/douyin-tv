@@ -584,6 +584,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void preloadOtherTabs() {
         if (otherTabsPreloaded) return;
         otherTabsPreloaded = true;
+        if (App.isLowRamDevice()) return;
         int[] targets = {TAB_LIVE, TAB_FOLLOW, TAB_ME};
         long[] delays = {150L, 1200L, 2200L};
         for (int i = 0; i < targets.length; i++) {

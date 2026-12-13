@@ -107,9 +107,9 @@ public class VideoPage extends FrameLayout {
     private static boolean standbyDecoderAllowed = true;
     private static int standbyDecoderErrors = 0;
 
-    /** 双播放器预热会抢硬解，默认只在设置项显式开启时才使用。 */
+    /** 双播放器预热会抢硬解，默认只在设置项显式开启且非低内存设备时才使用。 */
     public static boolean canUseStandbyDecoder() {
-        if (!standbyDecoderAllowed) return false;
+        if (!standbyDecoderAllowed || App.isLowRamDevice()) return false;
         try {
             return App.get() != null && App.get().store().standbyPreload();
         } catch (Throwable t) {
@@ -992,9 +992,14 @@ public class VideoPage extends FrameLayout {
         try {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
+            boolean lowRam = App.isLowRamDevice();
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15000, 30000, 1800, 4000)
-                    .setTargetBufferBytes(32 * 1024 * 1024)
+                    .setBufferDurationsMs(
+                            lowRam ? 6000 : 15000,
+                            lowRam ? 12000 : 30000,
+                            lowRam ? 1500 : 1800,
+                            lowRam ? 3000 : 4000)
+                    .setTargetBufferBytes((lowRam ? 8 : 32) * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(false)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
