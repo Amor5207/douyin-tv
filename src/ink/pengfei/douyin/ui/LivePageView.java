@@ -659,9 +659,11 @@ public class LivePageView extends FrameLayout {
         try {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
+            boolean lowRam = ink.pengfei.douyin.App.isLowRamDevice();
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(1500, 10000, 150, 600)
-                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .setBufferDurationsMs(1500, lowRam ? 6000 : 10000, 150, 600)
+                    .setTargetBufferBytes((lowRam ? 6 : 16) * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(!lowRam)
                     .build();
             Map<String, String> headers = new HashMap<>();
             headers.put("Referer", "https://live.douyin.com/");

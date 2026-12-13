@@ -23,8 +23,10 @@ public final class Images {
                 return t;
             });
     private static final int MAX_IMAGE_BYTES = 6 * 1024 * 1024;
-    private static final int CACHE_BYTES = (int) Math.min(16L * 1024 * 1024,
-            Math.max(6L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 12L));
+    private static final int CACHE_BYTES = (int) (Runtime.getRuntime().maxMemory() <= 192L * 1024L * 1024L
+            ? 4L * 1024L * 1024L
+            : Math.min(16L * 1024L * 1024L,
+                    Math.max(6L * 1024L * 1024L, Runtime.getRuntime().maxMemory() / 12L)));
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(CACHE_BYTES) {
         @Override protected int sizeOf(String key, Bitmap value) {
             return value == null || value.isRecycled() ? 0 : value.getByteCount();
@@ -35,6 +37,10 @@ public final class Images {
 
     public static void clear() {
         CACHE.evictAll();
+    }
+
+    public static void trimToHalf() {
+        CACHE.trimToSize(Math.max(0, CACHE.size() / 2));
     }
 
     public static long usedBytes() {
@@ -101,7 +107,8 @@ public final class Images {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
-            int cap = widthPx > 420 ? Math.min(widthPx, 960) : 420;
+            int maxCap = ink.pengfei.douyin.App.isLowRamDevice() ? 540 : 960;
+            int cap = widthPx > 420 ? Math.min(widthPx, maxCap) : 420;
             int targetWidth = widthPx > 0 ? Math.min(widthPx, cap) : 420;
             int sample = 1;
             if (bounds.outWidth > 0) {

@@ -1,21 +1,27 @@
 package ink.pengfei.douyin;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Application;
+import android.content.ComponentCallbacks2;
+import android.os.Build;
 import android.os.Bundle;
 
 import ink.pengfei.douyin.net.CookieStore;
 import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.util.AccountVault;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.Images;
 import ink.pengfei.douyin.util.ShareHub;
 import ink.pengfei.douyin.util.Store;
+import ink.pengfei.douyin.util.VideoCache;
 
 public class App extends Application {
     private static App instance;
     private static Activity currentActivity;
     private static volatile boolean coldStartAccountPicked = false;
     private static volatile boolean guestMode = false;
+    private static volatile Boolean lowRamCached;
     private DouyinApi api;
     private Store store;
     private AccountVault accounts;
@@ -120,5 +126,71 @@ public class App extends Application {
 
     public static void setGuestMode(boolean on) {
         guestMode = on;
+    }
+
+    /**
+     * 低内存/老旧电视判定（如 1GB RAM / 128MB 堆 / Android 6.0 机顶盒与老款电视）：
+     * 命中后收紧播放器缓冲、禁用后台多页与视频预载，避免起播数秒内 OOM 或被系统 LMK 杀进程。
+     */
+    public static boolean isLowRamDevice() {
+        Boolean cached = lowRamCached;
+        if (cached != null) return cached;
+        boolean low = Build.VERSION.SDK_INT <= 23
+                || Runtime.getRuntime().maxMemory() <= 192L * 1024L * 1024L;
+        try {
+            App app = instance;
+            if (!low && app != null) {
+                ActivityManager am = (ActivityManager) app.getSystemService(ACTIVITY_SERVICE);
+                if (am != null) {
+                    if (am.isLowRamDevice()) {
+                        low = true;
+                    } else {
+                        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                        am.getMemoryInfo(mi);
+                        if (mi.totalMem > 0 && mi.totalMem <= 1536L * 1024L * 1024L) {
+                            low = true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        lowRamCached = low;
+        return low;
+    }
+
+    public static String lastCrashText() {
+        try {
+            App app = instance;
+            if (app == null) return "";
+            java.io.File f = new java.io.File(app.getCacheDir(), "last_crash.txt");
+            if (!f.isFile() || f.length() <= 0) return "";
+            byte[] buf = new byte[(int) Math.min(f.length(), 32768L)];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int n = in.read(buf);
+                return n > 0 ? new String(buf, 0, n, "UTF-8") : "";
+            }
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            Images.clear();
+            VideoCache.cancelPreload();
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            Images.trimToHalf();
+            VideoCache.cancelPreload();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Images.clear();
+        VideoCache.cancelPreload();
     }
 }
