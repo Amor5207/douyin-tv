@@ -101,11 +101,12 @@ public final class IconDrawable extends Drawable {
             case IconView.HISTORY:
                 path.addCircle(12, 12, 8.8f, Path.Direction.CW);
                 path.moveTo(12, 7.4f); path.lineTo(12, 12); path.lineTo(15.2f, 14); break;
+            case IconView.SLIDERS:
             case IconView.SETTING:
                 // 实心齿轮：外轮廓整块填充，中心孔用反向圆挖出来
                 for (int k = 0; k < 8; k++) {
                     double a = Math.toRadians(k * 45);
-                    float[][] pts = {{-17, 7.1f}, {-10, 9.6f}, {10, 9.6f}, {17, 7.1f}};
+                    float[][] pts = {{-17, 7.5f}, {-10, 10.1f}, {10, 10.1f}, {17, 7.5f}};
                     for (int j = 0; j < 4; j++) {
                         double t = a + Math.toRadians(pts[j][0]);
                         float x = 12 + pts[j][1] * (float) Math.cos(t), y = 12 + pts[j][1] * (float) Math.sin(t);
@@ -113,7 +114,7 @@ public final class IconDrawable extends Drawable {
                     }
                 }
                 path.close();
-                path.addCircle(12, 12, 3.3f, Path.Direction.CCW);
+                path.addCircle(12, 12, 3.4f, Path.Direction.CCW);
                 fill(softer);
                 break;
             case IconView.USER:
@@ -203,12 +204,6 @@ public final class IconDrawable extends Drawable {
                 path.moveTo(6.6f, 9.2f); path.lineTo(13.4f, 9.2f);
                 path.moveTo(10.6f, 12.4f); path.lineTo(17.4f, 12.4f);
                 path.moveTo(6.6f, 15.6f); path.lineTo(11.4f, 15.6f); break;
-            case IconView.SLIDERS:
-                paint.setStrokeWidth(2.8f);
-                path.moveTo(4, 7); path.lineTo(20, 7); path.moveTo(4, 12); path.lineTo(20, 12); path.moveTo(4, 17); path.lineTo(20, 17);
-                flush(canvas);
-                paint.setStrokeWidth(STROKE);
-                fill(null); path.addCircle(9, 7, 2.6f, Path.Direction.CW); path.addCircle(15.5f, 12, 2.6f, Path.Direction.CW); path.addCircle(7.5f, 17, 2.6f, Path.Direction.CW); break;
             case IconView.APPEARANCE:
                 path.addCircle(12, 12, 8.6f, Path.Direction.CW);
                 flush(canvas);
