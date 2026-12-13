@@ -862,36 +862,47 @@ public final class DouyinApi {
      *
      * @param offset 已拿到的条数（不是页码）
      */
-    public List<ink.pengfei.douyin.model.DanmakuItem> danmakuPage(String awemeId, long durationMs, int offset) {
-        List<ink.pengfei.douyin.model.DanmakuItem> out = new ArrayList<>();
-        if (awemeId == null || awemeId.isEmpty()) return out;
+    /**
+     * 抖音原生时间轴弹幕：/aweme/v1/web/danmaku/get_v2/ 按时间窗返回，offset_time 是毫秒时间戳。
+     * 只取 [startMs, endMs) 这一段，服务端一片约 32 秒，返回的是该片全部弹幕，
+     * 所以播放位置推进时按片拉就行，不会像 offset 翻页那样把长视频后半段截掉。
+     * 返回 null 表示这次请求失败（可以重试），空表表示这一段确实没有弹幕。
+     */
+    public List<ink.pengfei.douyin.model.DanmakuItem> danmakuSegment(String awemeId, long durationMs,
+                                                                     long startMs, long endMs) {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return null;
         try {
-            long dur = Math.max(1000L, durationMs);
+            long start = Math.max(0L, startMs);
+            long dur = Math.max(start + 32000L, durationMs > 0 ? durationMs : 60000L);
+            long end = Math.max(start + 1000L, Math.min(dur, endMs));
             Map<String, String> p = base();
+            p.put("app_id", "1128");
+            p.put("format", "json");
+            p.put("group_id", awemeId);
             p.put("item_id", awemeId);
             p.put("duration", String.valueOf(dur));
-            p.put("start_time", "0");
-            p.put("end_time", String.valueOf(dur));
-            p.put("offset", String.valueOf(Math.max(0, offset)));
-            p.put("msToken", cookies.get("msToken"));
-            JSONObject o = json(getJson(HOST, "/aweme/v1/web/danmaku/list/", p, HOST + "/video/" + awemeId, false));
-            if (o != null) {
-                JSONArray arr = o.optJSONArray("danmaku_list");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject d = arr.optJSONObject(i);
-                        if (d == null) continue;
-                        String text = d.optString("text", "");
-                        if (text == null || text.trim().isEmpty()) continue;
-                        long time = d.optLong("offset_time", 0L);
-                        long digg = d.optLong("digg_count", 0L);
-                        out.add(new ink.pengfei.douyin.model.DanmakuItem(text.trim(), time, digg));
-                    }
-                }
+            p.put("start_time", String.valueOf(start));
+            p.put("end_time", String.valueOf(end));
+            String ms = cookies.get("msToken");
+            if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/danmaku/get_v2/", p, HOST + "/video/" + awemeId, false));
+            if (o == null || o.optInt("status_code", -1) != 0) return null;
+            List<ink.pengfei.douyin.model.DanmakuItem> out = new ArrayList<>();
+            JSONArray arr = o.optJSONArray("danmaku_list");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject d = arr.optJSONObject(i);
+                if (d == null || d.optBoolean("is_ad", false)) continue;
+                String text = d.optString("text", "").trim();
+                if (text.isEmpty()) continue;
+                out.add(new ink.pengfei.douyin.model.DanmakuItem(text,
+                        d.optLong("offset_time", 0L), d.optLong("digg_count", 0L)));
             }
+            java.util.Collections.sort(out);
+            return out;
         } catch (Exception ignored) {
+            return null;
         }
-        return out;
     }
 
     /** 评论列表（结构化：昵称、头像、正文、点赞），供播放页评论面板用。 */
