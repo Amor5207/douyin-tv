@@ -5,8 +5,10 @@ import android.app.Application;
 import ink.pengfei.douyin.net.CookieStore;
 import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.Images;
 import ink.pengfei.douyin.util.ShareHub;
 import ink.pengfei.douyin.util.Store;
+import ink.pengfei.douyin.util.VideoCache;
 
 public class App extends Application {
     private static App instance;
@@ -137,5 +139,28 @@ public class App extends Application {
 
     public Store store() {
         return store;
+    }
+
+    /**
+     * 系统内存吃紧时先丢图片缓存、停掉视频预载：
+     * 老电视堆只有 128MB，封面位图是最大的一块可回收内存，留着只会被 LMK 杀进程。
+     */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            Images.clear();
+            VideoCache.cancelPreload();
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            Images.trimToHalf();
+            VideoCache.cancelPreload();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Images.clear();
+        VideoCache.cancelPreload();
     }
 }

@@ -66,6 +66,10 @@ public final class Async {
         MAIN.post(r);
     }
 
+    public static void uiDelayed(Runnable r, long ms) {
+        MAIN.postDelayed(r, ms);
+    }
+
     public static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
     }

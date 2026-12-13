@@ -58,6 +58,11 @@ public final class Images {
         CACHE.evictAll();
     }
 
+    /** 内存吃紧时先砍一半，保留刚看过的封面。 */
+    public static void trimToHalf() {
+        CACHE.trimToSize(Math.max(0, CACHE.size() / 2));
+    }
+
     public static long usedBytes() {
         return CACHE.size();
     }
@@ -234,7 +239,7 @@ public final class Images {
                 return bmp;
             }
         } catch (OutOfMemoryError oom) {
-            CACHE.trimToSize(CACHE.size() / 2);
+            trimToHalf();
         } catch (Throwable ignored) {
         }
         return null;

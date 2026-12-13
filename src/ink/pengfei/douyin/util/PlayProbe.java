@@ -8,10 +8,8 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -46,7 +44,6 @@ public final class PlayProbe {
         }
         final List<String> snapshot = new ArrayList<>(urls);
         final Set<String> good = Collections.synchronizedSet(new LinkedHashSet<String>());
-        final CountDownLatch done = new CountDownLatch(snapshot.size());
         final AtomicBoolean finished = new AtomicBoolean();
         final AtomicInteger completed = new AtomicInteger();
 
@@ -56,20 +53,15 @@ public final class PlayProbe {
             POOL.execute(() -> {
                 boolean ok = reachable(url, cookie);
                 if (ok) good.add(url);
-                completed.incrementAndGet();
-                done.countDown();
-                // 首个地址有结论就立即回调：可用则无需再等，不可用则已有更好选择。
-                if (index == 0) finish(good, finished, callback);
+                int count = completed.incrementAndGet();
+                // 首个地址确认可达，或全部候选都有结论，立即起播
+                if ((index == 0 && ok) || count >= snapshot.size()) {
+                    finish(good, finished, callback);
+                }
             });
         }
-        // 兜底：超时或全部完成时回调，避免慢域名拖住起播。
-        POOL.execute(() -> {
-            try {
-                done.await(timeoutMs, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ignored) {
-            }
-            finish(good, finished, callback);
-        });
+        // 兜底走主线程定时：探测线程池被占满时，等待任务不会排在队列里失效
+        Async.uiDelayed(() -> finish(good, finished, callback), Math.max(100L, timeoutMs));
     }
 
     private static void finish(Set<String> good, AtomicBoolean finished, Callback callback) {
@@ -88,30 +80,32 @@ public final class PlayProbe {
         return out;
     }
 
+    /** 只读前 2 字节判定可达；用 HttpURLConnection，省掉一个 okhttp 连接池。 */
     private static boolean reachable(String url, String cookie) {
+        HttpURLConnection c = null;
+        InputStream in = null;
         try {
-            okhttp3.Request req = new okhttp3.Request.Builder()
-                    .url(url)
-                    .header("User-Agent", ink.pengfei.douyin.net.Http.UA)
-                    .header("Referer", "https://www.douyin.com/")
-                    .header("Origin", "https://www.douyin.com")
-                    .header("Accept", "*/*")
-                    .header("Range", "bytes=0-1")
-                    .header("Cookie", cookie == null ? "" : cookie)
-                    .build();
-            okhttp3.Response resp = ink.pengfei.douyin.net.Http.probeClient().newCall(req).execute();
-            try {
-                int code = resp.code();
-                if (code == 200 || code == 206) {
-                    okhttp3.ResponseBody body = resp.body();
-                    return body != null && body.bytes().length > 0;
-                }
-                return false;
-            } finally {
-                resp.close();
-            }
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(1400);
+            c.setReadTimeout(1400);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", ink.pengfei.douyin.net.Http.UA);
+            c.setRequestProperty("Referer", "https://www.douyin.com/");
+            c.setRequestProperty("Origin", "https://www.douyin.com");
+            c.setRequestProperty("Accept", "*/*");
+            c.setRequestProperty("Range", "bytes=0-1");
+            if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+            int code = c.getResponseCode();
+            if (code != 200 && code != 206) return false;
+            in = c.getInputStream();
+            byte[] buf = new byte[2];
+            return in.read(buf) >= 0;
         } catch (Throwable ignored) {
             return false;
+        } finally {
+            if (in != null) { try { in.close(); } catch (Throwable ignored) {} }
+            if (c != null) c.disconnect();
         }
     }
 }
