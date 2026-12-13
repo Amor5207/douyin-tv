@@ -1200,12 +1200,6 @@ public class LoginActivity extends Activity {
         }
     }
 
-    @Override
-    public void onBackPressed() {
-        // 登录页只在未登录时出现，这是栈底：按返回什么都别做，更不能 finish 掉整个应用
-        if (mfaVisible) hideMfaForm(true);
-    }
-
     private void fail(String message) {
         polling = false;
         handler.removeCallbacks(pollTask);
