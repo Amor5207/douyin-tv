@@ -1466,7 +1466,7 @@ public class VideoPage extends FrameLayout {
     private Ui.IconButton actionButton(LinearLayout col, String label, String description,
                                        int icon, boolean likeStyle, Runnable action) {
         Context context = getContext();
-        final Ui.IconButton button = Ui.iconAction(context, icon, label, description, true, likeStyle, false, () -> {
+        final Ui.IconButton button = Ui.iconAction(context, icon, label, description, true, likeStyle, () -> {
             resetChromeTimeout();
             if (actions != null) action.run();
         });

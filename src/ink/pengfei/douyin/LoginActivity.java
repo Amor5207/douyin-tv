@@ -1202,12 +1202,8 @@ public class LoginActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mfaVisible) {
-            hideMfaForm(true);
-            return;
-        }
-        // 未登录时按返回留在本页：登录页是栈底，finish 会把整个应用一起退掉
-        if (App.get().api().loggedIn()) super.onBackPressed();
+        // 登录页只在未登录时出现，这是栈底：按返回什么都别做，更不能 finish 掉整个应用
+        if (mfaVisible) hideMfaForm(true);
     }
 
     private void fail(String message) {

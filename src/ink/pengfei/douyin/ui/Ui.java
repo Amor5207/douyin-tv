@@ -612,11 +612,6 @@ public final class Ui {
 
         public IconButton(Context c, int iconType, String text, String description,
                           boolean overlay, boolean likeStyle) {
-            this(c, iconType, text, description, overlay, likeStyle, false);
-        }
-
-        public IconButton(Context c, int iconType, String text, String description,
-                          boolean overlay, boolean likeStyle, boolean ignoredLabelPos) {
             super(c);
             this.overlay = overlay;
             this.likeStyle = likeStyle;
@@ -631,7 +626,7 @@ public final class Ui {
             setMinimumWidth(dp(c, overlay ? 54 : 42));
             setBackground(null);
 
-            int iconDp = overlay ? (hasTouch(c) ? 34 : 23) : 20;
+            int iconDp = overlay ? (hasTouch(c) ? 33 : 23) : 20;
             icon = new IconView(c, iconType, iconDp);
             if (overlay && hasTouch(c)) {
                 // 触屏版：图标自带一点点投影（和文字阴影同观感），底盘尺寸不变
@@ -801,44 +796,9 @@ public final class Ui {
 
     public static IconButton iconAction(Context c, int icon, String label, String description,
                                         boolean overlay, boolean likeStyle, Runnable onClick) {
-        return iconAction(c, icon, label, description, overlay, likeStyle, false, onClick);
-    }
-
-    public static IconButton iconAction(Context c, int icon, String label, String description,
-                                        boolean overlay, boolean likeStyle, boolean labelOnLeft,
-                                        Runnable onClick) {
-        IconButton btn = new IconButton(c, icon, label, description, overlay, likeStyle, labelOnLeft);
+        IconButton btn = new IconButton(c, icon, label, description, overlay, likeStyle);
         btn.setOnClickListener(v -> { if (onClick != null) onClick.run(); });
         return btn;
-    }
-
-    public static void overlayCircleState(android.widget.FrameLayout button, boolean focused) {
-        Context c = button.getContext();
-        focus(button);
-        button.setBackground(focused
-                ? pill(c, 0xFFFFFFFF)
-                : roundStroke(c, 0x7A0F1412, 100, 0x2EFFFFFF, 1));
-        Object tag = button.getTag();
-        if (tag instanceof IconView) {
-            ((IconView) tag).setColor(focused ? 0xFF000000 : 0xFFFFFFFF);
-        }
-    }
-
-    public static android.widget.FrameLayout overlayCircleButton(Context c, String description,
-                                                                 int iconType, Runnable onClick) {
-        android.widget.FrameLayout box = new android.widget.FrameLayout(c);
-        box.setClickable(true);
-        box.setFocusable(true);
-        ink.pengfei.douyin.compat.Compat.noFocusHighlight(box);
-        box.setContentDescription(description);
-        IconView iv = new IconView(c, iconType, 20);
-        box.addView(iv, new android.widget.FrameLayout.LayoutParams(
-                dp(c, 20), dp(c, 20), Gravity.CENTER));
-        box.setTag(iv);
-        overlayCircleState(box, false);
-        box.setOnFocusChangeListener((v, has) -> overlayCircleState(box, has));
-        box.setOnClickListener(v -> { if (onClick != null) onClick.run(); });
-        return box;
     }
 
     // ------------------------------------------------------------ 骨架屏
