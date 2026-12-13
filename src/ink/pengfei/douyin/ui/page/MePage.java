@@ -47,6 +47,9 @@ public class MePage extends ShellPage {
     private static final String[] LIVE_Q_KEYS = {"auto", "FULL_HD1", "HD1", "SD1", "SD2"};
     private static final String[] LIVE_Q_LABELS = {"自动", "原画", "超清", "高清", "标清"};
     private static final String[] LIVE_PROTOS = {"HLS 优先", "FLV 优先"};
+    /** 弹幕不透明度选项，和 DanmakuView.ALPHAS 一一对应。 */
+    private static final String[] DM_ALPHA_LABELS = {"10%", "20%", "30%", "40%", "50%",
+            "60%", "70%", "80%", "90%", "100%"};
 
     private final ShellHost host;
     private final FocusScrollView scroll;
@@ -768,6 +771,30 @@ public class MePage extends ShellPage {
                 refreshSettingsValue(row, () -> App.get().store().danmakuOn() ? "开启" : "关闭");
             });
         });
+        addSettingRow(list, "dm_speed", "弹幕速度",
+                () -> DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()], false, row ->
+                TvDialog.choose(act, "弹幕速度", null, DanmakuView.SPEED_LABELS,
+                        DanmakuView.speedIndex(), row, idx -> {
+                            App.get().store().setDanmakuSpeed(idx);
+                            host.refreshDanmakuSettings();
+                            refreshSettingsValue(row, () -> DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()]);
+                        }));
+        addSettingRow(list, "dm_size", "弹幕字号",
+                () -> DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()], false, row ->
+                TvDialog.choose(act, "弹幕字号", null, DanmakuView.SIZE_LABELS,
+                        DanmakuView.sizeIndex(), row, idx -> {
+                            App.get().store().setDanmakuSize(idx);
+                            host.refreshDanmakuSettings();
+                            refreshSettingsValue(row, () -> DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()]);
+                        }));
+        addSettingRow(list, "dm_alpha", "弹幕不透明度",
+                () -> DanmakuView.ALPHAS[DanmakuView.alphaIndex()] + "%", false, row ->
+                TvDialog.choose(act, "弹幕不透明度", null, DM_ALPHA_LABELS,
+                        DanmakuView.alphaIndex(), row, idx -> {
+                            App.get().store().setDanmakuAlpha(idx);
+                            host.refreshDanmakuSettings();
+                            refreshSettingsValue(row, () -> DanmakuView.ALPHAS[DanmakuView.alphaIndex()] + "%");
+                        }));
         addSettingRow(list, "img_feed", "播放流显示图文",
                 () -> App.get().store().imagesInFeed() ? "开启" : "关闭", false, row -> {
                     boolean on = App.get().store().imagesInFeed();

@@ -47,6 +47,8 @@ public class FeedView extends FrameLayout {
         void onToggleFullscreen();
         void onPlaybackError(Aweme a);
         default void onChromeVisibilityChanged(boolean visible) {}
+        /** 卡片右侧「设置」：直接去「我的-设置」，全应用只维护那一套设置界面。 */
+        default void onOpenSettings() {}
         /** 触屏版右侧面板（评论/创作者）开合：宿主把顶部菜单也收进左侧。 */
         default void onSidePanelChanged(boolean open) {}
     }
@@ -186,7 +188,7 @@ public class FeedView extends FrameLayout {
                 @Override public void onControls() { openMenu(); }
                 @Override public void onPlaybackSettings() {
                     if (current() == null || overlayOpen()) return;
-                    openPlaybackSettings(0);
+                    if (host != null) host.onOpenSettings();
                 }
                 @Override public void onDanmakuSettings() {
                     if (current() == null || overlayOpen()) return;
@@ -1392,8 +1394,8 @@ public class FeedView extends FrameLayout {
                 toggleLike();
                 break;
             case 3:
-                closeMenu(true);
-                openPlaybackSettings(0);
+                closeMenu(false);
+                if (host != null) host.onOpenSettings();
                 break;
             case 4:
                 closeMenu(true);
@@ -1422,116 +1424,6 @@ public class FeedView extends FrameLayout {
         if (resume && resumeAfterPanel && !advanceWhenReady()) pages[curSlot].play();
     }
 
-    /** 合并后的播放与弹幕设置弹窗：一级菜单展示当前值，进入某项后在二级菜单里单选。 */
-    private void openPlaybackSettings(int focusIndex) {
-        final android.app.Activity act = (android.app.Activity) getContext();
-        if (act == null || act.isFinishing() || act.isDestroyed()) return;
-        final boolean auto = App.get().store().autoNext();
-        final String[] qualities = {"auto", "4k", "1080p", "720p", "540p"};
-        final String[] qLabels = {"最高画质", "原画 / 4K", "1080p", "720p", "540p"};
-        final int curQ = Math.max(0, java.util.Arrays.asList(qualities).indexOf(App.get().store().quality()));
-        final int curRot = pages[curSlot] == null ? 0 : pages[curSlot].getRotationDegrees();
-        int rotIdx = 0;
-        for (int i = 0; i < VideoPage.ROTATIONS.length; i++) {
-            if (VideoPage.ROTATIONS[i] == curRot) { rotIdx = i; break; }
-        }
-        final int curRotIdx = rotIdx;
-        final boolean dmOn = DanmakuView.enabled();
-        final String[] dmAlphas = new String[DanmakuView.ALPHAS.length];
-        for (int i = 0; i < DanmakuView.ALPHAS.length; i++) dmAlphas[i] = DanmakuView.ALPHAS[i] + "%";
-        final int seekMode = App.get().store().seekMode();
-        String[] rows = {
-                "自动连播\t" + (auto ? "开启" : "关闭"),
-                "播放倍速\t" + VideoPage.speedLabel(),
-                "清晰度\t" + qLabels[curQ],
-                "画面旋转\t" + VideoPage.rotationLabel(curRot),
-                "播放条\t" + VideoPage.seekModeLabel(seekMode),
-                "弹幕显示\t" + (dmOn ? "开启" : "关闭"),
-                "弹幕速度\t" + DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()],
-                "弹幕字号\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
-                "弹幕不透明度\t" + dmAlphas[DanmakuView.alphaIndex()]
-        };
-        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放与弹幕设置", null, rows, -1, focusIndex,
-                null, idx -> {
-                    if (idx == 0) {
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "自动连播", null,
-                                new String[]{"开启", "关闭"}, auto ? 0 : 1, auto ? 0 : 1, null, k -> {
-                                    boolean nextAuto = k == 0;
-                                    App.get().store().setAutoNext(nextAuto);
-                                    if (!nextAuto) waitingForNext = -1;
-                                    for (VideoPage p : pages) p.applyRepeatSetting();
-                                    openPlaybackSettings(0);
-                                }, () -> openPlaybackSettings(0));
-                    } else if (idx == 1) {
-                        int cur = VideoPage.speedIndex();
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放倍速", null,
-                                VideoPage.SPEED_LABELS, cur, cur, null, k -> {
-                                    App.get().store().setSpeedIndex(k);
-                                    refreshPlaybackSettings();
-                                    openPlaybackSettings(1);
-                                }, () -> openPlaybackSettings(1));
-                    } else if (idx == 2) {
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "清晰度", null,
-                                qLabels, curQ, curQ, null, k -> {
-                                    if (k != curQ) {
-                                        App.get().store().setQuality(qualities[k]);
-                                        pages[curSlot].reloadQuality();
-                                        pages[1 - curSlot].releasePlayer();
-                                        slotIndex[1 - curSlot] = -1;
-                                    }
-                                    openPlaybackSettings(2);
-                                }, () -> openPlaybackSettings(2));
-                    } else if (idx == 3) {
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "画面旋转", null,
-                                VideoPage.ROTATION_LABELS, curRotIdx, curRotIdx, null, k -> {
-                                    if (pages[curSlot] != null) {
-                                        pages[curSlot].setRotationDegrees(VideoPage.ROTATIONS[k]);
-                                    }
-                                    openPlaybackSettings(3);
-                                }, () -> openPlaybackSettings(3));
-                    } else if (idx == 4) {
-                        int curMode = App.get().store().seekMode();
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放条", null,
-                                new String[]{"跟随菜单", "常驻", "不显示"}, curMode, curMode, null, k -> {
-                                    App.get().store().setSeekMode(k);
-                                    for (VideoPage p : pages) if (p != null) p.applyChromeSettings();
-                                    refreshPlaybackSettings();
-                                    openPlaybackSettings(4);
-                                }, () -> openPlaybackSettings(4));
-                    } else if (idx == 5) {
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕开关", null,
-                                new String[]{"开启", "关闭"}, dmOn ? 0 : 1, dmOn ? 0 : 1, null, k -> {
-                                    App.get().store().setDanmakuOn(k == 0);
-                                    refreshDanmakuSettings();
-                                    openPlaybackSettings(5);
-                                }, () -> openPlaybackSettings(5));
-                    } else if (idx == 6) {
-                        int cur = DanmakuView.speedIndex();
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕速度", null,
-                                DanmakuView.SPEED_LABELS, cur, cur, null, k -> {
-                                    App.get().store().setDanmakuSpeed(k);
-                                    refreshDanmakuSettings();
-                                    openPlaybackSettings(6);
-                                }, () -> openPlaybackSettings(6));
-                    } else if (idx == 7) {
-                        int cur = DanmakuView.sizeIndex();
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕字号", null,
-                                DanmakuView.SIZE_LABELS, cur, cur, null, k -> {
-                                    App.get().store().setDanmakuSize(k);
-                                    refreshDanmakuSettings();
-                                    openPlaybackSettings(7);
-                                }, () -> openPlaybackSettings(7));
-                    } else {
-                        int cur = DanmakuView.alphaIndex();
-                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕不透明度", null,
-                                dmAlphas, cur, cur, null, k -> {
-                                    App.get().store().setDanmakuAlpha(k);
-                                    refreshDanmakuSettings();
-                                    openPlaybackSettings(8);
-                                }, () -> openPlaybackSettings(7));
-                    }
-                }, this::requestFocus);
-    }
 
     private void seekHudVisibility(boolean visible) {
         if (seekHud != null && !visible) seekHud.setVisibility(GONE);

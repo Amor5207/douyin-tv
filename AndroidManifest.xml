@@ -35,7 +35,6 @@
             android:icon="@mipmap/ic_launcher"
             android:banner="@drawable/tv_banner"
             android:exported="true"
-            android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan|stateHidden"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
@@ -48,26 +47,22 @@
         <activity
             android:name=".LoginActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustPan|stateHidden"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
             android:name=".ProfileActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
             android:name=".ShareActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <activity
             android:name=".PlayerActivity"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <provider

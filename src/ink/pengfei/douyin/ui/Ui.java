@@ -193,23 +193,9 @@ public final class Ui {
         return low;
     }
 
-    /** 强制保持横屏（含反向横屏）；触摸设备允许跟随传感器正反旋转。 */
-    public static void enforceLandscape(android.app.Activity activity) {
-        if (activity == null) return;
-        try {
-            int want = hasTouch(activity)
-                    ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
-                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-            if (activity.getRequestedOrientation() != want) {
-                activity.setRequestedOrientation(want);
-            }
-        } catch (Throwable ignored) {}
-    }
-
     /** 按 960×540dp 最小视口基准自适应缩放，避免 960×720 等小屏/高分屏下页面拥挤与裁切。 */
     public static void adaptScreen(android.app.Activity activity) {
         if (activity == null) return;
-        enforceLandscape(activity);
         android.util.DisplayMetrics appDm = activity.getApplication().getResources().getDisplayMetrics();
         android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
         if (sSysDensity <= 0f) {

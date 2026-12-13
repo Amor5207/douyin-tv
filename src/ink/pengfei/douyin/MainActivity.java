@@ -987,6 +987,15 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     @Override
+    public void onOpenSettings() {
+        if (isFinishing() || isDestroyed()) return;
+        selectTab(TAB_ME, true);
+        final ShellPage me = pages[TAB_ME];
+        // selectTab 自己会排一次聚焦，这里排在它后面，最终停在设置列表
+        if (me instanceof MePage) me.post(() -> ((MePage) me).openSettingsTab(null));
+    }
+
+    @Override
     public void onTabStep(int dir) {
         if (dir < 0) openNavigation();
     }
