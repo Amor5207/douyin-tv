@@ -15,12 +15,24 @@ import java.util.Set;
 
 public class Aweme {
     private static volatile Boolean cachedHwHevc;
+    private static volatile Boolean cachedHw4kHevc;
+    /** 当 auto 模式下检测到网络带宽不足以支撑 4K 频繁重缓冲时，本会话自动平滑降级为 1080p。 */
+    private static volatile boolean autoCapAt1080p;
+
+    public static void markAuto4kCongested() {
+        autoCapAt1080p = true;
+    }
+
+    public static void resetAuto4kCap() {
+        autoCapAt1080p = false;
+    }
 
     /** Detect hardware HEVC decoder once so legacy H.264-only boxes never regress. */
     public static boolean hasHardwareHevcDecoder() {
         Boolean cached = cachedHwHevc;
         if (cached != null) return cached;
         boolean supported = false;
+        boolean supports4k = false;
         try {
             MediaCodecInfo[] infos = new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
             for (MediaCodecInfo info : infos) {
@@ -35,14 +47,51 @@ public class Aweme {
                 for (String type : info.getSupportedTypes()) {
                     if ("video/hevc".equalsIgnoreCase(type)) {
                         supported = true;
+                        try {
+                            MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
+                            MediaCodecInfo.VideoCapabilities vc = caps == null ? null : caps.getVideoCapabilities();
+                            if (vc != null && vc.isSizeSupported(3840, 2160)) {
+                                supports4k = true;
+                            }
+                        } catch (Throwable ignored) {}
                         break;
                     }
                 }
-                if (supported) break;
+                if (supported && supports4k) break;
             }
         } catch (Throwable ignored) {}
+        cachedHw4kHevc = supports4k;
         cachedHwHevc = supported;
         return supported;
+    }
+
+    public static boolean hasHardware4kHevcDecoder() {
+        if (cachedHw4kHevc == null) hasHardwareHevcDecoder();
+        return Boolean.TRUE.equals(cachedHw4kHevc);
+    }
+
+    /** auto 模式下仅在物理输出分辨率超过 1080p、硬件支持 4K 解码且网络未拥塞时才自动选 4K。 */
+    private static boolean shouldAutoUse4k() {
+        if (autoCapAt1080p || !hasHardware4kHevcDecoder()) return false;
+        try {
+            ink.pengfei.douyin.App app = ink.pengfei.douyin.App.get();
+            if (app == null) return false;
+            android.view.WindowManager wm = (android.view.WindowManager) app.getSystemService(android.content.Context.WINDOW_SERVICE);
+            if (wm != null && wm.getDefaultDisplay() != null) {
+                android.view.Display d = wm.getDefaultDisplay();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    android.view.Display.Mode mode = d.getMode();
+                    if (mode != null) {
+                        int maxSide = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+                        return maxSide > 2048;
+                    }
+                }
+                android.graphics.Point real = new android.graphics.Point();
+                d.getRealSize(real);
+                return Math.max(real.x, real.y) > 2048;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public String id = "";
@@ -55,11 +104,16 @@ public class Aweme {
     public String authorName = "";
     public String authorUid = "";
     public String authorAvatar = "";
+    public int authorFollowStatus;
     public String cover = "";
     public long diggCount;
     public long commentCount;
+    public long collectCount;
     public long shareCount;
     public int userDigged;
+    public int userCollected;
+    public String ipAttribution = "";
+    public String musicTitle = "";
     public boolean images;
     public boolean isAd;
     public String videoUri = "";
@@ -107,8 +161,10 @@ public class Aweme {
     public List<String> playCandidates(String ratio) {
         Set<String> out = new LinkedHashSet<>();
         boolean hwHevc = hasHardwareHevcDecoder();
-        boolean maxQuality = ratio == null || "auto".equals(ratio) || "4k".equals(ratio);
-        String resolvedRatio = maxQuality ? "1080p" : ratio;
+        boolean force4k = "4k".equals(ratio);
+        boolean autoMode = ratio == null || "auto".equals(ratio);
+        boolean maxQuality = force4k || (autoMode && shouldAutoUse4k());
+        String resolvedRatio = maxQuality || autoMode ? "1080p" : ratio;
         final int target = maxQuality ? 2160
                 : "1080p".equals(resolvedRatio) ? 1080
                 : "540p".equals(resolvedRatio) ? 540 : 720;
@@ -135,13 +191,30 @@ public class Aweme {
             if (cmp != 0) return cmp;
             return Boolean.compare(b.hevc, a.hevc);
         });
-        // Tier 1: per-rendition signed /aweme/v1/play/?...file_id=... URLs (keeps exact HEVC/4K stream).
-        // 实测直连 CDN 域名（v*-web/-weba.douyinvod.com）在这类电视上稳定 403，
-        // 而签名的 play 接口每次都成功；先试它，避免每条片源白白多等 4×1.2s 的重试。
+        // Tier 1: per-rendition signed /aweme/v1/play/?...file_id=... URLs.
+        // 若选了 4K，前 3 个槽位给首选 4K 档，同时预留至少 1~2 个 <=1080p 签名回退流，避免 4K 全挂无路可退。
+        int tier1Cap = maxQuality ? 3 : 5;
         for (Rendition r : sorted) {
             for (String url : r.urls) {
-                if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
+                if (url != null && url.contains("/aweme/v1/play/") && out.size() < tier1Cap) {
                     out.add(url);
+                }
+            }
+        }
+        if (maxQuality) {
+            for (Rendition r : sorted) {
+                if (r.pixels > 1088) continue;
+                for (String url : r.urls) {
+                    if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
+                        out.add(url);
+                    }
+                }
+            }
+            for (Rendition r : sorted) {
+                for (String url : r.urls) {
+                    if (url != null && url.contains("/aweme/v1/play/") && out.size() < 5) {
+                        out.add(url);
+                    }
                 }
             }
         }
@@ -181,6 +254,44 @@ public class Aweme {
         return new ArrayList<>(out);
     }
 
+    public String resolutionBadge() {
+        int shortSide = Math.min(videoWidth, videoHeight);
+        int longSide = Math.max(videoWidth, videoHeight);
+        if (shortSide >= 2000 || longSide >= 3600) return "4K";
+        if (shortSide >= 1060 || longSide >= 1900) return "1080P";
+        return "";
+    }
+
+    public static String formatPublishDate(long createTimeRaw) {
+        if (createTimeRaw <= 0L) return "";
+        long ms = createTimeRaw < 10_000_000_000L ? createTimeRaw * 1000L : createTimeRaw;
+        java.text.SimpleDateFormat sdf =
+                new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+        String exact = sdf.format(new java.util.Date(ms));
+        long diff = System.currentTimeMillis() - ms;
+        if (diff >= 0L && diff < 60_000L) return exact + " · 刚刚";
+        if (diff >= 60_000L && diff < 3_600_000L) {
+            return exact + " · " + (diff / 60_000L) + "分钟前";
+        }
+        if (diff >= 3_600_000L && diff < 86_400_000L) {
+            return exact + " · " + (diff / 3_600_000L) + "小时前";
+        }
+        if (diff >= 86_400_000L && diff < 7L * 86_400_000L) {
+            return exact + " · " + (diff / 86_400_000L) + "天前";
+        }
+        return exact;
+    }
+
+    private static String parseRegion(JSONObject o) {
+        String ip = o.optString("ip_attribution", "").trim();
+        if (ip.startsWith("IP属地：")) ip = ip.substring(5).trim();
+        else if (ip.startsWith("IP属地:")) ip = ip.substring(5).trim();
+        if (!ip.isEmpty()) return ip;
+        String city = o.optString("city", "").trim();
+        if (!city.isEmpty() && !city.matches("[A-Za-z0-9_]+")) return city;
+        return "";
+    }
+
     public String shareUrl() {
         return "https://www.douyin.com/video/" + id;
     }
@@ -211,12 +322,22 @@ public class Aweme {
         a.desc = o.optString("desc", "");
         a.createTime = o.optLong("create_time");
         a.userDigged = o.optBoolean("user_digged", false) || o.optInt("user_digged", 0) == 1 ? 1 : 0;
+        a.userCollected = (o.optBoolean("collect_stat", false)
+                || o.optInt("collect_stat", 0) == 1
+                || o.optInt("is_collects_selected", 0) == 1) ? 1 : 0;
+        a.ipAttribution = parseRegion(o);
         a.isAd = looksLikeAd(o);
         JSONObject stats = o.optJSONObject("statistics");
         if (stats != null) {
             a.diggCount = stats.optLong("digg_count");
             a.commentCount = stats.optLong("comment_count");
+            a.collectCount = stats.optLong("collect_count");
             a.shareCount = stats.optLong("share_count");
+        }
+        JSONObject music = o.optJSONObject("music");
+        if (music != null) {
+            String mt = music.optString("title", "").trim();
+            if (!mt.isEmpty()) a.musicTitle = mt;
         }
         JSONObject author = o.optJSONObject("author");
         if (author != null) {
@@ -225,6 +346,7 @@ public class Aweme {
             a.authorName = author.optString("nickname", "");
             a.authorAvatar = firstUrl(author.optJSONObject("avatar_thumb"));
             if (a.authorAvatar.isEmpty()) a.authorAvatar = firstUrl(author.optJSONObject("avatar_medium"));
+            a.authorFollowStatus = author.optInt("follow_status", 0);
         }
         JSONObject video = o.optJSONObject("video");
         if (video != null) {

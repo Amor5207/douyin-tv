@@ -2,6 +2,8 @@ package ink.pengfei.douyin.ui;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
@@ -34,15 +36,24 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 
 import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.net.DouyinApi;
+import ink.pengfei.douyin.ui.widget.RoundFrame;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.Images;
 import ink.pengfei.douyin.util.PlayProbe;
 import ink.pengfei.douyin.util.PlayRoute;
+import ink.pengfei.douyin.util.PlaybackMemory;
 import ink.pengfei.douyin.util.VideoCache;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** 全屏视频页：Media3 ExoPlayer (TextureView 无感切集预热 + SimpleCache) + 自动隐藏控制层。 */
 public class VideoPage extends FrameLayout {
@@ -52,6 +63,9 @@ public class VideoPage extends FrameLayout {
 
     public interface Actions {
         void onLike();
+        default void onFollow() {}
+        void onCollect();
+        void onComments();
         void onShare();
         void onProfile();
         void onControls();
@@ -68,16 +82,26 @@ public class VideoPage extends FrameLayout {
         void onChromeVisibilityChanged(boolean visible);
     }
 
+    /** 抖音原生标志点赞红与收藏金星色。 */
+    public static final int DOUYIN_RED = 0xFFFE2C55;
+    public static final int DOUYIN_GOLD = 0xFFFACE15;
+
     private static final long CHROME_TIMEOUT_MS = 4500L;
+    private static final long INFO_PREVIEW_TIMEOUT_MS = 4500L;
     private static final long LONG_LOADING_DELAY_MS = 1500L;
-    /** 起播无进展检查间隔；有数据增长则继续等，最长 STARTUP_MAX_WAIT_MS。 */
-    private static final long STARTUP_WATCHDOG_MS = 15000L;
-    private static final long STARTUP_MAX_WAIT_MS = 45000L;
-    /** 已起播后重新缓冲：缓冲位置持续不增长才换源。 */
-    private static final long REBUFFER_WATCHDOG_MS = 15000L;
+    /** 起播首次零流量死链快检窗口；若完全无字节返回则立即切源，有数据增长则按 STARTUP_WATCHDOG_MS 续期。 */
+    private static final long STARTUP_FAST_FAIL_MS = 4500L;
+    private static final long STARTUP_WATCHDOG_MS = 5500L;
+    private static final long STARTUP_MAX_WAIT_MS = 25000L;
+    /** 已起播后重新缓冲：真实字节与缓冲时长均无有效进展时才换源。 */
+    private static final long REBUFFER_WATCHDOG_MS = 8500L;
     /** READY 但迟迟不出首帧（解码器/TextureView 异常）的兜底。 */
     private static final long FIRST_FRAME_WATCHDOG_MS = 8000L;
-    private static final long BUFFER_PROGRESS_BYTES = 128L * 1024L;
+    private static final long MIN_BYTE_PROGRESS = 96L * 1024L;
+    private static final long MIN_BUFFER_MS_PROGRESS = 1500L;
+    /** 抖音 Web 时间轴弹幕按 32 秒分片，播放至分片末尾前 8 秒自动预取下一分片。 */
+    private static final long DANMAKU_SEGMENT_MS = 32000L;
+    private static final long DANMAKU_PREFETCH_AHEAD_MS = 8000L;
 
     /** 双解码器预热自适应开关：若老电视仅支持单路硬解导致后台预热失败，自动降级为仅磁盘缓存预载。 */
     private static boolean standbyDecoderAllowed = true;
@@ -98,12 +122,27 @@ public class VideoPage extends FrameLayout {
     private final SurfaceView surfaceView;
     private final TextureView textureView;
     private final ProgressBar spinner;
+    private final LinearLayout centerControls;
+    private final FrameLayout rewindToggle;
+    private final IconView rewindToggleIcon;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
+    private final FrameLayout forwardToggle;
+    private final IconView forwardToggleIcon;
+    private boolean centerOkDown;
+    private boolean centerOkRepeated;
+    private boolean chromeBackDown;
     private final TextView author;
+    private final TextView qualityBadge;
     private final TextView desc;
     private final TextView meta;
-    private final Ui.IconButton diggLabel;
+    private final AvatarRailButton avatarButton;
+    private final DouyinRailButton followLabel;
+    private final DouyinRailButton diggLabel;
+    private final DouyinRailButton collectLabel;
+    private final DouyinRailButton commentLabel;
+    private final DouyinRailButton shareLabel;
+    private final DouyinRailButton moreLabel;
     private final LinearLayout rightRail;
     private final List<View> controlButtons = new ArrayList<>();
 
@@ -113,26 +152,36 @@ public class VideoPage extends FrameLayout {
     private TextView errorTitle;
     private TextView errorHint;
     private final View bottomGrad;
+    private final View rightGrad;
     private final LinearLayout bottomText;
 
     private final SeekLine seek;
     private final View errorBox;
     private final DanmakuView danmaku;
-    private final List<String> danmakuQueue = new ArrayList<>();
-    private int danmakuPos;
+    private final List<DouyinApi.DanmakuEntry> timelineDanmaku = new ArrayList<>();
+    private final Set<String> loadedDanmakuIds = new HashSet<>();
+    private final Set<Integer> loadedDanmakuBuckets = new HashSet<>();
+    private final Set<String> emittedDanmakuKeys = new HashSet<>();
+    private final ArrayDeque<String> recentDanmakuTexts = new ArrayDeque<>(8);
+    private int danmakuCursor;
+    private long lastDanmakuMediaPos = -1L;
+    private long danmakuServerTotal = -1L;
     private long danmakuGeneration;
 
     private ExoPlayer player;
     private List<String> urls = new ArrayList<>();
     private int urlIndex = 0;
     private boolean prepared;
+    private volatile boolean playingState;
     private boolean renderedFirstFrame;
+    private boolean firstFrameReported;
     private boolean failed;
     private boolean wantPlay;
     private boolean userPaused;
-    private boolean rebufferPaused;
     private boolean standbyMode;
     private boolean detailRefreshed;
+    private boolean auto4kDowngraded;
+    private int playbackRebuffers;
     private long itemGeneration;
     /** 播放地址预探测的代次：快速滑动时用来丢弃过期结果。 */
     private int probeGeneration;
@@ -141,13 +190,19 @@ public class VideoPage extends FrameLayout {
     private long restorePosition;
     private boolean released;
     private long attemptStarted;
+    private final AtomicLong transferredBytes = new AtomicLong();
+    private long lastStartupBytes;
     private long lastBufferedPosition;
+    private long rebufferStartBytes;
     private long rebufferStartPosition;
     private long lastTickSec = -1;
     private boolean tickerRunning;
     private boolean chromeVisible = false;
+    private boolean infoPreviewVisible = false;
+    private boolean topBarVisible = false;
     private boolean spinnerScheduled;
     public boolean liked;
+    public boolean collected;
 
     private Listener listener;
     private Actions actions;
@@ -156,6 +211,9 @@ public class VideoPage extends FrameLayout {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideChromeTask = () -> {
         if (chromeVisible && !userPaused && wantPlay) hideChrome();
+    };
+    private final Runnable hideInfoPreviewTask = () -> {
+        if (infoPreviewVisible && !chromeVisible && !userPaused) hideInfoPreview();
     };
     private final Runnable delayedSpinner = this::showDelayedSpinner;
 
@@ -195,28 +253,38 @@ public class VideoPage extends FrameLayout {
         if (player == null || released || standbyMode || !wantPlay || failed) return;
         if (prepared) return; // READY 后交给首帧 watchdog
         long now = SystemClock.elapsedRealtime();
+        long elapsed = now - attemptStarted;
         long buffered = safeBufferedPosition(player);
-        boolean progressing = buffered >= lastBufferedPosition + BUFFER_PROGRESS_BYTES;
-        if (progressing && now - attemptStarted < STARTUP_MAX_WAIT_MS) {
+        long bytes = transferredBytes.get();
+        boolean zeroTraffic = bytes == 0L && buffered == 0L;
+        boolean progressing = (bytes - lastStartupBytes >= MIN_BYTE_PROGRESS)
+                || (buffered - lastBufferedPosition >= MIN_BUFFER_MS_PROGRESS);
+        if (!zeroTraffic && progressing && elapsed < STARTUP_MAX_WAIT_MS) {
+            lastStartupBytes = bytes;
             lastBufferedPosition = buffered;
             scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
             return;
         }
-        Diag.w("player", "startup-watchdog buffered=" + buffered
-                + " idx=" + urlIndex + " elapsed=" + (now - attemptStarted));
+        Diag.w("player", "startup-watchdog buffered=" + buffered + "ms bytes=" + bytes
+                + " idx=" + urlIndex + " elapsed=" + elapsed);
+        PlayRoute.recordFailure(currentUrl());
         tryNextUrl();
     };
     private final Runnable bufferTimeout = () -> {
         if (player == null || !wantPlay || released || standbyMode || failed) return;
         if (player.getPlaybackState() != Player.STATE_BUFFERING) return;
         long buffered = safeBufferedPosition(player);
-        if (buffered >= rebufferStartPosition + BUFFER_PROGRESS_BYTES) {
+        long bytes = transferredBytes.get();
+        if ((bytes - rebufferStartBytes >= MIN_BYTE_PROGRESS)
+                || (buffered - rebufferStartPosition >= MIN_BUFFER_MS_PROGRESS)) {
+            rebufferStartBytes = bytes;
             rebufferStartPosition = buffered;
             scheduleRebufferWatchdog();
             return;
         }
-        Diag.w("player", "rebuffer-watchdog buffered=" + buffered + " idx=" + urlIndex);
-        restorePosition = position();
+        Diag.w("player", "rebuffer-watchdog buffered=" + buffered + "ms bytes=" + bytes + " idx=" + urlIndex);
+        PlayRoute.recordFailure(currentUrl());
+        restorePosition = Math.max(restorePosition, position());
         tryNextUrl();
     };
     private final Runnable firstFrameTimeout = () -> {
@@ -324,22 +392,52 @@ public class VideoPage extends FrameLayout {
 
         bottomGrad = new View(c);
         bottomGrad.setBackground(Ui.scrimBottom(c));
-        LayoutParams bpGrad = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 170));
+        LayoutParams bpGrad = new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 224));
         bpGrad.gravity = Gravity.BOTTOM;
         addView(bottomGrad, bpGrad);
 
+        rightGrad = new View(c);
+        rightGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
+                new int[]{0x99080A0C, 0x45080A0C, 0x00080A0C}));
+        LayoutParams rpGrad = new LayoutParams(Ui.dp(c, 138), LayoutParams.MATCH_PARENT);
+        rpGrad.gravity = Gravity.END;
+        addView(rightGrad, rpGrad);
+
         danmaku = new DanmakuView(c);
-        danmaku.setTopInsetPx(Ui.dp(c, 58));
+        danmaku.setTopInsetPx(Ui.dp(c, 6));
         addView(danmaku, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(c);
         LayoutParams sp = new LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36));
         sp.gravity = Gravity.CENTER;
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.PRIMARY));
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.VIDEO_TEXT));
         spinner.setVisibility(GONE);
         addView(spinner, sp);
 
-        // 中间播放/暂停圆形按钮
+        // 中间控制按钮组：后退 5s / 播放暂停 / 快进 5s
+        centerControls = Ui.row(c);
+        centerControls.setGravity(Gravity.CENTER);
+        centerControls.setClipChildren(false);
+        centerControls.setClipToPadding(false);
+
+        rewindToggle = new FrameLayout(c);
+        rewindToggle.setId(View.generateViewId());
+        rewindToggle.setFocusable(false);
+        rewindToggle.setClickable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) rewindToggle.setDefaultFocusHighlightEnabled(false);
+        rewindToggle.setContentDescription("后退 5 秒");
+        rewindToggleIcon = new IconView(c, IconView.REWIND, 24);
+        rewindToggle.addView(rewindToggleIcon, new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
+        rewindToggle.setOnClickListener(v -> {
+            if (actions != null) actions.onSeek(-5);
+            resetChromeTimeout();
+        });
+        rewindToggle.setOnFocusChangeListener((v, has) -> {
+            paintCenterToggle();
+            if (has) resetChromeTimeout();
+        });
+        centerControls.addView(rewindToggle, Ui.lp(Ui.dp(c, 56), Ui.dp(c, 56)));
+
         centerToggle = new FrameLayout(c);
         centerToggle.setId(View.generateViewId());
         centerToggle.setFocusable(false);
@@ -356,8 +454,29 @@ public class VideoPage extends FrameLayout {
             paintCenterToggle();
             if (has) resetChromeTimeout();
         });
+        centerControls.addView(centerToggle, Ui.margin(Ui.dp(c, 72), Ui.dp(c, 72),
+                Ui.dp(c, 22), 0, Ui.dp(c, 22), 0));
+
+        forwardToggle = new FrameLayout(c);
+        forwardToggle.setId(View.generateViewId());
+        forwardToggle.setFocusable(false);
+        forwardToggle.setClickable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) forwardToggle.setDefaultFocusHighlightEnabled(false);
+        forwardToggle.setContentDescription("快进 5 秒");
+        forwardToggleIcon = new IconView(c, IconView.FAST_FORWARD, 24);
+        forwardToggle.addView(forwardToggleIcon, new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
+        forwardToggle.setOnClickListener(v -> {
+            if (actions != null) actions.onSeek(5);
+            resetChromeTimeout();
+        });
+        forwardToggle.setOnFocusChangeListener((v, has) -> {
+            paintCenterToggle();
+            if (has) resetChromeTimeout();
+        });
+        centerControls.addView(forwardToggle, Ui.lp(Ui.dp(c, 56), Ui.dp(c, 56)));
+
         paintCenterToggle();
-        addView(centerToggle, new LayoutParams(Ui.dp(c, 72), Ui.dp(c, 72), Gravity.CENTER));
+        addView(centerControls, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         errorBox = buildError();
         LayoutParams ep = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -367,42 +486,83 @@ public class VideoPage extends FrameLayout {
 
         bottomText = Ui.column(c);
         bottomText.setClipChildren(false);
-        Ui.padding(bottomText, 20, 14, 140, 16);
+        Ui.padding(bottomText, 28, 16, 120, 18);
 
-        desc = Ui.text(c, "", 13.5f, 0xCCFFFFFF, false);
-        desc.setMaxLines(1);
+        LinearLayout authorRow = Ui.row(c);
+        authorRow.setGravity(Gravity.CENTER_VERTICAL);
+        author = Ui.text(c, "", 17.5f, 0xFFFFFFFF, true);
+        author.setSingleLine(true);
+        author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        author.setShadowLayer(Ui.dp(c, 4), 0, Ui.dp(c, 1.5f), 0xB3000000);
+        author.setIncludeFontPadding(false);
+        authorRow.addView(author, Ui.lp(-2, -2));
+
+        qualityBadge = Ui.text(c, "", 10.5f, 0xF2FFFFFF, true);
+        qualityBadge.setIncludeFontPadding(false);
+        qualityBadge.setPadding(Ui.dp(c, 6), Ui.dp(c, 2), Ui.dp(c, 6), Ui.dp(c, 2));
+        qualityBadge.setBackground(Ui.roundStroke(c, 0x38000000, 5, 0x55FFFFFF, 0.8f));
+        qualityBadge.setVisibility(GONE);
+        authorRow.addView(qualityBadge, Ui.margin(-2, -2, Ui.dp(c, 9), 0, 0, 0));
+        bottomText.addView(authorRow, Ui.lp(-2, -2));
+
+        desc = Ui.text(c, "", 14.5f, 0xF0FFFFFF, false);
+        desc.setMaxLines(2);
+        desc.setLineSpacing(Ui.dp(c, 3), 1f);
         desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        desc.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x80000000);
+        desc.setShadowLayer(Ui.dp(c, 3.5f), 0, Ui.dp(c, 1.2f), 0xA6000000);
         desc.setIncludeFontPadding(false);
-        bottomText.addView(desc, Ui.lp(-1, -2));
+        bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 7), 0, 0));
 
         LinearLayout details = Ui.row(c);
         details.setGravity(Gravity.CENTER_VERTICAL);
-        author = Ui.text(c, "", 11.5f, 0xB8FFFFFF, false);
-        author.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(author, Ui.lp(-2, -2));
-        meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
-        meta.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(meta, Ui.margin(-2, -2, Ui.dp(c, 10), 0, 0, 0));
-        time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
+        meta = Ui.text(c, "", 12f, 0xCCFFFFFF, false);
+        meta.setSingleLine(true);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        meta.setIncludeFontPadding(false);
+        meta.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x99000000);
+        details.addView(meta, new LinearLayout.LayoutParams(-2, -2));
+
+        time = Ui.text(c, "00:00 / 00:00", 12f, 0xE0FFFFFF, false);
+        time.setSingleLine(true);
+        time.setIncludeFontPadding(false);
         time.setFontFeatureSettings("tnum");
-        time.setShadowLayer(Ui.dp(c, 2), 0, Ui.dp(c, 1), 0x77000000);
-        details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 12), 0, 0, 0));
-        bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 5), 0, 0));
+        time.setShadowLayer(Ui.dp(c, 3), 0, Ui.dp(c, 1), 0x99000000);
+        details.addView(time, Ui.margin(-2, -2, Ui.dp(c, 14), 0, 0, 0));
+        bottomText.addView(details, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
         addView(bottomText, new LayoutParams(-1, -2, Gravity.BOTTOM));
 
         rightRail = Ui.column(c);
         rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
         rightRail.setClipChildren(false);
         rightRail.setClipToPadding(false);
-        actionButton(rightRail, "作者", "作者主页", IconView.USER, false, () -> actions.onProfile());
-        diggLabel = actionButton(rightRail, "喜欢", "点赞", IconView.HEART, true, () -> actions.onLike());
-        actionButton(rightRail, "分享", "扫码分享", IconView.SHARE, false, () -> actions.onShare());
-        actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
-        actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
+
+        avatarButton = new AvatarRailButton(c, () -> {
+            resetChromeTimeout();
+            if (actions != null) actions.onProfile();
+        });
+        avatarButton.setOnFocusChangeListener((v, has) -> {
+            avatarButton.repaint();
+            if (has) resetChromeTimeout();
+        });
+        controlButtons.add(avatarButton);
+        rightRail.addView(avatarButton, Ui.margin(-2, -2, 0, 0, 0, Ui.dp(c, 6)));
+
+        followLabel = railButton(rightRail, "关注", "关注作者", IconView.PLUS, 24, DOUYIN_RED,
+                () -> actions.onFollow());
+        diggLabel = railButton(rightRail, "点赞", "点赞", IconView.HEART, 30, DOUYIN_RED,
+                () -> actions.onLike());
+        collectLabel = railButton(rightRail, "收藏", "收藏", IconView.STAR, 29, DOUYIN_GOLD,
+                () -> actions.onCollect());
+        commentLabel = railButton(rightRail, "评论", "查看评论", IconView.COMMENT, 28, 0,
+                () -> actions.onComments());
+        shareLabel = railButton(rightRail, "分享", "分享视频", IconView.SHARE, 28, 0,
+                () -> actions.onShare());
+        moreLabel = railButton(rightRail, "更多", "播放设置与画面旋转", IconView.MORE, 24, 0,
+                () -> actions.onControls());
+
         LayoutParams railLp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        railLp.rightMargin = Ui.dp(c, 26);
-        railLp.bottomMargin = Ui.dp(c, 22);
+        railLp.rightMargin = Ui.dp(c, 24);
+        railLp.bottomMargin = Ui.dp(c, 18);
         addView(rightRail, railLp);
 
         seek = new SeekLine(c);
@@ -414,20 +574,32 @@ public class VideoPage extends FrameLayout {
 
     private void paintCenterToggle() {
         Context c = getContext();
-        boolean focused = centerToggle.hasFocus();
         boolean showPlay = userPaused || !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
-        centerToggle.setBackground(focused
-                ? Ui.pill(c, 0xFFC6ED92)
-                : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
-        centerToggleIcon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
+        paintRoundControl(c, rewindToggle, rewindToggleIcon, 28);
+        paintRoundControl(c, centerToggle, centerToggleIcon, 36);
+        paintRoundControl(c, forwardToggle, forwardToggleIcon, 28);
     }
 
-    private Ui.IconButton actionButton(LinearLayout col, String label, String description,
-                                       int icon, boolean likeStyle, Runnable action) {
+    private static void paintRoundControl(Context c, FrameLayout btn, IconView icon, int radiusDp) {
+        if (btn == null || icon == null) return;
+        boolean focused = btn.hasFocus();
+        btn.setBackground(focused
+                ? Ui.pill(c, 0xFFF6F4EF)
+                : Ui.roundStroke(c, 0x59000000, radiusDp, 0x40FFFFFF, 1));
+        icon.setColor(focused ? 0xFF0B0C10 : 0xFFFFFFFF);
+        float scale = focused ? 1.08f : 1f;
+        btn.setScaleX(scale);
+        btn.setScaleY(scale);
+    }
+
+    private DouyinRailButton railButton(LinearLayout col, String fallbackText, String description,
+                                        int iconType, int iconDp, int activeColor, Runnable action) {
         Context context = getContext();
-        final Ui.IconButton button = Ui.iconAction(context, icon, label, description, true, likeStyle, false, () -> {
+        final DouyinRailButton button = new DouyinRailButton(context, iconType, iconDp,
+                fallbackText, description, activeColor);
+        button.setOnClickListener(v -> {
             resetChromeTimeout();
             if (actions != null) action.run();
         });
@@ -436,8 +608,165 @@ public class VideoPage extends FrameLayout {
             if (hasFocus) resetChromeTimeout();
         });
         controlButtons.add(button);
-        col.addView(button, Ui.margin(-2, -2, 0, Ui.dp(context, 10), 0, 0));
+        col.addView(button, Ui.margin(-2, -2, 0, Ui.dp(context, 7), 0, 0));
         return button;
+    }
+
+    /** 抖音原生顶部圆形作者头像入口（白边圆环 + 底部小徽标，聚焦亮环放大）。 */
+    private static final class AvatarRailButton extends FrameLayout {
+        private final RoundFrame ring;
+        private final TextView initialTv;
+        private final android.widget.ImageView avatarIv;
+
+        AvatarRailButton(Context c, Runnable onClick) {
+            super(c);
+            setFocusable(true);
+            setClickable(true);
+            setClipChildren(false);
+            setClipToPadding(false);
+            if (Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
+            setContentDescription("作者主页");
+
+            ring = RoundFrame.circle(c);
+            ring.setBackgroundColor(0xFF28302D);
+            initialTv = Ui.bold(c, "抖", 16, Color.WHITE);
+            initialTv.setGravity(Gravity.CENTER);
+            ring.addView(initialTv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+            avatarIv = new android.widget.ImageView(c);
+            avatarIv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            ring.addView(avatarIv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+            FrameLayout plusBadge = new FrameLayout(c);
+            plusBadge.setBackground(Ui.roundStroke(c, DOUYIN_RED, 9, 0xFFFFFFFF, 1.2f));
+            IconView plusIcon = new IconView(c, IconView.PLUS, 10);
+            plusIcon.setColor(Color.WHITE);
+            plusBadge.addView(plusIcon, new LayoutParams(Ui.dp(c, 10), Ui.dp(c, 10), Gravity.CENTER));
+            LayoutParams badgeLp = new LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17),
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            addView(plusBadge, badgeLp);
+
+            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 51)));
+            setOnClickListener(v -> { if (onClick != null) onClick.run(); });
+            repaint();
+        }
+
+        void bind(Aweme a) {
+            String name = (a == null || a.authorName == null || a.authorName.trim().isEmpty())
+                    ? "抖" : a.authorName.trim();
+            String first = name.substring(0, name.offsetByCodePoints(0, 1));
+            initialTv.setText(first);
+            avatarIv.setTag(null);
+            avatarIv.setImageDrawable(null);
+            if (a != null && a.authorAvatar != null && !a.authorAvatar.isEmpty()) {
+                Images.load(a.authorAvatar, avatarIv, Ui.dp(getContext(), 52), 0);
+            }
+            setContentDescription("作者主页：" + name);
+        }
+
+        void repaint() {
+            boolean f = hasFocus();
+            animate().cancel();
+            float s = f ? 1.12f : 1f;
+            animate().scaleX(s).scaleY(s).setDuration(120).setInterpolator(Ui.ease()).start();
+            ring.setRing(true, f ? 0xFFF6F4EF : 0xEBFFFFFF, f ? 2.6f : 1.8f);
+        }
+    }
+
+    /** 抖音原生右侧无底框实心立体图标 + 真实互动数字（点赞红心 #FE2C55 / 收藏黄星 #FACE15）。 */
+    private static final class DouyinRailButton extends LinearLayout {
+        private final FrameLayout iconBox;
+        private final IconView icon;
+        private final TextView label;
+        private final String fallbackText;
+        private final int activeColor;
+        private boolean active;
+
+        DouyinRailButton(Context c, int iconType, int iconDp,
+                         String fallbackText, String description, int activeColor) {
+            super(c);
+            this.fallbackText = fallbackText;
+            this.activeColor = activeColor;
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setFocusable(true);
+            setClickable(true);
+            setClipChildren(false);
+            setClipToPadding(false);
+            if (Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
+            setContentDescription(description);
+            setMinimumWidth(Ui.dp(c, 56));
+
+            iconBox = new FrameLayout(c);
+            iconBox.setClipChildren(false);
+            icon = new IconView(c, iconType, iconDp);
+            icon.setFilled(true);
+            icon.setShadow(Ui.dp(c, 3.5f), Ui.dp(c, 1.2f), 0x8C000000);
+            iconBox.addView(icon, new FrameLayout.LayoutParams(
+                    Ui.dp(c, iconDp), Ui.dp(c, iconDp), Gravity.CENTER));
+            addView(iconBox, Ui.lp(Ui.dp(c, 42), Ui.dp(c, 38)));
+
+            label = Ui.text(c, fallbackText, 12f, 0xF5FFFFFF, true);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+            label.setIncludeFontPadding(false);
+            label.setFontFeatureSettings("tnum");
+            label.setShadowLayer(Ui.dp(c, 3.5f), 0, Ui.dp(c, 1.2f), 0xB8000000);
+            addView(label, Ui.margin(-2, -2, 0, Ui.dp(c, 1), 0, 0));
+            repaint();
+        }
+
+        void setCountAndState(long count, boolean isActive, boolean popAnimate) {
+            this.active = isActive;
+            label.setText(count > 0 ? Ui.count(count) : fallbackText);
+            repaint();
+            if (popAnimate) animatePop();
+        }
+
+        void setStaticLabel(String text, boolean isActive) {
+            this.active = isActive;
+            label.setText(text == null ? "" : text);
+            repaint();
+        }
+
+        void setCount(long count) {
+            label.setText(count > 0 ? Ui.count(count) : fallbackText);
+            repaint();
+        }
+
+        void animatePop() {
+            icon.animate().cancel();
+            icon.setScaleX(0.62f);
+            icon.setScaleY(0.62f);
+            icon.animate().scaleX(1.24f).scaleY(1.24f).setDuration(135)
+                    .withEndAction(() -> icon.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(115).setInterpolator(Ui.ease()).start())
+                    .start();
+        }
+
+        void repaint() {
+            Context c = getContext();
+            boolean f = hasFocus();
+            animate().cancel();
+            float scale = f ? 1.12f : 1f;
+            animate().scaleX(scale).scaleY(scale).setDuration(120).setInterpolator(Ui.ease()).start();
+
+            boolean colored = active && activeColor != 0;
+            int iconColor = colored ? activeColor : 0xF2FFFFFF;
+            icon.setColor(iconColor);
+
+            if (f) {
+                int ringColor = colored ? activeColor : 0xFFF6F4EF;
+                int fillTint = colored ? Ui.alpha(activeColor, 0x3A) : 0x36FFFFFF;
+                iconBox.setBackground(Ui.roundStroke(c, fillTint, 21, ringColor, 2.2f));
+                label.setTextColor(colored ? 0xFFFFFFFF : 0xFFF6F4EF);
+            } else {
+                iconBox.setBackground(null);
+                label.setTextColor(0xF5FFFFFF);
+            }
+            label.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD));
+        }
     }
 
     private View buildError() {
@@ -466,13 +795,19 @@ public class VideoPage extends FrameLayout {
 
     private void retryCurrent() {
         if (item == null) return;
+        failed = false;
         errorBox.setVisibility(GONE);
         hideLoadingSpinner();
         detailRefreshed = false;
         standbyMode = false;
         urlIndex = 0;
-        if (wantPlay) scheduleLoadingSpinner();
-        openUrl();
+        urls = item.playCandidates(App.get().store().quality());
+        if (urls.size() > 1) urls = PlayRoute.sort(urls);
+        if (wantPlay) {
+            scheduleLoadingSpinner();
+            if (!urls.isEmpty()) probeThenOpen(itemGeneration);
+            else refreshDetailOrFail();
+        }
     }
 
     public void setListener(Listener l) {
@@ -500,42 +835,66 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void setAweme(Aweme a, boolean autoPlay) {
-        if (a != null) App.get().api().applyKnownLike(a);
+        if (a != null) App.get().api().applyKnownInteractions(a);
         boolean sameItem = item != null && a != null && item.id.equals(a.id);
         item = a;
         itemGeneration++;
         probeGeneration++;
         probePending = false;
         detailRefreshed = false;
-        if (!sameItem) rotationDegrees = 0;
+        if (!sameItem) {
+            rotationDegrees = 0;
+            auto4kDowngraded = false;
+        }
         videoW = a == null ? 0 : a.videoWidth;
         videoH = a == null ? 0 : a.videoHeight;
         wantPlay = autoPlay;
         userPaused = false;
         standbyMode = false;
         lastTickSec = -1;
-        restorePosition = 0;
+        long savedPos = a == null ? 0L : PlaybackMemory.get(a.id);
+        long initDur = a == null ? 0L : a.durationMs;
+        if (initDur > 0L && savedPos >= initDur) savedPos = 0L;
+        restorePosition = savedPos;
         liked = a != null && a.userDigged == 1;
+        collected = a != null && a.userCollected == 1;
         prepared = false;
         renderedFirstFrame = false;
+        firstFrameReported = false;
+        playbackRebuffers = 0;
         failed = false;
         urlIndex = 0;
         errorBox.setVisibility(GONE);
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
         fitMedia(videoW, videoH);
-        desc.setText(a == null ? "" : a.desc);
-        author.setText(a == null ? "" : "@" + (a.authorName == null ? "抖音作者" : a.authorName));
-        meta.setText(a == null ? "" : "赞 " + Ui.count(a.diggCount) + " · 评论 " + Ui.count(a.commentCount)
-                + " · 分享 " + Ui.count(a.shareCount));
-        setDigg(a == null ? 0 : a.diggCount, liked);
-        seek.setProgress(0);
-        time.setText("00:00 / " + fmt(a == null ? 0 : a.durationMs));
-        danmakuGeneration++;
-        danmakuQueue.clear();
-        danmakuPos = 0;
-        danmaku.clear();
+        bindAwemeMetadata(a);
+        seek.setProgress(initDur > 0L && restorePosition > 0L
+                ? (int) Math.min(1000L, restorePosition * 1000L / initDur) : 0);
+        time.setText(fmt(restorePosition) + " / " + fmt(initDur));
+        if (!sameItem) {
+            danmakuGeneration++;
+            timelineDanmaku.clear();
+            loadedDanmakuIds.clear();
+            loadedDanmakuBuckets.clear();
+            emittedDanmakuKeys.clear();
+            recentDanmakuTexts.clear();
+            danmakuCursor = 0;
+            lastDanmakuMediaPos = -1L;
+            danmakuServerTotal = -1L;
+            danmaku.clear();
+        } else {
+            lastDanmakuMediaPos = -1L;
+            recentDanmakuTexts.clear();
+            if (restorePosition <= 0L) {
+                emittedDanmakuKeys.clear();
+                danmakuCursor = 0;
+                danmaku.clear();
+            }
+        }
+        danmaku.setTopInsetPx(Ui.dp(getContext(), topBarVisible ? 56 : 6), false);
         danmaku.applySettings();
         danmaku.setPaused(!autoPlay);
         handler.removeCallbacks(danmakuPump);
@@ -551,6 +910,7 @@ public class VideoPage extends FrameLayout {
         if (urls.size() > 1) urls = PlayRoute.sort(urls);
         paintCenterToggle();
         if (!autoPlay) return;
+        if (a != null) showInfoPreview();
         scheduleLoadingSpinner();
         if (!urls.isEmpty()) {
             probeThenOpen(itemGeneration);
@@ -580,7 +940,7 @@ public class VideoPage extends FrameLayout {
         final int pg = ++probeGeneration;
         probePending = true;
         final java.util.List<String> snapshot = new java.util.ArrayList<>(urls);
-        PlayProbe.probe(snapshot, App.get().api().cookies().header(), 900L, good -> handler.post(() -> {
+        PlayProbe.probe(snapshot, "", 900L, good -> handler.post(() -> {
             if (released || pg != probeGeneration || gen != itemGeneration) return;
             probePending = false;
             if (good != null && !good.isEmpty()) urls = PlayProbe.reorder(urls, good);
@@ -614,11 +974,17 @@ public class VideoPage extends FrameLayout {
         if (item == null || urlIndex >= urls.size() || released) return;
         final String url = urls.get(urlIndex);
         final long gen = itemGeneration;
-        VideoCache.cancelPreloadFor(url);
+        if (standbyMode) VideoCache.cancelPreloadFor(url);
+        else VideoCache.cancelPreload();
         releasePlayer();
         attemptStarted = SystemClock.elapsedRealtime();
-        lastBufferedPosition = 0;
-        rebufferStartPosition = 0;
+        transferredBytes.set(0L);
+        lastStartupBytes = 0L;
+        lastBufferedPosition = 0L;
+        rebufferStartBytes = 0L;
+        rebufferStartPosition = 0L;
+        firstFrameReported = false;
+        playbackRebuffers = 0;
         Diag.i("player", "open idx=" + urlIndex + "/" + urls.size()
                 + " host=" + Diag.host(url) + " standby=" + standbyMode
                 + " quality=" + App.get().store().quality());
@@ -627,9 +993,9 @@ public class VideoPage extends FrameLayout {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
                     .setEnableDecoderFallback(true);
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(25000, 60000, 1500, 5000)
-                    .setTargetBufferBytes(64 * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .setBufferDurationsMs(15000, 30000, 1800, 4000)
+                    .setTargetBufferBytes(32 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(false)
                     .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -637,8 +1003,9 @@ public class VideoPage extends FrameLayout {
                     .build();
 
             final ExoPlayer exo = new ExoPlayer.Builder(getContext(), renderers)
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(VideoCache.dataSourceFactory(getContext()))
-                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(2)))
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(
+                            VideoCache.dataSourceFactory(getContext(), transferredBytes))
+                            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(1)))
                     .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, !standbyMode)
                     .build();
@@ -662,6 +1029,16 @@ public class VideoPage extends FrameLayout {
                     if (droppedFrames >= 5) {
                         Diag.w("player", "dropped-frames=" + droppedFrames + " elapsed=" + elapsedMs + "ms");
                     }
+                    if (!standbyMode && wantPlay && droppedFrames >= 25 && !auto4kDowngraded
+                            && "auto".equals(App.get().store().quality())
+                            && (videoW >= 2560 || videoH >= 2560)) {
+                        auto4kDowngraded = true;
+                        Aweme.markAuto4kCongested();
+                        Diag.w("player", "auto-4k heavy frame drop -> downgrade to 1080p");
+                        handler.post(() -> {
+                            if (!released && player == exo) reloadQuality();
+                        });
+                    }
                 }
             });
             exo.addListener(new Player.Listener() {
@@ -671,13 +1048,26 @@ public class VideoPage extends FrameLayout {
                         if (prepared && renderedFirstFrame) {
                             VideoCache.cancelPreload();
                             spinner.setVisibility(VISIBLE);
+                            playbackRebuffers++;
+                            if (playbackRebuffers >= 2 && !auto4kDowngraded
+                                    && "auto".equals(App.get().store().quality())
+                                    && (videoW >= 2560 || videoH >= 2560)) {
+                                auto4kDowngraded = true;
+                                Aweme.markAuto4kCongested();
+                                Diag.w("player", "auto-4k rebuffered twice -> downgrade to 1080p");
+                                handler.post(() -> {
+                                    if (!released && player == exo) reloadQuality();
+                                });
+                                return;
+                            }
                         } else {
                             scheduleLoadingSpinner();
                         }
                         rebufferStartPosition = safeBufferedPosition(exo);
+                        rebufferStartBytes = transferredBytes.get();
                         scheduleRebufferWatchdog();
                         Diag.i("player", "state=buffering buffered=" + rebufferStartPosition
-                                + " idx=" + urlIndex);
+                                + " bytes=" + rebufferStartBytes + " idx=" + urlIndex);
                     } else if (playbackState == Player.STATE_READY) {
                         prepared = true;
                         handler.removeCallbacks(startupTimeout);
@@ -687,14 +1077,26 @@ public class VideoPage extends FrameLayout {
                         if (!standbyMode && wantPlay && !renderedFirstFrame) scheduleFirstFrameWatchdog();
                         if (renderedFirstFrame && !standbyMode) hideLoadingSpinner();
                         applyVideoSize(exo.getVideoSize());
-                        if (!standbyMode && restorePosition > 0) {
+                        if (restorePosition > 0) {
                             long target = restorePosition;
-                            restorePosition = 0;
-                            exo.seekTo(target);
+                            if (!standbyMode) restorePosition = 0;
+                            long dur = exo.getDuration();
+                            if (dur > 0 && dur != C.TIME_UNSET && target >= dur - 1000L) {
+                                if (item != null) PlaybackMemory.clear(item.id);
+                                exo.seekTo(0);
+                            } else if (exo.getCurrentPosition() + 5000L < target) {
+                                exo.seekTo(target);
+                            }
+                            if (!standbyMode && dur > 0 && dur != C.TIME_UNSET) {
+                                updateProgress(Math.max(0, exo.getCurrentPosition()), dur);
+                            }
                         }
                         if (!standbyMode && exo.isPlaying()) startTicker();
                     } else if (playbackState == Player.STATE_ENDED) {
                         stopTicker();
+                        if (!standbyMode && item != null) {
+                            PlaybackMemory.clear(item.id);
+                        }
                         Diag.i("player", "state=ended idx=" + urlIndex);
                         if (!standbyMode && wantPlay && App.get().store().autoNext() && ended != null) {
                             ended.run();
@@ -704,11 +1106,11 @@ public class VideoPage extends FrameLayout {
 
                 @Override public void onIsPlayingChanged(boolean isPlaying) {
                     if (player != exo || released) return;
+                    playingState = isPlaying && !standbyMode;
                     if (isPlaying && !standbyMode) {
-                        rebufferPaused = false;
                         if (renderedFirstFrame) hideLoadingSpinner();
                         startTicker();
-                    } else if (!rebufferPaused) {
+                    } else {
                         stopTicker();
                     }
                 }
@@ -729,22 +1131,27 @@ public class VideoPage extends FrameLayout {
                     renderedFirstFrame = true;
                     handler.removeCallbacks(firstFrameTimeout);
                     hideCoverMask();
-                    long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
-                    if (!standbyMode) {
-                        // 成功路径写回记忆；明显偏慢的样本按失败处理，下次重新探测。
-                        if (firstFrameMs <= 2200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
-                        else PlayRoute.recordFailure(currentUrl());
-                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
-                    }
                     if (standbyMode) {
                         standbyDecoderErrors = 0;
                         return;
                     }
                     hideLoadingSpinner();
-                    if (wantPlay && item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                        loadDanmaku(item);
+                    restorePosition = 0;
+                    if (infoPreviewVisible && !chromeVisible) {
+                        handler.removeCallbacks(hideInfoPreviewTask);
+                        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
                     }
-                    if (actions != null) actions.onVideoPlaying();
+                    if (!firstFrameReported) {
+                        firstFrameReported = true;
+                        long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
+                        if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
+                        else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
+                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
+                        if (wantPlay && item != null && App.get().store().danmakuOn()) {
+                            startTimelineDanmaku();
+                        }
+                        if (actions != null) actions.onVideoPlaying();
+                    }
                 }
 
                 @Override public void onPlayerError(PlaybackException error) {
@@ -771,10 +1178,14 @@ public class VideoPage extends FrameLayout {
                 }
             });
 
-            exo.setMediaItem(MediaItem.fromUri(url));
+            if (restorePosition > 0) {
+                exo.setMediaItem(MediaItem.fromUri(url), restorePosition);
+            } else {
+                exo.setMediaItem(MediaItem.fromUri(url));
+            }
             exo.setPlayWhenReady(!standbyMode && wantPlay);
             exo.prepare();
-            if (!standbyMode) scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+            if (!standbyMode) scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
         } catch (Throwable e) {
             Diag.e("player", "openUrl-failed " + e.getClass().getSimpleName()
                     + " host=" + Diag.host(url), e);
@@ -914,8 +1325,14 @@ public class VideoPage extends FrameLayout {
             width = Math.max(1, Math.round(videoW * scale));
             height = Math.max(1, Math.round(videoH * scale));
         }
-        surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
-        textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        LayoutParams slp = (LayoutParams) surfaceView.getLayoutParams();
+        if (slp == null || slp.width != width || slp.height != height) {
+            surfaceView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        }
+        LayoutParams tlp = (LayoutParams) textureView.getLayoutParams();
+        if (tlp == null || tlp.width != width || tlp.height != height) {
+            textureView.setLayoutParams(new LayoutParams(width, height, Gravity.CENTER));
+        }
     }
 
     public boolean hasRenderedFrame() {
@@ -933,81 +1350,273 @@ public class VideoPage extends FrameLayout {
         stopTicker();
     }
 
+    private void bindAwemeMetadata(Aweme a) {
+        String authorStr = (a == null || a.authorName == null || a.authorName.trim().isEmpty())
+                ? "抖音作者" : a.authorName.trim();
+        author.setText("@" + authorStr);
+
+        String badge = a == null ? "" : a.resolutionBadge();
+        if (badge.isEmpty()) {
+            qualityBadge.setVisibility(GONE);
+        } else {
+            qualityBadge.setText(badge);
+            qualityBadge.setVisibility(VISIBLE);
+        }
+
+        String rawDesc = (a == null || a.desc == null) ? "" : a.desc.trim();
+        if (rawDesc.isEmpty()) {
+            desc.setText("");
+            desc.setVisibility(GONE);
+        } else {
+            desc.setText(rawDesc);
+            desc.setVisibility(VISIBLE);
+        }
+
+        String metaLine = buildMetadataLine(a);
+        if (metaLine.isEmpty()) {
+            meta.setText("");
+            meta.setVisibility(GONE);
+        } else {
+            meta.setText(metaLine);
+            meta.setVisibility(VISIBLE);
+        }
+
+        avatarButton.bind(a);
+        boolean followed = a != null && App.get().api().isFollowed(
+                a.authorSecUid, a.authorFollowStatus == 1 || a.authorFollowStatus == 2);
+        setFollowed(followed);
+        liked = a != null && a.userDigged == 1;
+        collected = a != null && a.userCollected == 1;
+        diggLabel.setCountAndState(a == null ? 0 : a.diggCount, liked, false);
+        diggLabel.setContentDescription((liked ? "已点赞，" : "点赞，")
+                + Ui.count(a == null ? 0 : a.diggCount));
+        collectLabel.setCountAndState(a == null ? 0 : a.collectCount, collected, false);
+        collectLabel.setContentDescription((collected ? "已收藏，" : "收藏，")
+                + Ui.count(a == null ? 0 : a.collectCount));
+        commentLabel.setCount(a == null ? 0 : a.commentCount);
+        commentLabel.setContentDescription("查看评论，" + Ui.count(a == null ? 0 : a.commentCount) + " 条");
+        shareLabel.setCount(a == null ? 0 : a.shareCount);
+        shareLabel.setContentDescription("分享，" + Ui.count(a == null ? 0 : a.shareCount));
+    }
+
+    private static String buildMetadataLine(Aweme a) {
+        if (a == null) return "";
+        StringBuilder sb = new StringBuilder();
+        String pub = Aweme.formatPublishDate(a.createTime);
+        if (!pub.isEmpty()) {
+            sb.append(pub);
+        }
+        if (a.ipAttribution != null && !a.ipAttribution.isEmpty()) {
+            if (sb.length() > 0) sb.append("  ·  ");
+            sb.append("IP属地 ").append(a.ipAttribution);
+        }
+        if (a.musicTitle != null && !a.musicTitle.isEmpty()) {
+            String mt = a.musicTitle;
+            if (mt.length() > 18) mt = mt.substring(0, 18) + "…";
+            if (sb.length() > 0) sb.append("  ·  ");
+            sb.append("♪ ").append(mt);
+        }
+        return sb.toString();
+    }
+
+    public void setFollowed(boolean value) {
+        if (followLabel == null) return;
+        followLabel.setStaticLabel(value ? "已关注" : "关注", value);
+        followLabel.setContentDescription(value ? "已关注作者" : "关注作者");
+    }
+
     public void setLiked(boolean value) {
+        setLiked(value, false);
+    }
+
+    public void setLiked(boolean value, boolean animate) {
         liked = value;
-        diggLabel.setLabelText(value ? "已赞" : "喜欢");
-        diggLabel.setActive(value);
+        long cnt = item == null ? 0 : item.diggCount;
+        diggLabel.setCountAndState(cnt, value, animate);
+        diggLabel.setContentDescription((value ? "已点赞，" : "点赞，") + Ui.count(cnt));
     }
 
     public void setDigg(long count, boolean value) {
-        setLiked(value);
-        diggLabel.setContentDescription((value ? "已点赞，" : "未点赞，") + Ui.count(count));
+        setDigg(count, value, false);
+    }
+
+    public void setDigg(long count, boolean value, boolean animate) {
+        liked = value;
+        diggLabel.setCountAndState(count, value, animate);
+        diggLabel.setContentDescription((value ? "已点赞，" : "点赞，") + Ui.count(count));
         if (item != null) {
-            meta.setText("赞 " + Ui.count(count) + " · 评论 " + Ui.count(item.commentCount)
-                    + " · 分享 " + Ui.count(item.shareCount));
+            commentLabel.setCount(item.commentCount);
+            commentLabel.setContentDescription("查看评论，" + Ui.count(item.commentCount) + " 条");
+            collectLabel.setCountAndState(item.collectCount, item.userCollected == 1, false);
+            shareLabel.setCount(item.shareCount);
         }
     }
 
-    private void loadDanmaku(final Aweme a) {
-        final long gen = ++danmakuGeneration;
-        Async.run(() -> App.get().api().comments(a.id, 40), (value, error) -> {
-            if (gen != danmakuGeneration) return;
-            List<String> list = value;
-            if ((list == null || list.isEmpty()) && a.desc != null && !a.desc.isEmpty()) {
-                list = new ArrayList<>();
-                list.add(a.desc);
+    public void setCollect(long count, boolean value, boolean animate) {
+        collected = value;
+        collectLabel.setCountAndState(count, value, animate);
+        collectLabel.setContentDescription((value ? "已收藏，" : "收藏，") + Ui.count(count));
+    }
+
+    private void startTimelineDanmaku() {
+        if (released || standbyMode || !wantPlay || item == null || !App.get().store().danmakuOn()) return;
+        long pos = prepared ? position() : Math.max(0L, restorePosition);
+        ensureDanmakuBucketsAround(pos);
+        handler.removeCallbacks(danmakuPump);
+        handler.postDelayed(danmakuPump, 120L);
+    }
+
+    private void ensureDanmakuBucketsAround(long posMs) {
+        final Aweme a = item;
+        if (a == null || a.id == null || a.id.isEmpty() || released || standbyMode) return;
+        if (danmakuServerTotal == 0L) return;
+        long dur = duration();
+        if (dur <= 0) dur = a.durationMs;
+        int bucket = (int) (Math.max(0L, posMs) / DANMAKU_SEGMENT_MS);
+        requestDanmakuBucket(a, bucket, dur);
+        long offsetInBucket = Math.max(0L, posMs) % DANMAKU_SEGMENT_MS;
+        if (offsetInBucket >= DANMAKU_SEGMENT_MS - DANMAKU_PREFETCH_AHEAD_MS) {
+            long nextStart = (bucket + 1L) * DANMAKU_SEGMENT_MS;
+            if (dur <= 0 || nextStart < dur) {
+                requestDanmakuBucket(a, bucket + 1, dur);
             }
-            danmakuQueue.clear();
-            if (list != null) {
-                for (String s : list) {
-                    if (s == null) continue;
-                    String t = s.trim();
-                    if (!t.isEmpty() && !danmakuQueue.contains(t)) danmakuQueue.add(t);
+        }
+    }
+
+    private void requestDanmakuBucket(final Aweme a, final int bucket, final long knownDur) {
+        if (bucket < 0 || bucket > 120 || !loadedDanmakuBuckets.add(bucket)) return;
+        final long gen = danmakuGeneration;
+        final long startMs = bucket * DANMAKU_SEGMENT_MS;
+        final long endMs = startMs + DANMAKU_SEGMENT_MS;
+        final long dur = Math.max(endMs, knownDur > 0 ? knownDur : a.durationMs);
+        Async.runBg(() -> App.get().api().danmakuSegment(a.id, dur, startMs, endMs), (seg, err) -> {
+            if (released || gen != danmakuGeneration || item != a) return;
+            if (seg == null) {
+                loadedDanmakuBuckets.remove(bucket);
+                return;
+            }
+            danmakuServerTotal = seg.total;
+            if (!seg.entries.isEmpty()) {
+                boolean added = false;
+                for (DouyinApi.DanmakuEntry e : seg.entries) {
+                    String key = !e.id.isEmpty() ? e.id : (e.offsetMs + "|" + e.text);
+                    if (loadedDanmakuIds.add(key)) {
+                        timelineDanmaku.add(e);
+                        added = true;
+                    }
+                }
+                if (added) {
+                    Collections.sort(timelineDanmaku);
+                    long curPos = prepared ? position() : Math.max(0L, restorePosition);
+                    long anchor = lastDanmakuMediaPos >= 0L
+                            ? Math.min(lastDanmakuMediaPos, curPos)
+                            : Math.max(0L, curPos - 800L);
+                    danmakuCursor = lowerBoundDanmaku(timelineDanmaku, anchor);
                 }
             }
-            danmakuPos = 0;
-            handler.removeCallbacks(danmakuPump);
-            if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn() && wantPlay) {
-                handler.postDelayed(danmakuPump, 650);
+            if (App.get().store().danmakuOn() && wantPlay && !timelineDanmaku.isEmpty()) {
+                handler.removeCallbacks(danmakuPump);
+                handler.post(danmakuPump);
             }
         });
     }
 
+    private static int lowerBoundDanmaku(List<DouyinApi.DanmakuEntry> list, long targetMs) {
+        int lo = 0, hi = list.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (list.get(mid).offsetMs < targetMs) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private static String normalizeDanmakuText(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("\\[[^\\]]{1,6}\\]", "")
+                .replaceAll("\\s+", "")
+                .trim();
+    }
+
+    private void onDanmakuUserSeek(long targetPosMs, long deltaMs) {
+        if (Math.abs(deltaMs) >= 3000L) danmaku.clear();
+        if (deltaMs < 0) {
+            emittedDanmakuKeys.clear();
+            recentDanmakuTexts.clear();
+        }
+        lastDanmakuMediaPos = -1L;
+        if (!timelineDanmaku.isEmpty()) {
+            danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, targetPosMs - 300L));
+        }
+        if (wantPlay && !standbyMode && App.get().store().danmakuOn()) {
+            ensureDanmakuBucketsAround(targetPosMs);
+        }
+    }
+
     private final Runnable danmakuPump = new Runnable() {
         @Override public void run() {
-            if (!wantPlay || released) return;
-            if (!App.get().store().danmakuOn()) {
-                handler.postDelayed(this, 1200);
+            if (!wantPlay || released || standbyMode || !App.get().store().danmakuOn()) return;
+            if (!isPlaying()) {
+                handler.postDelayed(this, 300L);
                 return;
             }
-            if (!danmakuQueue.isEmpty() && isPlaying()) {
-                if (danmakuPos >= danmakuQueue.size()) danmakuPos = 0;
-                danmaku.add(danmakuQueue.get(danmakuPos++), false);
+            long pos = position();
+            ensureDanmakuBucketsAround(pos);
+            if (!timelineDanmaku.isEmpty()) {
+                boolean jumpedBackward = lastDanmakuMediaPos >= 0L && pos + 800L < lastDanmakuMediaPos;
+                boolean jumpedForward = lastDanmakuMediaPos >= 0L && pos > lastDanmakuMediaPos + 2800L;
+                if (lastDanmakuMediaPos < 0L || jumpedBackward || jumpedForward) {
+                    if (jumpedBackward) {
+                        emittedDanmakuKeys.clear();
+                        recentDanmakuTexts.clear();
+                    }
+                    if ((jumpedBackward || jumpedForward) && Math.abs(pos - lastDanmakuMediaPos) >= 3500L) {
+                        danmaku.clear();
+                    }
+                    danmakuCursor = lowerBoundDanmaku(timelineDanmaku, Math.max(0L, pos - 700L));
+                }
+                int emittedNow = 0;
+                while (danmakuCursor < timelineDanmaku.size()) {
+                    DouyinApi.DanmakuEntry e = timelineDanmaku.get(danmakuCursor);
+                    if (e.offsetMs > pos + 150L) break;
+                    danmakuCursor++;
+                    if (e.offsetMs + 1500L < pos) continue;
+                    String key = !e.id.isEmpty() ? e.id : (e.offsetMs + "|" + e.text);
+                    if (!emittedDanmakuKeys.add(key)) continue;
+                    String norm = normalizeDanmakuText(e.text);
+                    if (norm.isEmpty() || recentDanmakuTexts.contains(norm)) continue;
+                    if (emittedNow < 2 && danmaku.add(e.text, false)) {
+                        emittedNow++;
+                        if (recentDanmakuTexts.size() >= 8) recentDanmakuTexts.pollFirst();
+                        recentDanmakuTexts.addLast(norm);
+                    }
+                }
             }
-            handler.postDelayed(this, 1050);
+            lastDanmakuMediaPos = pos;
+            handler.postDelayed(this, 200L);
         }
     };
 
     public void refreshDanmakuSettings() {
         danmaku.applySettings();
-        if (App.get().store().danmakuOn() && !danmakuQueue.isEmpty() && wantPlay) {
+        if (App.get().store().danmakuOn() && item != null && wantPlay && renderedFirstFrame) {
+            lastDanmakuMediaPos = -1L;
+            startTimelineDanmaku();
+        } else if (!App.get().store().danmakuOn()) {
             handler.removeCallbacks(danmakuPump);
-            handler.postDelayed(danmakuPump, 500);
-        } else if (App.get().store().danmakuOn() && danmakuQueue.isEmpty() && item != null && wantPlay) {
-            loadDanmaku(item);
         }
     }
 
     public void play() {
         boolean wasStandby = standbyMode;
         standbyMode = false;
-        rebufferPaused = false;
         wantPlay = true;
         userPaused = false;
         paintCenterToggle();
         if (item != null) {
-            App.get().api().applyKnownLike(item);
-            setDigg(item.diggCount, item.userDigged == 1);
+            App.get().api().applyKnownInteractions(item);
+            setDigg(item.diggCount, item.userDigged == 1, false);
+            setCollect(item.collectCount, item.userCollected == 1, false);
         }
         danmaku.setPaused(false);
         if (chromeVisible) resetChromeTimeout();
@@ -1021,14 +1630,16 @@ public class VideoPage extends FrameLayout {
             if (probePending) return;
             if (!urls.isEmpty()) {
                 urlIndex = 0;
+                failed = false;
                 errorBox.setVisibility(GONE);
-                openUrl();
+                probeThenOpen(itemGeneration);
             } else if (item != null) {
                 refreshDetailOrFail();
             }
             return;
         }
         try {
+            if (wasStandby && prepared) restorePosition = 0;
             if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
@@ -1037,18 +1648,23 @@ public class VideoPage extends FrameLayout {
             if (renderedFirstFrame) {
                 hideCoverMask();
                 hideLoadingSpinner();
-                if (item != null && danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                    loadDanmaku(item);
-                } else if (!danmakuQueue.isEmpty() && App.get().store().danmakuOn()) {
-                    handler.removeCallbacks(danmakuPump);
-                    handler.postDelayed(danmakuPump, 450);
+                if (item != null && App.get().store().danmakuOn()) {
+                    startTimelineDanmaku();
                 }
-                if (wasStandby && actions != null) actions.onVideoPlaying();
+                if (!firstFrameReported) {
+                    firstFrameReported = true;
+                    if (actions != null) actions.onVideoPlaying();
+                } else if (wasStandby && actions != null) {
+                    actions.onVideoPlaying();
+                }
                 startTicker();
             } else {
                 showCoverMask();
                 scheduleLoadingSpinner();
-                scheduleStartupWatchdog(STARTUP_WATCHDOG_MS);
+                attemptStarted = SystemClock.elapsedRealtime();
+                lastStartupBytes = transferredBytes.get();
+                lastBufferedPosition = safeBufferedPosition(player);
+                scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
                 if (prepared) scheduleFirstFrameWatchdog();
             }
         } catch (Exception ignored) {}
@@ -1064,20 +1680,20 @@ public class VideoPage extends FrameLayout {
 
     private void pause(boolean silent) {
         wantPlay = false;
-        rebufferPaused = false;
         userPaused = !silent;
         stopTicker();
         paintCenterToggle();
         danmaku.setPaused(true);
         handler.removeCallbacks(danmakuPump);
         hideLoadingSpinner();
+        handler.removeCallbacks(startupTimeout);
+        handler.removeCallbacks(bufferTimeout);
+        handler.removeCallbacks(firstFrameTimeout);
         if (player != null) {
             try {
                 player.setPlayWhenReady(false);
                 player.pause();
             } catch (Exception ignored) {}
-            handler.removeCallbacks(bufferTimeout);
-            handler.removeCallbacks(firstFrameTimeout);
         }
         handler.removeCallbacks(hideChromeTask);
         if (!silent) {
@@ -1088,14 +1704,20 @@ public class VideoPage extends FrameLayout {
 
     /** 退到后台或切换页面时保存当前进度并释放硬件解码器，防止多页面占用解码资源。 */
     public void saveAndReleasePlayer() {
-        long pos = position();
-        if (pos > 0) restorePosition = pos;
+        if (prepared && item != null) {
+            long pos = position();
+            long dur = duration();
+            if (dur <= 0) dur = item.durationMs;
+            PlaybackMemory.save(item.id, pos, dur);
+            restorePosition = PlaybackMemory.get(item.id);
+        }
         wantPlay = false;
         userPaused = false;
         standbyMode = false;
         stopTicker();
         handler.removeCallbacks(danmakuPump);
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         danmaku.setPaused(true);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
@@ -1107,9 +1729,14 @@ public class VideoPage extends FrameLayout {
     }
 
     public void reloadQuality() {
-        long pos = position();
+        long pos = prepared ? position() : restorePosition;
+        if (item != null && pos > 0) {
+            long dur = duration();
+            if (dur <= 0) dur = item.durationMs;
+            PlaybackMemory.save(item.id, pos, dur);
+        }
         setAweme(item, wantPlay);
-        restorePosition = pos;
+        if (pos > 0) restorePosition = pos;
     }
 
     public void applyRepeatSetting() {
@@ -1125,12 +1752,24 @@ public class VideoPage extends FrameLayout {
     public void setFullscreen(boolean full) {
     }
 
+    public void setTopBarVisible(boolean visible, boolean animate) {
+        if (topBarVisible == visible) return;
+        topBarVisible = visible;
+        danmaku.setTopInsetPx(Ui.dp(getContext(), visible ? 56 : 6), animate);
+    }
+
     // ------------------------------------------------------------ 控制层显示/隐藏
 
     private void setControlsFocusable(boolean focusable) {
-        if (centerToggle != null) {
-            centerToggle.setFocusable(focusable);
-            centerToggle.setFocusableInTouchMode(focusable);
+        if (centerControls != null) {
+            centerControls.setDescendantFocusability(focusable
+                    ? FOCUS_AFTER_DESCENDANTS : FOCUS_BLOCK_DESCENDANTS);
+        }
+        for (View btn : new View[]{rewindToggle, centerToggle, forwardToggle}) {
+            if (btn != null) {
+                btn.setFocusable(focusable);
+                btn.setFocusableInTouchMode(focusable);
+            }
         }
         if (rightRail != null) {
             rightRail.setDescendantFocusability(focusable
@@ -1138,12 +1777,27 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    private void syncProgressUi() {
+        long pos = prepared ? position() : restorePosition;
+        long dur = duration();
+        if (dur <= 0 && item != null) dur = item.durationMs;
+        if (dur > 0) {
+            seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
+        }
+        lastTickSec = Math.max(0L, pos / 1000L);
+        time.setText(fmt(pos) + " / " + fmt(dur));
+    }
+
     private void applyChromeVisibilityNow(boolean visible, boolean notifyHost) {
         chromeVisible = visible;
+        if (!visible) infoPreviewVisible = false;
+        chromeBackDown = false;
+        centerOkDown = false;
+        centerOkRepeated = false;
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
@@ -1152,23 +1806,85 @@ public class VideoPage extends FrameLayout {
         if (notifyHost && actions != null) actions.onChromeVisibilityChanged(visible);
     }
 
+    /** 切到新视频时默认自动展示几秒钟的抖音信息与右侧互动数据层（不遮挡画面中央、不抢方向键切视频焦点）。 */
+    public void showInfoPreview() {
+        if (released || standbyMode || item == null) return;
+        if (chromeVisible) {
+            resetChromeTimeout();
+            return;
+        }
+        boolean opening = !infoPreviewVisible;
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = true;
+        setControlsFocusable(false);
+        syncProgressUi();
+        centerControls.animate().cancel();
+        centerControls.setAlpha(0f);
+        centerControls.setVisibility(INVISIBLE);
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            if (opening && v.getVisibility() != VISIBLE) v.setAlpha(0f);
+            v.setVisibility(VISIBLE);
+            v.animate().alpha(1f).setDuration(180).setInterpolator(Ui.ease()).start();
+        }
+        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
+    }
+
+    public void hideInfoPreview() {
+        handler.removeCallbacks(hideInfoPreviewTask);
+        if (!infoPreviewVisible) return;
+        infoPreviewVisible = false;
+        if (chromeVisible) return;
+        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            v.animate().alpha(0f).setDuration(220).setInterpolator(Ui.ease())
+                    .withEndAction(() -> {
+                        if (!chromeVisible && !infoPreviewVisible) v.setVisibility(INVISIBLE);
+                    }).start();
+        }
+    }
+
+    public void hideInfoPreviewImmediately() {
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = false;
+        if (chromeVisible) return;
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
+            v.animate().cancel();
+            v.setAlpha(0f);
+            v.setVisibility(INVISIBLE);
+        }
+    }
+
+    public boolean isInfoPreviewVisible() {
+        return infoPreviewVisible && !chromeVisible;
+    }
+
     /** 显示播放控制层，autoHide=true 时无操作 4.5 秒后自动隐藏。 */
     public void showChrome() {
         showChrome(true);
     }
 
     public void showChrome(boolean autoHide) {
-        boolean opening = !chromeVisible;
+        boolean hudAlreadyVisible = chromeVisible || infoPreviewVisible;
+        boolean centerOpening = !chromeVisible;
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
+        infoPreviewVisible = false;
         chromeVisible = true;
+        chromeBackDown = false;
         setControlsFocusable(true);
+        syncProgressUi();
         paintCenterToggle();
-        for (View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
             v.animate().cancel();
-            if (opening) v.setAlpha(0f);
+            if (!hudAlreadyVisible) v.setAlpha(0f);
             v.setVisibility(VISIBLE);
             v.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         }
+        centerControls.animate().cancel();
+        if (centerOpening) centerControls.setAlpha(0f);
+        centerControls.setVisibility(VISIBLE);
+        centerControls.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         if (actions != null) actions.onChromeVisibilityChanged(true);
         if (autoHide) resetChromeTimeout();
     }
@@ -1176,15 +1892,20 @@ public class VideoPage extends FrameLayout {
     /** 渐隐控制层并将焦点交回视频本体。 */
     public void hideChrome() {
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
         chromeVisible = false;
+        infoPreviewVisible = false;
+        chromeBackDown = false;
+        centerOkDown = false;
+        centerOkRepeated = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{bottomGrad, bottomText, rightRail, centerToggle}) {
+        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {
-                        if (!chromeVisible) v.setVisibility(INVISIBLE);
+                        if (!chromeVisible && !infoPreviewVisible) v.setVisibility(INVISIBLE);
                     }).start();
         }
         if (wasVisible && actions != null) actions.onChromeVisibilityChanged(false);
@@ -1197,6 +1918,7 @@ public class VideoPage extends FrameLayout {
 
     public void hideChromeImmediately(boolean restoreFocus) {
         handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
         boolean wasVisible = chromeVisible;
         boolean hadFocus = hasControlFocus();
         applyChromeVisibilityNow(false, wasVisible);
@@ -1215,11 +1937,29 @@ public class VideoPage extends FrameLayout {
         focusRightRail();
     }
 
+    public void focusRewindToggle() {
+        if (!chromeVisible) showChrome();
+        rewindToggle.requestFocus();
+        rewindToggle.post(() -> {
+            if (chromeVisible && !hasControlFocus()) rewindToggle.requestFocus();
+        });
+        resetChromeTimeout();
+    }
+
     public void focusCenterToggle() {
         if (!chromeVisible) showChrome();
         centerToggle.requestFocus();
         centerToggle.post(() -> {
             if (chromeVisible && !hasControlFocus()) centerToggle.requestFocus();
+        });
+        resetChromeTimeout();
+    }
+
+    public void focusForwardToggle() {
+        if (!chromeVisible) showChrome();
+        forwardToggle.requestFocus();
+        forwardToggle.post(() -> {
+            if (chromeVisible && !hasControlFocus()) forwardToggle.requestFocus();
         });
         resetChromeTimeout();
     }
@@ -1233,6 +1973,26 @@ public class VideoPage extends FrameLayout {
         resetChromeTimeout();
     }
 
+    public void moveChromeHorizontalFocus(int dir) {
+        if (!chromeVisible) return;
+        if (isRewindFocused()) {
+            if (dir > 0) focusCenterToggle();
+            else resetChromeTimeout();
+        } else if (isCenterToggleFocused()) {
+            if (dir < 0) focusRewindToggle();
+            else focusForwardToggle();
+        } else if (isForwardFocused()) {
+            if (dir < 0) focusCenterToggle();
+            else focusRightRail();
+        } else if (isRightRailFocused()) {
+            if (dir < 0) focusForwardToggle();
+            else resetChromeTimeout();
+        } else {
+            if (dir < 0) focusRewindToggle();
+            else focusRightRail();
+        }
+    }
+
     public void resetChromeTimeout() {
         handler.removeCallbacks(hideChromeTask);
         if (chromeVisible && !userPaused && wantPlay) {
@@ -1240,8 +2000,20 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    public boolean isRewindFocused() {
+        return rewindToggle != null && rewindToggle.hasFocus();
+    }
+
     public boolean isCenterToggleFocused() {
         return centerToggle != null && centerToggle.hasFocus();
+    }
+
+    public boolean isForwardFocused() {
+        return forwardToggle != null && forwardToggle.hasFocus();
+    }
+
+    public boolean isCenterControlsFocused() {
+        return isRewindFocused() || isCenterToggleFocused() || isForwardFocused();
     }
 
     public boolean isRightRailFocused() {
@@ -1252,7 +2024,7 @@ public class VideoPage extends FrameLayout {
     }
 
     public boolean hasControlFocus() {
-        return isCenterToggleFocused() || isRightRailFocused();
+        return isCenterControlsFocused() || isRightRailFocused();
     }
 
     public boolean isChromeVisible() {
@@ -1261,8 +2033,8 @@ public class VideoPage extends FrameLayout {
 
     /**
      * 控制层显示期间的遥控器处理：
-     * - 焦点在中间播放/暂停键：确认切换播放/暂停，↑ 进顶部导航，↓ 隐藏控制层，→ 去右侧图标栏，← 隐藏控制层。
-     * - 焦点在右侧图标栏：↑/↓ 切换 5 个图标（顶部再按 ↑ 进顶部导航），← 回到中间播放/暂停键，返回隐藏控制层。
+     * - 焦点在中间控制组（后退/播放暂停/快进）：确认触发对应动作，↑ 进顶部导航，↓ 隐藏控制层，左右切换焦点。
+     * - 焦点在右侧图标栏：↑/↓ 切换 5 个图标（顶部再按 ↑ 进顶部导航），← 回到快进键，返回隐藏控制层。
      */
     public boolean handleChromeKey(KeyEvent event) {
         if (!chromeVisible) return false;
@@ -1270,8 +2042,15 @@ public class VideoPage extends FrameLayout {
         int act = event.getAction();
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
                 || key == KeyEvent.KEYCODE_BUTTON_B) {
-            if (act == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                hideChrome();
+            if (act == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) chromeBackDown = true;
+                return true;
+            }
+            if (act == KeyEvent.ACTION_UP) {
+                boolean fire = chromeBackDown && !event.isCanceled();
+                chromeBackDown = false;
+                if (fire) hideChrome();
+                return true;
             }
             return true;
         }
@@ -1279,7 +2058,7 @@ public class VideoPage extends FrameLayout {
             if (!hasControlFocus()) return false;
             if (act == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 resetChromeTimeout();
-                if (isCenterToggleFocused()) {
+                if (isCenterControlsFocused()) {
                     if (key == KeyEvent.KEYCODE_DPAD_UP) {
                         if (actions != null) actions.onExitToNavigation();
                     } else {
@@ -1295,16 +2074,33 @@ public class VideoPage extends FrameLayout {
                 || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             if (act == KeyEvent.ACTION_DOWN) {
                 resetChromeTimeout();
+                if (event.getRepeatCount() == 0) {
+                    centerOkDown = true;
+                    centerOkRepeated = false;
+                } else if (centerOkDown && (isRewindFocused() || isForwardFocused())) {
+                    centerOkRepeated = true;
+                    if (isRewindFocused()) rewindToggle.performClick();
+                    else forwardToggle.performClick();
+                }
                 return true;
             }
-            if (act == KeyEvent.ACTION_UP && !event.isCanceled() && event.getRepeatCount() == 0) {
-                resetChromeTimeout();
-                if (isCenterToggleFocused()) {
-                    centerToggle.performClick();
-                } else {
-                    View focused = findFocusedRightControl();
-                    if (focused != null) focused.performClick();
-                    else focusCenterToggle();
+            if (act == KeyEvent.ACTION_UP) {
+                boolean shouldClick = centerOkDown && !centerOkRepeated && !event.isCanceled();
+                centerOkDown = false;
+                centerOkRepeated = false;
+                if (shouldClick) {
+                    resetChromeTimeout();
+                    if (isRewindFocused()) {
+                        rewindToggle.performClick();
+                    } else if (isCenterToggleFocused()) {
+                        centerToggle.performClick();
+                    } else if (isForwardFocused()) {
+                        forwardToggle.performClick();
+                    } else {
+                        View focused = findFocusedRightControl();
+                        if (focused != null) focused.performClick();
+                        else focusCenterToggle();
+                    }
                 }
             }
             return true;
@@ -1356,23 +2152,51 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    public boolean isPrepared() {
+        return player != null && prepared && !released;
+    }
+
     public boolean isPlaying() {
+        if (released) return false;
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            return playingState;
+        }
         try {
             return player != null && player.isPlaying();
         } catch (Exception e) {
-            return false;
+            return playingState;
         }
     }
 
     public long seekBy(long deltaMs) {
-        if (player == null || !prepared) return -1;
+        if (player == null || !prepared) {
+            if (item == null || item.durationMs <= 0 || released || failed) return -1;
+            long dur = item.durationMs;
+            long maxPos = deltaMs > 0 ? Math.max(0L, dur - 500L) : Math.max(0L, dur - 1L);
+            long pos = Math.max(0L, Math.min(maxPos, restorePosition + deltaMs));
+            restorePosition = pos;
+            if (player != null) {
+                try { player.seekTo(pos); } catch (Exception ignored) {}
+            }
+            lastTickSec = -1;
+            onDanmakuUserSeek(pos, deltaMs);
+            updateProgress(pos, dur);
+            return pos;
+        }
         try {
             long dur = player.getDuration();
             if (dur <= 0 || dur == C.TIME_UNSET) return -1;
-            long pos = Math.max(0, Math.min(dur - 1L, player.getCurrentPosition() + deltaMs));
+            long maxPos = deltaMs > 0 ? Math.max(0L, dur - 500L) : Math.max(0L, dur - 1L);
+            long cur = Math.max(0L, player.getCurrentPosition());
+            long pos = Math.max(0L, Math.min(maxPos, cur + deltaMs));
             player.seekTo(pos);
             lastTickSec = -1;
+            onDanmakuUserSeek(pos, pos - cur);
             updateProgress(pos, dur);
+            if (wantPlay && !userPaused && !standbyMode) {
+                if (!player.getPlayWhenReady()) player.setPlayWhenReady(true);
+                startTicker();
+            }
             return pos;
         } catch (Exception ignored) {
             return -1;
@@ -1397,12 +2221,12 @@ public class VideoPage extends FrameLayout {
     }
 
     public synchronized void releasePlayer() {
-        rebufferPaused = false;
         stopTicker();
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(firstFrameTimeout);
         renderedFirstFrame = false;
+        firstFrameReported = false;
         showCoverMask();
         if (player != null) {
             try { player.clearVideoSurfaceView(surfaceView); } catch (Throwable ignored) {}
@@ -1418,6 +2242,7 @@ public class VideoPage extends FrameLayout {
 
     public void releaseAll() {
         released = true;
+        playingState = false;
         standbyMode = false;
         hideLoadingSpinner();
         handler.removeCallbacksAndMessages(null);
@@ -1426,17 +2251,21 @@ public class VideoPage extends FrameLayout {
     }
 
     private void updateProgress(long pos, long dur) {
-        if (chromeVisible) {
-            if (dur > 0 && dur != C.TIME_UNSET) {
-                seek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
-            }
+        long cleanDur = dur == C.TIME_UNSET ? 0 : dur;
+        if (cleanDur > 0) {
+            seek.setProgress((int) Math.min(1000L, pos * 1000L / cleanDur));
+        }
+        if (chromeVisible || infoPreviewVisible) {
             long sec = Math.max(0L, pos / 1000L);
             if (sec != lastTickSec) {
                 lastTickSec = sec;
-                time.setText(fmt(pos) + " / " + fmt(dur == C.TIME_UNSET ? 0 : dur));
+                time.setText(fmt(pos) + " / " + fmt(cleanDur));
             }
         }
-        if (listener != null) listener.onProgress(this, pos, dur == C.TIME_UNSET ? 0 : dur);
+        if (item != null && !standbyMode && prepared) {
+            PlaybackMemory.save(item.id, pos, cleanDur);
+        }
+        if (listener != null) listener.onProgress(this, pos, cleanDur);
     }
 
     private void startTicker() {
@@ -1458,44 +2287,11 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             try {
-                long pos = Math.max(0, player.getCurrentPosition());
-                long dur = player.getDuration();
-                long buf = safeBufferedPosition(player);
-                long ahead = buf - pos;
-
-                if (rebufferPaused) {
-                    if (!wantPlay || userPaused || standbyMode
-                            || player.getPlaybackState() == Player.STATE_ENDED) {
-                        rebufferPaused = false;
-                        tickerRunning = false;
-                        return;
-                    }
-                    boolean nearEnd = dur > 0 && (dur - pos) <= 5500L && buf >= dur - 500L;
-                    if (ahead >= 5000L || nearEnd) {
-                        rebufferPaused = false;
-                        hideLoadingSpinner();
-                        player.setPlayWhenReady(true);
-                        Diag.i("player", "low-buffer-resume pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 500);
-                    } else {
-                        handler.postDelayed(this, 250);
-                    }
-                    return;
-                }
-
                 if (player.isPlaying()) {
-                    if (prepared && renderedFirstFrame && wantPlay && !userPaused && !standbyMode
-                            && dur > 8000L && (dur - pos) > 6000L && ahead < 500L) {
-                        rebufferPaused = true;
-                        VideoCache.cancelPreload();
-                        player.setPlayWhenReady(false);
-                        spinner.setVisibility(VISIBLE);
-                        Diag.i("player", "low-buffer-pause pos=" + pos + " ahead=" + ahead);
-                        handler.postDelayed(this, 250);
-                        return;
-                    }
+                    long pos = Math.max(0, player.getCurrentPosition());
+                    long dur = player.getDuration();
                     updateProgress(pos, dur);
-                    handler.postDelayed(this, ahead < 2000L ? 250 : 500);
+                    handler.postDelayed(this, 500);
                 } else {
                     tickerRunning = false;
                 }

@@ -8,12 +8,16 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
+import ink.pengfei.douyin.util.Store;
+
+import java.util.List;
 
 /** 应用内确认框与列表选择框。 */
 public final class TvDialog {
@@ -25,7 +29,7 @@ public final class TvDialog {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = Ui.column(host);
         Ui.padding(panel, 28, 24, 28, 24);
-        panel.setBackground(Ui.roundStroke(host, Ui.SURFACE, 16, Ui.SEPARATOR, 1));
+        panel.setBackground(Ui.roundStroke(host, Ui.SURFACE, 20, Ui.SEPARATOR, 1));
         panel.addView(Ui.text(host, title, 22, Ui.TEXT, true), Ui.lp(-1, -2));
         if (message != null && !message.isEmpty()) {
             TextView body = Ui.text(host, message, 15, Ui.TEXT_2, false);
@@ -82,8 +86,8 @@ public final class TvDialog {
         Dialog d = new Dialog(host);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout panel = Ui.column(host);
-        Ui.padding(panel, 24, 20, 24, 18);
-        panel.setBackground(Ui.roundStroke(host, Ui.SURFACE, 16, Ui.SEPARATOR, 1));
+        Ui.padding(panel, 24, 22, 24, 18);
+        panel.setBackground(Ui.roundStroke(host, Ui.SURFACE, 20, Ui.SEPARATOR, 1));
         panel.addView(Ui.text(host, title, 21, Ui.TEXT, true), Ui.lp(-1, -2));
         if (hint != null && !hint.isEmpty()) {
             TextView h = Ui.text(host, hint, 13, Ui.TEXT_3, false);
@@ -142,8 +146,13 @@ public final class TvDialog {
             list.addView(row, lp);
             if (n == wantFocus) focus = row;
         }
-        int maxH = host.getResources().getDisplayMetrics().heightPixels - Ui.dp(host, 160);
+        int maxH = host.getResources().getDisplayMetrics().heightPixels - Ui.dp(host, 180);
         panel.addView(scroll, Ui.lp(-1, Math.min(maxH, Ui.dp(host, 16 + options.length * 54))));
+        TextView keyHint = Ui.text(host, "上下选择 · 确认键执行 · 返回键关闭", 12, Ui.TEXT_4, false);
+        keyHint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams khp = Ui.lp(-1, -2);
+        khp.topMargin = Ui.dp(host, 10);
+        panel.addView(keyHint, khp);
         d.setContentView(panel);
         Ui.popIn(panel);
         d.setCanceledOnTouchOutside(true);
@@ -164,6 +173,130 @@ public final class TvDialog {
             w.setDimAmount(.55f);
         }
         if (focus != null) focus.requestFocus();
+        return d;
+    }
+
+    public interface RoomPick {
+        void onPick(String rawRoomOrUrl);
+    }
+
+    /** 深色大屏风格的指定直播间弹窗：支持粘贴房间号/链接，也可快速点选最近去过的直播间。 */
+    public static Dialog liveRoomInput(Activity host, List<Store.LiveShortcut> recents, RoomPick pick) {
+        final Dialog d = new Dialog(host);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = Ui.column(host);
+        Ui.padding(panel, 26, 22, 26, 22);
+        panel.setBackground(Ui.roundStroke(host, Ui.SURFACE, 18, Ui.SEPARATOR, 1));
+        panel.addView(Ui.text(host, "进入指定直播间", 20, Ui.TEXT, true), Ui.lp(-1, -2));
+
+        TextView hint = Ui.text(host, "输入抖音直播间号或 live.douyin.com 链接，也可在手机遥控伴侣直接投送。",
+                13.5f, Ui.TEXT_3, false);
+        LinearLayout.LayoutParams hp = Ui.lp(-1, -2);
+        hp.topMargin = Ui.dp(host, 6);
+        panel.addView(hint, hp);
+
+        final EditText input = new EditText(host);
+        input.setHint("直播间号或 live.douyin.com/xxxx");
+        input.setHintTextColor(Ui.TEXT_3);
+        input.setTextColor(Ui.TEXT);
+        input.setTextSize(15);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        Ui.padding(input, 16, 12, 16, 12);
+        input.setBackground(Ui.roundStroke(host, Ui.BG, 12, Ui.SEPARATOR, 1));
+        input.setOnFocusChangeListener((v, has) -> input.setBackground(
+                Ui.roundStroke(host, Ui.BG, 12, has ? Ui.FOCUS_RING : Ui.SEPARATOR, has ? 2 : 1)));
+        LinearLayout.LayoutParams inpLp = Ui.lp(-1, -2);
+        inpLp.topMargin = Ui.dp(host, 14);
+        panel.addView(input, inpLp);
+
+        input.setOnEditorActionListener((v, actionId, ev) -> {
+            String val = input.getText().toString().trim();
+            if (!val.isEmpty()) {
+                d.dismiss();
+                pick.onPick(val);
+                return true;
+            }
+            return false;
+        });
+
+        if (recents != null && !recents.isEmpty()) {
+            TextView recLabel = Ui.text(host, "最近直播间", 12.5f, Ui.TEXT_3, false);
+            LinearLayout.LayoutParams rp = Ui.lp(-1, -2);
+            rp.topMargin = Ui.dp(host, 14);
+            panel.addView(recLabel, rp);
+
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(host);
+            hsv.setFocusable(false);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = Ui.row(host);
+            int limit = Math.min(recents.size(), 6);
+            for (int i = 0; i < limit; i++) {
+                final Store.LiveShortcut sc = recents.get(i);
+                final TextView chip = Ui.text(host, sc.label, 13, Ui.TEXT_2, false);
+                chip.setSingleLine(true);
+                chip.setFocusable(true);
+                chip.setClickable(true);
+                if (android.os.Build.VERSION.SDK_INT >= 26) chip.setDefaultFocusHighlightEnabled(false);
+                Ui.padding(chip, 14, 7, 14, 7);
+                chip.setBackground(Ui.pill(host, Ui.BG));
+                chip.setOnFocusChangeListener((v, has) -> {
+                    chip.setBackground(Ui.pill(host, has ? Ui.FOCUS_FILL : Ui.BG));
+                    chip.setTextColor(has ? Ui.ON_FOCUS : Ui.TEXT_2);
+                });
+                chip.setOnClickListener(v -> {
+                    d.dismiss();
+                    pick.onPick(sc.webRid);
+                });
+                chips.addView(chip, Ui.margin(-2, -2, 0, 0, Ui.dp(host, 8), 0));
+            }
+            hsv.addView(chips);
+            LinearLayout.LayoutParams hp2 = Ui.lp(-1, -2);
+            hp2.topMargin = Ui.dp(host, 8);
+            panel.addView(hsv, hp2);
+        }
+
+        LinearLayout actions = Ui.row(host);
+        actions.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams ap = Ui.lp(-1, -2);
+        ap.topMargin = Ui.dp(host, 18);
+        panel.addView(actions, ap);
+
+        TextView cancel = Ui.action(host, "取消", -1, false);
+        cancel.setOnClickListener(v -> d.dismiss());
+        actions.addView(cancel, Ui.lp(-2, Ui.dp(host, 44)));
+
+        TextView enter = Ui.action(host, "进入直播间", IconView.LIVE, true);
+        enter.setOnClickListener(v -> {
+            String val = input.getText().toString().trim();
+            if (val.isEmpty()) {
+                android.widget.Toast.makeText(host, "请输入直播间号或链接", android.widget.Toast.LENGTH_SHORT).show();
+                input.requestFocus();
+                return;
+            }
+            d.dismiss();
+            pick.onPick(val);
+        });
+        LinearLayout.LayoutParams ep = Ui.lp(-2, Ui.dp(host, 44));
+        ep.leftMargin = Ui.dp(host, 14);
+        actions.addView(enter, ep);
+
+        d.setContentView(panel);
+        Ui.popIn(panel);
+        d.setCanceledOnTouchOutside(true);
+        Ui.closeOnBack(d);
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(Math.min(Ui.dp(host, 520),
+                    host.getResources().getDisplayMetrics().widthPixels - Ui.dp(host, 48)), -2);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(.55f);
+        }
+        input.requestFocus();
         return d;
     }
 }

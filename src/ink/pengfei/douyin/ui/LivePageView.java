@@ -40,6 +40,8 @@ import java.util.Map;
 public class LivePageView extends FrameLayout {
     public interface Actions {
         void onPlayPause();
+        default void onFollow() {}
+        default void onOpenRoom() {}
         void onPlaybackSettings();
         void onToggleFullscreen();
         void onExitToNavigation();
@@ -62,6 +64,7 @@ public class LivePageView extends FrameLayout {
 
     private final android.widget.ImageView coverView;
     private final TextureView surface;
+    private int videoWidth, videoHeight;
     private final ProgressBar spinner;
     private final FrameLayout centerToggle;
     private final IconView centerToggleIcon;
@@ -72,6 +75,7 @@ public class LivePageView extends FrameLayout {
     private final TextView nickView;
     private final TextView titleView;
     private final TextView viewersView;
+    private final Ui.IconButton followButton;
     private final Ui.IconButton settingsButton;
     private final Ui.IconButton fullscreenButton;
     private final List<Ui.IconButton> controlButtons = new ArrayList<>();
@@ -214,7 +218,7 @@ public class LivePageView extends FrameLayout {
 
         surface = new TextureView(c);
         surface.setAlpha(0f);
-        addView(surface, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        addView(surface, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         danmaku = new DanmakuView(c);
         danmaku.setTopInsetPx(Ui.dp(c, 58));
@@ -291,6 +295,8 @@ public class LivePageView extends FrameLayout {
         LinearLayout controls = Ui.row(c);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setClipChildren(false);
+        followButton = liveButton(controls, "关注", "关注主播", IconView.PLUS, () -> actions.onFollow());
+        liveButton(controls, "指定房间", "进入指定直播间", IconView.LOCATE, () -> actions.onOpenRoom());
         settingsButton = liveButton(controls, "设置", "播放与弹幕设置", IconView.SLIDERS, () -> actions.onPlaybackSettings());
         fullscreenButton = liveButton(controls, "重连", "重连当前直播", IconView.REFRESH,
                 () -> {
@@ -312,9 +318,9 @@ public class LivePageView extends FrameLayout {
         boolean showPlay = !wantPlay;
         centerToggleIcon.setType(showPlay ? IconView.PLAY : IconView.PAUSE);
         centerToggle.setBackground(focused
-                ? Ui.pill(c, 0xFFC6ED92)
+                ? Ui.pill(c, 0xFFF6F4EF)
                 : Ui.roundStroke(c, 0x59000000, 36, 0x40FFFFFF, 1));
-        centerToggleIcon.setColor(focused ? 0xFF121F09 : 0xFFFFFFFF);
+        centerToggleIcon.setColor(focused ? 0xFF0B0C10 : 0xFFFFFFFF);
         centerToggle.setContentDescription(showPlay ? "播放" : "暂停");
     }
 
@@ -604,6 +610,9 @@ public class LivePageView extends FrameLayout {
         nickView.setText(r.nick == null || r.nick.isEmpty() ? "抖音直播" : r.nick);
         titleView.setText(r.title == null || r.title.isEmpty() ? "正在直播" : r.title);
         viewersView.setText(r.viewers > 0 ? Ui.count(r.viewers) + " 人看" : "");
+        boolean followed = App.get().api().isFollowed(
+                r.ownerSecUid, r.ownerFollowStatus == 1 || r.ownerFollowStatus == 2);
+        setFollowed(followed);
         resetSurface();
         urls = r.urlList(App.get().store().liveQuality(), App.get().store().liveProtocol() == 1);
         urlIndex = 0;
@@ -619,14 +628,18 @@ public class LivePageView extends FrameLayout {
         }
     }
 
+    public void setFollowed(boolean value) {
+        followButton.setIconType(value ? IconView.CHECK : IconView.PLUS);
+        followButton.setLabelText(value ? "已关注" : "关注");
+        followButton.setActive(value);
+        followButton.setContentDescription(value ? "已关注主播" : "关注主播");
+    }
+
     private void resetSurface() {
         surface.setAlpha(0f);
         showCoverMask();
-        LayoutParams lp = (LayoutParams) surface.getLayoutParams();
-        lp.width = LayoutParams.MATCH_PARENT;
-        lp.height = LayoutParams.MATCH_PARENT;
-        lp.gravity = Gravity.CENTER;
-        surface.setLayoutParams(lp);
+        videoWidth = videoHeight = 0;
+        requestLayout();
     }
 
     private void prepare() {
@@ -779,24 +792,19 @@ public class LivePageView extends FrameLayout {
 
     private void fitVideo(VideoSize size) {
         if (size == null || size.width <= 0 || size.height <= 0) return;
-        final int vw = size.pixelWidthHeightRatio != 1f
+        int width = size.pixelWidthHeightRatio != 1f
                 ? Math.max(1, Math.round(size.width * size.pixelWidthHeightRatio))
                 : size.width;
-        final int vh = size.height;
-        int pw = getWidth(), ph = getHeight();
-        if (pw <= 0 || ph <= 0) {
-            post(() -> fitVideo(size));
-            return;
-        }
-        float scale = Math.min(pw / (float) vw, ph / (float) vh);
-        int w = Math.round(vw * scale);
-        int h = Math.round(vh * scale);
-        LayoutParams lp = (LayoutParams) surface.getLayoutParams();
-        if (lp.width == w && lp.height == h) return;
-        lp.width = w;
-        lp.height = h;
-        lp.gravity = Gravity.CENTER;
-        surface.setLayoutParams(lp);
+        if (videoWidth == width && videoHeight == size.height) return;
+        videoWidth = width;
+        videoHeight = size.height;
+        requestLayout();
+    }
+
+    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        Ui.fitMedia(surface.getLayoutParams(), videoWidth, videoHeight, MeasureSpec.getSize(widthMeasureSpec),
+                MeasureSpec.getSize(heightMeasureSpec), false);
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     private void showError(String msg) {

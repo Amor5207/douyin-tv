@@ -55,6 +55,7 @@ public class SearchPage extends ShellPage {
     private boolean hasMore = false;
     private boolean loading = false;
     private int searchGeneration = 0;
+    private long lastPage1LoadedAt = 0L;
     private boolean qrExpanded = true;
 
     public SearchPage(Context c, ShellHost host) {
@@ -112,10 +113,17 @@ public class SearchPage extends ShellPage {
             return false;
         });
         input.setOnKeyListener((v, keyCode, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ENTER) {
-                hideIme();
-                performSearch(input.getText().toString());
-                return true;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    hideIme();
+                    performSearch(input.getText().toString());
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && event.getRepeatCount() == 0) {
+                    hideIme();
+                    if (host != null) host.onTabStep(-1);
+                    return true;
+                }
             }
             return false;
         });
@@ -173,8 +181,10 @@ public class SearchPage extends ShellPage {
             openResultPlayer(idx);
         });
         grid.setOnNearEnd(() -> {
-            // 自动翻页最多到 60 条：搜索接口风控敏感，避免无限下拉把账号打进验证。
-            if (!loading && hasMore && !activeKeyword.isEmpty() && results.size() < 60) {
+            // 刚渲染完第 1 页时不立即自动翻页（避免初始落焦首卡瞬间连打第 2 页触发风控），
+            // 且自动翻页最多到 48 条。
+            if (android.os.SystemClock.elapsedRealtime() - lastPage1LoadedAt < 2500L) return;
+            if (!loading && hasMore && !activeKeyword.isEmpty() && results.size() < 48) {
                 loadMore();
             }
         });
@@ -212,21 +222,58 @@ public class SearchPage extends ShellPage {
         qrToggleBtn.setText(qrExpanded ? "收起扫码" : "手机扫码输入");
     }
 
+    private static final String[] QUICK_TOPICS = {"4K风景", "音乐现场", "美食教程", "科技数码", "旅行vlog"};
+    private final List<String> hotTopics = new ArrayList<>();
+    private boolean hotLoading;
+
+    private void loadHotTopicsIfNeeded() {
+        if (hotLoading || !hotTopics.isEmpty()) return;
+        hotLoading = true;
+        Async.run(() -> App.get().api().hotSearchWords(6), (list, err) -> {
+            hotLoading = false;
+            if (list != null && !list.isEmpty()) {
+                hotTopics.clear();
+                hotTopics.addAll(list);
+                if (App.get().store().searchHistory().isEmpty()) {
+                    refreshHistoryChips();
+                }
+            }
+        });
+    }
+
     private void refreshHistoryChips() {
         Context c = getContext();
+        boolean hadHistoryFocus = historyRow != null && historyRow.hasFocus();
         historyRow.removeAllViews();
         List<String> hist = App.get().store().searchHistory();
+        historyRow.setVisibility(VISIBLE);
         if (hist.isEmpty()) {
-            historyRow.setVisibility(GONE);
+            loadHotTopicsIfNeeded();
+            TextView label = Ui.text(c, hotTopics.isEmpty() ? "推荐词：" : "热搜：", 13, Ui.TEXT_3, false);
+            historyRow.addView(label, Ui.margin(-2, -2, 0, 0, Ui.dp(c, 8), 0));
+            TextView firstChip = null;
+            List<String> topics = hotTopics.isEmpty() ? java.util.Arrays.asList(QUICK_TOPICS) : hotTopics;
+            for (String kw : topics) {
+                TextView chip = makeChip(c, kw, false);
+                if (firstChip == null) firstChip = chip;
+                chip.setOnClickListener(v -> {
+                    input.setText(kw);
+                    input.setSelection(kw.length());
+                    performSearch(kw);
+                });
+                historyRow.addView(chip, Ui.margin(-2, Ui.dp(c, 34), 0, 0, Ui.dp(c, 8), 0));
+            }
+            if (hadHistoryFocus && firstChip != null) firstChip.requestFocus();
             return;
         }
-        historyRow.setVisibility(VISIBLE);
         TextView label = Ui.text(c, "最近：", 13, Ui.TEXT_3, false);
         historyRow.addView(label, Ui.margin(-2, -2, 0, 0, Ui.dp(c, 8), 0));
         int limit = Math.min(hist.size(), 7);
+        TextView firstChip = null;
         for (int i = 0; i < limit; i++) {
             final String kw = hist.get(i);
             TextView chip = makeChip(c, kw, false);
+            if (firstChip == null) firstChip = chip;
             chip.setOnClickListener(v -> {
                 input.setText(kw);
                 input.setSelection(kw.length());
@@ -240,6 +287,7 @@ public class SearchPage extends ShellPage {
             refreshHistoryChips();
         });
         historyRow.addView(clearBtn, Ui.margin(-2, Ui.dp(c, 34), Ui.dp(c, 4), 0, 0, 0));
+        if (hadHistoryFocus && firstChip != null) firstChip.requestFocus();
     }
 
     private TextView makeChip(Context c, String text, boolean subtle) {
@@ -258,12 +306,27 @@ public class SearchPage extends ShellPage {
         return tv;
     }
 
+    public void searchFromRemote(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) return;
+        String kw = keyword.trim();
+        if (input != null) {
+            input.setText(kw);
+            input.setSelection(kw.length());
+        }
+        performSearch(kw, true);
+    }
+
     public void performSearch(String rawKeyword) {
+        performSearch(rawKeyword, false);
+    }
+
+    private void performSearch(String rawKeyword, boolean fromRemote) {
         final String kw = rawKeyword == null ? "" : rawKeyword.trim();
         if (kw.isEmpty()) {
             if (host != null) host.toast("请输入搜索关键词");
             return;
         }
+        if (loading && kw.equals(activeKeyword)) return;
         activeKeyword = kw;
         activeSearchId = "";
         activeBacktrace = "";
@@ -295,19 +358,23 @@ public class SearchPage extends ShellPage {
             hasMore = res.hasMore;
             if (res.items.isEmpty()) {
                 if (res.verificationRequired) {
-                    statusText.setText("搜索暂时被抖音风控限制（verify_check），已暂停 90 秒，稍后再试或改用手机分享链接投送");
+                    long rem = App.get().api().searchCooldownRemainingSec();
+                    statusText.setText("搜索触发频控保护，已冷却 " + (rem > 0 ? rem : 60)
+                            + " 秒；建议直接用下方手机扫码粘贴抖音分享链接一键投屏（不受搜索频控影响）");
+                    qrExpanded = true;
+                    updateQrPanel();
                 } else {
                     statusText.setText("未找到「" + kw + "」相关视频（可换词重试）");
                 }
                 return;
             }
             results.addAll(res.items);
+            lastPage1LoadedAt = android.os.SystemClock.elapsedRealtime();
             grid.setData(toCards(results, 0));
-            statusText.setText("「" + kw + "」已加载 " + results.size() + " 条视频（选中直接 4K 播放）");
-            grid.post(() -> {
-                View first = firstFocusable(grid);
-                if (first != null) first.requestFocus();
-            });
+            statusText.setText("「" + kw + "」已加载 " + results.size() + " 条视频（选中即可全屏连播）");
+            if (isShown() && (fromRemote || hasFocus() || getRootView().findFocus() == null)) {
+                grid.focusFirst();
+            }
         });
     }
 
@@ -439,5 +506,23 @@ public class SearchPage extends ShellPage {
     @Override
     public void focusFirst() {
         if (input != null) input.requestFocus();
+    }
+
+    public void onAccountChanged() {
+        searchGeneration++;
+        loading = false;
+        hasMore = false;
+        nextOffset = 0;
+        activeKeyword = "";
+        activeSearchId = "";
+        activeBacktrace = "";
+        results.clear();
+        if (input != null) input.setText("");
+        if (spinner != null) spinner.setVisibility(GONE);
+        if (statusText != null) statusText.setText("");
+        if (grid != null) grid.clear();
+        qrExpanded = true;
+        updateQrPanel();
+        refreshHistoryChips();
     }
 }

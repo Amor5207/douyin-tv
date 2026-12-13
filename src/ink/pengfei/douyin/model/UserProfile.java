@@ -3,6 +3,7 @@ package ink.pengfei.douyin.model;
 import org.json.JSONObject;
 
 public class UserProfile {
+    public String uid = "";
     public String secUid = "";
     public String nickname = "";
     public String avatar = "";
@@ -11,10 +12,12 @@ public class UserProfile {
     public long following;
     public long awemes;
     public long likes;
+    public int followStatus;
 
     public static UserProfile from(JSONObject user) {
         if (user == null) return null;
         UserProfile p = new UserProfile();
+        p.uid = user.optString("uid", "");
         p.secUid = user.optString("sec_uid", "");
         p.nickname = user.optString("nickname", "");
         p.signature = user.optString("signature", "");
@@ -31,6 +34,7 @@ public class UserProfile {
         p.following = user.optLong("following_count");
         p.awemes = user.optLong("aweme_count");
         p.likes = user.optLong("total_favorited");
+        p.followStatus = user.optInt("follow_status", 0);
         return p;
     }
 }

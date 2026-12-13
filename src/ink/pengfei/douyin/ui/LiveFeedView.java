@@ -9,7 +9,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import ink.pengfei.douyin.App;
 import ink.pengfei.douyin.model.LiveRoom;
+import ink.pengfei.douyin.util.Async;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,10 +23,12 @@ public class LiveFeedView extends android.widget.FrameLayout {
         void onTabStep(int dir);
         boolean isFullscreen();
         void onToggleFullscreen();
+        default boolean isSingleRoom() { return false; }
         default void onChromeVisibilityChanged(boolean visible) {}
     }
 
     private final List<LiveRoom> rooms = new ArrayList<>();
+    private final java.util.Set<String> pendingFollows = new java.util.HashSet<>();
     private final LivePageView[] pages = new LivePageView[2];
     private final int[] slotIndex = {-1, -1};
     private final FrameLayout outgoingFrame;
@@ -62,6 +66,8 @@ public class LiveFeedView extends android.widget.FrameLayout {
             pages[i].setVisibility(GONE);
             pages[i].setActions(new LivePageView.Actions() {
                 @Override public void onPlayPause() { togglePlay(); }
+                @Override public void onFollow() { toggleFollow(); }
+                @Override public void onOpenRoom() { openDirectRoomDialog(); }
                 @Override public void onPlaybackSettings() {
                     if (current() != null) openPlaybackSettings(0);
                 }
@@ -202,6 +208,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     private void navigate(int target, int dir) {
         if (transitioning || rooms.isEmpty()) return;
+        if (host != null && host.isSingleRoom()) return;
         if (target < 0) {
             flash("已经是第一个直播");
             return;
@@ -479,6 +486,7 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     private void handleLiveUnavailable(final LiveRoom r) {
         if (r == null) return;
+        if (host != null && host.isSingleRoom()) return;
         int errIdx = rooms.indexOf(r);
         if (errIdx < 0) return;
         if (errIdx != index) {
@@ -532,5 +540,68 @@ public class LiveFeedView extends android.widget.FrameLayout {
 
     public void flash(String msg) {
         Ui.notice(this, msg);
+    }
+
+    private void openDirectRoomDialog() {
+        if (!(getContext() instanceof android.app.Activity)) return;
+        android.app.Activity act = (android.app.Activity) getContext();
+        ink.pengfei.douyin.ui.widget.TvDialog.liveRoomInput(act, App.get().store().recentLiveRooms(), raw -> {
+            String rid = extractLiveWebRid(raw);
+            if (rid.isEmpty()) {
+                flash("未识别到直播间号，请输入纯数字房间号或 live.douyin.com 链接");
+                return;
+            }
+            App.get().store().addRecentLiveRoom(rid, "房间 " + rid);
+            ink.pengfei.douyin.LiveRoomActivity.open(act, rid);
+        });
+    }
+
+    private static String extractLiveWebRid(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.matches("\\d{1,22}")) return t;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("live\\.douyin\\.com/(\\d{1,22})(?:[/?&#\\s]|$)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(t);
+        if (m.find()) return m.group(1);
+        java.util.regex.Matcher m2 = java.util.regex.Pattern
+                .compile("[?&](?:web_rid|room_id)=(\\d{1,22})(?:[&#\\s]|$)")
+                .matcher(t);
+        return m2.find() ? m2.group(1) : "";
+    }
+
+    private void toggleFollow() {
+        final LiveRoom r = current();
+        if (r == null) return;
+        if (!App.get().api().loggedIn()) {
+            flash("请先扫码登录");
+            return;
+        }
+        final String key = !r.ownerSecUid.isEmpty() ? r.ownerSecUid : r.ownerId;
+        if (key == null || key.isEmpty()) {
+            flash("当前直播间暂未返回主播信息");
+            return;
+        }
+        if (!pendingFollows.add(key)) return;
+        final boolean cur = App.get().api().isFollowed(
+                r.ownerSecUid, r.ownerFollowStatus == 1 || r.ownerFollowStatus == 2);
+        final boolean target = !cur;
+        r.ownerFollowStatus = target ? 1 : 0;
+        pages[curSlot].setFollowed(target);
+        Async.run(() -> App.get().api().follow(r.ownerSecUid, r.ownerId, target), (ok, err) -> {
+            pendingFollows.remove(key);
+            if (!Boolean.TRUE.equals(ok)) {
+                r.ownerFollowStatus = cur ? 1 : 0;
+                if (isAttachedToWindow() && current() == r) {
+                    pages[curSlot].setFollowed(cur);
+                    String reason = App.get().api().lastFollowError();
+                    flash(reason.isEmpty() ? (target ? "关注失败" : "取消关注失败") : reason);
+                }
+            } else if (isAttachedToWindow() && current() == r) {
+                pages[curSlot].resetInfoTimeout();
+                String who = (r.nick == null || r.nick.isEmpty()) ? "主播" : r.nick;
+                flash(target ? ("已关注 " + who) : ("已取消关注 " + who));
+            }
+        });
     }
 }

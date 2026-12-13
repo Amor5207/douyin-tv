@@ -1,5 +1,7 @@
 package ink.pengfei.douyin.util;
 
+import ink.pengfei.douyin.App;
+
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -8,10 +10,8 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -46,7 +46,6 @@ public final class PlayProbe {
         }
         final List<String> snapshot = new ArrayList<>(urls);
         final Set<String> good = Collections.synchronizedSet(new LinkedHashSet<String>());
-        final CountDownLatch done = new CountDownLatch(snapshot.size());
         final AtomicBoolean finished = new AtomicBoolean();
         final AtomicInteger completed = new AtomicInteger();
 
@@ -56,20 +55,15 @@ public final class PlayProbe {
             POOL.execute(() -> {
                 boolean ok = reachable(url, cookie);
                 if (ok) good.add(url);
-                completed.incrementAndGet();
-                done.countDown();
-                // 首个地址有结论就立即回调：可用则无需再等，不可用则已有更好选择。
-                if (index == 0) finish(good, finished, callback);
+                int count = completed.incrementAndGet();
+                // 首个地址确认可达，或全部候选均已返回结论时立即回调。
+                if ((index == 0 && ok) || count >= snapshot.size()) {
+                    finish(good, finished, callback);
+                }
             });
         }
-        // 兜底：超时或全部完成时回调，避免慢域名拖住起播。
-        POOL.execute(() -> {
-            try {
-                done.await(timeoutMs, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ignored) {
-            }
-            finish(good, finished, callback);
-        });
+        // 兜底：独立于探测线程池在主线程定时收口，避免 6 个候选占满 POOL 导致超时任务排队失效。
+        Async.uiDelayed(() -> finish(good, finished, callback), Math.max(100L, timeoutMs));
     }
 
     private static void finish(Set<String> good, AtomicBoolean finished, Callback callback) {
@@ -93,8 +87,8 @@ public final class PlayProbe {
         InputStream in = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(1600);
-            c.setReadTimeout(1600);
+            c.setConnectTimeout(1400);
+            c.setReadTimeout(1400);
             c.setInstanceFollowRedirects(true);
             c.setRequestMethod("GET");
             c.setRequestProperty("User-Agent", ink.pengfei.douyin.net.Http.UA);
@@ -102,7 +96,8 @@ public final class PlayProbe {
             c.setRequestProperty("Origin", "https://www.douyin.com");
             c.setRequestProperty("Accept", "*/*");
             c.setRequestProperty("Range", "bytes=0-1");
-            if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+            String scopedCookie = App.get() != null ? App.get().api().cookies().headerFor(url) : cookie;
+            if (scopedCookie != null && !scopedCookie.isEmpty()) c.setRequestProperty("Cookie", scopedCookie);
             int code = c.getResponseCode();
             if (code == 200 || code == 206) {
                 in = c.getInputStream();

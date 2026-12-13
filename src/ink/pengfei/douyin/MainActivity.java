@@ -24,6 +24,7 @@ import ink.pengfei.douyin.net.DouyinApi;
 import ink.pengfei.douyin.ui.FeedView;
 import ink.pengfei.douyin.ui.IconView;
 import ink.pengfei.douyin.ui.Ui;
+import ink.pengfei.douyin.ui.page.FollowPage;
 import ink.pengfei.douyin.ui.page.LivePage;
 import ink.pengfei.douyin.ui.page.MePage;
 import ink.pengfei.douyin.ui.page.SearchPage;
@@ -33,6 +34,7 @@ import ink.pengfei.douyin.ui.widget.TvDialog;
 import ink.pengfei.douyin.ui.widget.FocusScrollView;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Diag;
+import ink.pengfei.douyin.util.ShareHub;
 import ink.pengfei.douyin.util.Store;
 import ink.pengfei.douyin.util.Theme;
 
@@ -41,10 +43,12 @@ import java.util.List;
 import java.util.Set;
 
 public class MainActivity extends Activity implements FeedView.Host {
+    public static final String EXTRA_SKIP_ACCOUNT_PICKER = "skip_account_picker";
     private static final int REQ_LOGIN = 100;
-    private static final int TOP_BAR_H = 56;
-    private static final String[] TAB_NAMES = {"直播", "推荐", "搜索", "我的"};
-    private static final int TAB_LIVE = 0, TAB_FEED = 1, TAB_SEARCH = 2, TAB_ME = 3;
+    private static final int REQ_SWITCH_ACCOUNT = 101;
+    private static final int TOP_BAR_H = 62;
+    private static final String[] TAB_NAMES = {"直播", "关注", "推荐", "搜索", "我的"};
+    private static final int TAB_LIVE = 0, TAB_FOLLOW = 1, TAB_FEED = 2, TAB_SEARCH = 3, TAB_ME = 4;
 
     private FrameLayout root;
     private FrameLayout pageHost;
@@ -55,6 +59,9 @@ public class MainActivity extends Activity implements FeedView.Host {
     private FrameLayout dockHost;
     private View dockDivider;
     private LinearLayout dockPillGroup;
+    private LinearLayout rightQuickGroup;
+    private TextView remoteDockBtn;
+    private TextView accountDockBtn;
     private boolean dockOpen;
     private boolean streamChromeVisible;
     private final FrameLayout[] tabViews = new FrameLayout[TAB_NAMES.length];
@@ -98,14 +105,21 @@ public class MainActivity extends Activity implements FeedView.Host {
 
     private void scheduleDockAutoHide() {
         handler.removeCallbacks(startupDockAutoHide);
-        if (dockOpen && (selected == TAB_FEED || selected == TAB_LIVE)) {
-            handler.postDelayed(startupDockAutoHide, 4500L);
-        }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        App.get().accounts().syncCurrentSessionToVault();
+        if (savedInstanceState == null
+                && !getIntent().getBooleanExtra(EXTRA_SKIP_ACCOUNT_PICKER, false)
+                && !App.isColdStartAccountPicked()
+                && App.get().accounts().count() > 0) {
+            startActivity(new Intent(this, AccountPickerActivity.class)
+                    .putExtra(AccountPickerActivity.EXTRA_COLD_START, true));
+            finish();
+            return;
+        }
         if (toLoginIfNeeded()) return;
         Theme.applyWindow(this);
         buildRoot();
@@ -113,10 +127,13 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (savedInstanceState != null) {
             selectTab(savedInstanceState.getInt("tab", TAB_FEED), true);
         } else {
-            dockOpen = true;
+            dockOpen = false;
+            streamChromeVisible = false;
             updateDockAppearance(false);
-            focusNavTab(TAB_FEED, false);
+            paintTabs();
+            if (feed != null) feed.requestFocus();
         }
+        registerRemoteListener();
         ink.pengfei.douyin.update.UpdateManager.cleanup(this);
         preloadOtherTabs();
         loadFeed();
@@ -196,9 +213,34 @@ public class MainActivity extends Activity implements FeedView.Host {
             dockPillGroup.addView(tab, Ui.margin(-2, Ui.dp(this, 36),
                     i == 0 ? 0 : Ui.dp(this, 10), 0, 0, 0));
         }
+        Ui.padding(dockPillGroup, 6, 4, 6, 4);
         FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         dockHost.addView(dockPillGroup, pillLp);
+
+        // 右侧 1-Click 快捷功能胶囊：手机遥控 & 账号切换
+        rightQuickGroup = Ui.row(this);
+        rightQuickGroup.setGravity(Gravity.CENTER_VERTICAL);
+        rightQuickGroup.setClipChildren(false);
+
+        remoteDockBtn = makeDockUtilityPill("遥控", IconView.SHARE, () -> {
+            startActivity(new Intent(MainActivity.this, ShareActivity.class));
+        });
+        accountDockBtn = makeDockUtilityPill(shortAccountLabel(), IconView.USER, () -> {
+            if (!App.get().api().loggedIn() && App.get().accounts().count() == 0) {
+                startActivityForResult(new Intent(MainActivity.this, LoginActivity.class), REQ_LOGIN);
+            } else {
+                AccountPickerActivity.openForSwitch(MainActivity.this, REQ_SWITCH_ACCOUNT);
+            }
+        });
+        rightQuickGroup.addView(remoteDockBtn, Ui.lp(-2, Ui.dp(this, 34)));
+        rightQuickGroup.addView(accountDockBtn, Ui.margin(-2, Ui.dp(this, 34), Ui.dp(this, 8), 0, 0, 0));
+
+        FrameLayout.LayoutParams rqp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        rqp.rightMargin = Ui.dp(this, 24);
+        dockHost.addView(rightQuickGroup, rqp);
 
         dockDivider = new View(this);
         dockDivider.setBackgroundColor(Ui.SEPARATOR);
@@ -210,7 +252,8 @@ public class MainActivity extends Activity implements FeedView.Host {
             final int index = i;
             View tab = tabViews[i];
             tab.setNextFocusLeftId(tabViews[Math.max(0, i - 1)].getId());
-            tab.setNextFocusRightId(tabViews[Math.min(tabViews.length - 1, i + 1)].getId());
+            tab.setNextFocusRightId(i < tabViews.length - 1
+                    ? tabViews[i + 1].getId() : remoteDockBtn.getId());
             tab.setNextFocusUpId(tab.getId());
             tab.setOnKeyListener((v, key, event) -> {
                 if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
@@ -240,12 +283,42 @@ public class MainActivity extends Activity implements FeedView.Host {
                 }
                 if (key == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     handler.removeCallbacks(startupDockAutoHide);
-                    if (index < tabViews.length - 1) focusNavTab(index + 1, true);
+                    if (index < tabViews.length - 1) {
+                        focusNavTab(index + 1, true);
+                    } else if (remoteDockBtn != null) {
+                        rightQuickGroup.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                        remoteDockBtn.requestFocus();
+                    }
                     return true;
                 }
                 return false;
             });
         }
+
+        FrameLayout lastTab = tabViews[TAB_NAMES.length - 1];
+        remoteDockBtn.setNextFocusLeftId(lastTab.getId());
+        remoteDockBtn.setNextFocusRightId(accountDockBtn.getId());
+        remoteDockBtn.setNextFocusUpId(remoteDockBtn.getId());
+        accountDockBtn.setNextFocusLeftId(remoteDockBtn.getId());
+        accountDockBtn.setNextFocusRightId(accountDockBtn.getId());
+        accountDockBtn.setNextFocusUpId(accountDockBtn.getId());
+
+        View.OnKeyListener utilityKey = (v, key, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                handler.removeCallbacks(startupDockAutoHide);
+                enterCurrentTab();
+                return true;
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT && v == remoteDockBtn) {
+                focusNavTab(TAB_NAMES.length - 1, false);
+                return true;
+            }
+            return false;
+        };
+        remoteDockBtn.setOnKeyListener(utilityKey);
+        accountDockBtn.setOnKeyListener(utilityKey);
         dockHost.setVisibility(View.VISIBLE);
     }
 
@@ -288,6 +361,10 @@ public class MainActivity extends Activity implements FeedView.Host {
         }
         dockPillGroup.setDescendantFocusability(dockOpen
                 ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (rightQuickGroup != null) {
+            rightQuickGroup.setDescendantFocusability(dockOpen
+                    ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
         FrameLayout.LayoutParams pp = (FrameLayout.LayoutParams) pageHost.getLayoutParams();
         int wantTop = streamTab ? 0 : Ui.dp(this, TOP_BAR_H);
         if (pp.topMargin != wantTop) {
@@ -494,6 +571,7 @@ public class MainActivity extends Activity implements FeedView.Host {
         ShellHost host = shellHost();
         switch (index) {
             case TAB_LIVE: pages[index] = new LivePage(this, host); break;
+            case TAB_FOLLOW: pages[index] = new FollowPage(this, host); break;
             case TAB_SEARCH: pages[index] = new SearchPage(this, host); break;
             case TAB_ME: pages[index] = new MePage(this, host); break;
             default: return null;
@@ -506,8 +584,8 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void preloadOtherTabs() {
         if (otherTabsPreloaded) return;
         otherTabsPreloaded = true;
-        int[] targets = {TAB_LIVE, TAB_ME};
-        long[] delays = {150L, 2000L};
+        int[] targets = {TAB_LIVE, TAB_FOLLOW, TAB_ME};
+        long[] delays = {150L, 1200L, 2200L};
         for (int i = 0; i < targets.length; i++) {
             final int tab = targets[i];
             handler.postDelayed(() -> {
@@ -518,11 +596,61 @@ public class MainActivity extends Activity implements FeedView.Host {
         }
     }
 
+    private TextView makeDockUtilityPill(String label, int iconType, Runnable onClick) {
+        TextView btn = Ui.text(this, label, 12.5f, 0xE6F4F5F7, true);
+        btn.setId(View.generateViewId());
+        btn.setSingleLine(true);
+        btn.setMaxWidth(Ui.dp(this, 124));
+        btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        btn.setGravity(Gravity.CENTER_VERTICAL);
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) btn.setDefaultFocusHighlightEnabled(false);
+        Ui.padding(btn, 12, 0, 12, 0);
+        Ui.icon(btn, iconType, 0xE6F4F5F7, 14);
+        btn.setOnFocusChangeListener((v, has) -> paintTabs());
+        btn.setOnClickListener(v -> onClick.run());
+        return btn;
+    }
+
+    private String shortAccountLabel() {
+        if (!App.get().api().loggedIn()) return "登录";
+        String name = App.get().api().selfName();
+        if (name == null || name.trim().isEmpty()) {
+            ink.pengfei.douyin.util.AccountVault.AccountRecord cur = App.get().accounts().activeRecord();
+            if (cur != null) name = cur.displayName();
+        }
+        if (name == null || name.trim().isEmpty()) return "切号";
+        name = name.trim();
+        return name.length() > 6 ? name.substring(0, 6) + "…" : name;
+    }
+
+    private void paintUtilityPill(TextView btn, boolean overVideo) {
+        if (btn == null) return;
+        boolean focused = dockOpen && btn.hasFocus();
+        if (focused) {
+            btn.setBackground(Ui.pill(this, 0xFFF6F4EF));
+            btn.setTextColor(0xFF0B0C10);
+            Ui.tintIcons(btn, 0xFF0B0C10);
+        } else {
+            btn.setBackground(Ui.roundStroke(this, overVideo ? 0x9913151B : Ui.SURFACE_2, 100,
+                    overVideo ? 0x2EFFFFFF : Ui.SEPARATOR, 1));
+            int fg = overVideo ? 0xE6F4F5F7 : Ui.TEXT_2;
+            btn.setTextColor(fg);
+            Ui.tintIcons(btn, fg);
+        }
+    }
+
     private void paintTabs() {
         boolean overVideo = selected == TAB_FEED || selected == TAB_LIVE;
-        int accent = overVideo ? 0xFFC6ED92 : Ui.ACCENT_TEXT;
-        int pillFill = overVideo ? 0xFFC6ED92 : Ui.FOCUS_FILL;
-        int onPill = overVideo ? 0xFF121F09 : Ui.ON_FOCUS;
+        int pillFill = overVideo ? 0xFFF6F4EF : Ui.FOCUS_FILL;
+        int onPill = overVideo ? 0xFF0B0C10 : Ui.ON_FOCUS;
+        int activeDot = Ui.ACCENT; // 抖音脉冲红微光指示当前栏
+        if (dockPillGroup != null) {
+            dockPillGroup.setBackground(Ui.roundStroke(this,
+                    overVideo ? 0xB813151B : Ui.SURFACE, 100,
+                    overVideo ? 0x26FFFFFF : Ui.SEPARATOR, 1));
+        }
         for (int i = 0; i < tabViews.length; i++) {
             FrameLayout tab = tabViews[i];
             boolean focused = dockOpen && tab.hasFocus();
@@ -536,17 +664,19 @@ public class MainActivity extends Activity implements FeedView.Host {
                 tabLabels[i].setShadowLayer(0f, 0f, 0f, 0);
                 tabLines[i].setVisibility(View.INVISIBLE);
             } else {
-                tab.setBackground(null);
-                int fg = active ? accent : (overVideo ? 0xCCF5F7F6 : Ui.TEXT_3);
+                tab.setBackground(active ? Ui.pill(this, overVideo ? 0x1EFFFFFF : Ui.TINT_PRIMARY) : null);
+                int fg = active ? (overVideo ? 0xFFF6F4EF : Ui.TEXT) : (overVideo ? 0xB8F4F5F7 : Ui.TEXT_3);
                 tabLabels[i].setTextColor(fg);
                 tabLabels[i].setTypeface(Typeface.defaultFromStyle(
                         active ? Typeface.BOLD : Typeface.NORMAL));
-                if (overVideo) tabLabels[i].setShadowLayer(Ui.dp(this, 3), 0, Ui.dp(this, 1), 0x77000000);
-                else tabLabels[i].setShadowLayer(0f, 0f, 0f, 0);
-                tabLines[i].setBackground(Ui.round(this, accent, 2));
+                tabLabels[i].setShadowLayer(0f, 0f, 0f, 0);
+                tabLines[i].setBackground(Ui.round(this, activeDot, 2));
                 tabLines[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
             }
         }
+        if (accountDockBtn != null) accountDockBtn.setText(shortAccountLabel());
+        paintUtilityPill(remoteDockBtn, overVideo);
+        paintUtilityPill(accountDockBtn, overVideo);
     }
 
     // ---------------------------------------------------------------- feed loading
@@ -612,10 +742,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                 preloadOtherTabs();
                 if (selected == TAB_FEED) {
                     if (dockOpen) {
-                        feed.showChrome(false);
                         focusNavTab(TAB_FEED, false);
-                        handler.removeCallbacks(startupDockAutoHide);
-                        handler.postDelayed(startupDockAutoHide, 4500L);
                     } else {
                         if (!isUnder(dockHost, getCurrentFocus())) feed.requestFocus();
                         feed.showChrome(true);
@@ -662,6 +789,10 @@ public class MainActivity extends Activity implements FeedView.Host {
 
             @Override public void openLogin() {
                 MainActivity.this.openLogin();
+            }
+
+            @Override public void openAccountSwitcher() {
+                AccountPickerActivity.openForSwitch(MainActivity.this, REQ_SWITCH_ACCOUNT);
             }
 
             @Override public void openRelay() {
@@ -844,6 +975,9 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private void handleBack() {
+        if (selected == TAB_FEED && feed != null && feed.dismissUiMenu()) {
+            return;
+        }
         View focus = getCurrentFocus();
         boolean inBar = dockOpen || (focus != null && isUnder(dockHost, focus));
         if (!inBar) {
@@ -876,7 +1010,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_LOGIN && resultCode == RESULT_OK && App.get().api().loggedIn()) {
+        if ((requestCode == REQ_LOGIN || requestCode == REQ_SWITCH_ACCOUNT) && resultCode == RESULT_OK && App.get().api().loggedIn()) {
             toast("登录成功");
             refreshFeedAccount();
             if (feed.items().isEmpty()) {
@@ -913,7 +1047,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     }
 
     private boolean toLoginIfNeeded() {
-        if (App.get().api().loggedIn()) return false;
+        if (App.get().api().loggedIn() || App.isGuestMode()) return false;
         startActivity(new Intent(this, LoginActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         finish();
@@ -940,6 +1074,7 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (ShareHub.get() != null) ShareHub.get().setRemoteListener(null);
         handler.removeCallbacksAndMessages(null);
         for (int i = 0; i < pages.length; i++) {
             if (pages[i] != null) {
@@ -957,5 +1092,148 @@ public class MainActivity extends Activity implements FeedView.Host {
     private void toast(String msg) {
         if (root != null) Ui.notice(root, msg);
         else Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    private void registerRemoteListener() {
+        if (ShareHub.get() == null) return;
+        ShareHub.get().setRemoteListener(new ShareHub.RemoteListener() {
+            @Override public void onSearchKeyword(String keyword) {
+                ShareActivity.dismissIfOpen();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    selectTab(TAB_SEARCH, true);
+                    ShellPage sp = pageFor(TAB_SEARCH);
+                    if (sp instanceof SearchPage) ((SearchPage) sp).searchFromRemote(keyword);
+                });
+            }
+
+            @Override public void onCastVideo(String awemeId, String fromName) {
+                ShareActivity.dismissIfOpen();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    toast("收到视频投屏（来自 " + fromName + "），正在打开…");
+                    Async.run(() -> App.get().api().detail(awemeId), (aweme, err) -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        Store.ShareEntry entry = new Store.ShareEntry();
+                        entry.awemeId = awemeId;
+                        entry.fromId = "lan:" + fromName;
+                        entry.fromName = fromName;
+                        entry.time = System.currentTimeMillis();
+                        PlayerActivity.openShared(MainActivity.this, entry, aweme);
+                    });
+                });
+            }
+
+            @Override public void onCastLive(String webRid) {
+                ShareActivity.dismissIfOpen();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    toast("正在打开指定直播间 " + webRid + "…");
+                    App.get().store().addRecentLiveRoom(webRid, "房间 " + webRid);
+                    LiveRoomActivity.open(MainActivity.this, webRid);
+                });
+            }
+
+            @Override public void onRemoteTab(int tabIndex) {
+                ShareActivity.dismissIfOpen();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    selectTab(tabIndex, true);
+                });
+            }
+
+            @Override public void onRemoteKey(String key) {
+                ShareActivity.dismissIfOpen();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (selected == TAB_FEED && feed != null) {
+                        switch (key) {
+                            case "like": feed.remoteLike(); return;
+                            case "collect": feed.remoteCollect(); return;
+                            case "follow": feed.remoteFollow(); return;
+                            case "comments": feed.remoteComments(); return;
+                            case "danmaku": feed.remoteDanmakuToggle(); return;
+                            case "menu": feed.remoteMenu(); return;
+                            case "seek_fwd": feed.remoteSeek(10); return;
+                            case "seek_back": feed.remoteSeek(-10); return;
+                        }
+                    }
+                    int code;
+                    switch (key) {
+                        case "up": code = KeyEvent.KEYCODE_DPAD_UP; break;
+                        case "down": code = KeyEvent.KEYCODE_DPAD_DOWN; break;
+                        case "left": code = KeyEvent.KEYCODE_DPAD_LEFT; break;
+                        case "right": code = KeyEvent.KEYCODE_DPAD_RIGHT; break;
+                        case "ok": code = KeyEvent.KEYCODE_DPAD_CENTER; break;
+                        case "back": code = KeyEvent.KEYCODE_BACK; break;
+                        case "playpause": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+                        default: return;
+                    }
+                    dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+                    dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+                });
+            }
+
+            @Override public String getStatusJson() {
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("tab", selected);
+                    String acctName = shortAccountLabel();
+                    o.put("account", "切号".equals(acctName) ? "" : acctName);
+                    if (selected == TAB_FEED && feed != null && feed.current() != null) {
+                        Aweme cur = feed.current();
+                        o.put("playing", feed.isCurrentPlaying());
+                        String t = (cur.desc == null || cur.desc.trim().isEmpty()) ? "正在播放推荐视频" : cur.desc.trim();
+                        o.put("title", t);
+                        o.put("sub", "@" + (cur.authorName == null ? "抖音作者" : cur.authorName)
+                                + (cur.userDigged == 1 ? " · 已点赞" : "")
+                                + (cur.userCollected == 1 ? " · 已收藏" : ""));
+                    } else {
+                        o.put("playing", selected == TAB_LIVE);
+                        o.put("title", "当前页面：" + TAB_NAMES[Math.max(0, Math.min(TAB_NAMES.length - 1, selected))]);
+                        o.put("sub", "抖音TV 局域网遥控已连接");
+                    }
+                    org.json.JSONArray arr = new org.json.JSONArray();
+                    String activeId = App.get().accounts().activeAccountId();
+                    for (ink.pengfei.douyin.util.AccountVault.AccountRecord rec : App.get().accounts().list()) {
+                        org.json.JSONObject a = new org.json.JSONObject();
+                        a.put("id", rec.id);
+                        a.put("name", rec.displayName());
+                        a.put("active", rec.id.equals(activeId));
+                        arr.put(a);
+                    }
+                    o.put("accounts", arr);
+                    return o.toString();
+                } catch (Exception e) {
+                    return "{}";
+                }
+            }
+
+            @Override public boolean onSwitchAccount(String accountId) {
+                if (accountId == null || accountId.isEmpty()) return false;
+                ShareActivity.dismissIfOpen();
+                final boolean[] ok = {false};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    try {
+                        if (!isFinishing() && !isDestroyed()) {
+                            ok[0] = App.get().accounts().activateAccount(accountId);
+                            if (ok[0]) {
+                                toast("已切换账号：" + shortAccountLabel());
+                                paintTabs();
+                                refreshFeedAccount();
+                                if (selected != TAB_FEED && pages[selected] != null) {
+                                    pages[selected].onShow();
+                                }
+                            }
+                        }
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+                try { latch.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return ok[0];
+            }
+        });
     }
 }
