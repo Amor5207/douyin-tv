@@ -417,18 +417,12 @@ public final class Ui {
     }
 
     /** 白底圆角品牌图标（充足留白，深浅主题下均保持白底质感）。 */
-    public static android.widget.FrameLayout brandIcon(Context c, int sizeDp) {
-        android.widget.FrameLayout box = new android.widget.FrameLayout(c);
-        float radius = Math.max(10f, Math.round(sizeDp * 0.28f));
-        box.setBackground(round(c, 0xFFFFFFFF, radius));
+    /** 登录页左上角品牌位：直接用软件自己的应用图标，不再套白底方块。 */
+    public static android.widget.ImageView brandIcon(Context c) {
         android.widget.ImageView mark = new android.widget.ImageView(c);
-        mark.setImageResource(ink.pengfei.douyin.R.drawable.brand_mark);
+        mark.setImageResource(ink.pengfei.douyin.R.mipmap.ic_launcher);
         mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        int pad = dp(c, Math.max(3, Math.round(sizeDp * 0.08f)));
-        box.setPadding(pad, pad, pad, pad);
-        box.addView(mark, new android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        return box;
+        return mark;
     }
 
     /** 「抖音TV」字标：TV 两个字使用标志绿强调。 */

@@ -446,7 +446,7 @@ public class VideoPage extends FrameLayout {
         int textBlockW = Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)) + Ui.dp(c, 28);
 
         // 第一行：创作者名（只有文字，不带头像），比标题大一号
-        author = Ui.text(c, "", 15f, 0xF2FFFFFF, false);
+        author = Ui.text(c, "", 15f, 0xF2FFFFFF, true);
         author.setSingleLine(true);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ui.shadowText(author);

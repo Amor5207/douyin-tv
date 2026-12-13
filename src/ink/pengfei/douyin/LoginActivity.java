@@ -244,7 +244,7 @@ public class LoginActivity extends Activity {
         LinearLayout brand = Ui.row(this);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         int logoSize = narrow ? 28 : 36;
-        brand.addView(Ui.brandIcon(this, logoSize), Ui.lp(Ui.dp(this, logoSize), Ui.dp(this, logoSize)));
+        brand.addView(Ui.brandIcon(this), Ui.lp(Ui.dp(this, logoSize), Ui.dp(this, logoSize)));
         TextView dou = Ui.wordmark(this, narrow ? 17 : 20);
         LinearLayout.LayoutParams dl = Ui.lp(-2, -2);
         dl.leftMargin = Ui.dp(this, narrow ? 8 : 12);
@@ -1206,11 +1206,8 @@ public class LoginActivity extends Activity {
             hideMfaForm(true);
             return;
         }
-        if (!App.get().api().loggedIn()) {
-            finishAffinity();
-            return;
-        }
-        super.onBackPressed();
+        // 未登录时按返回留在本页：登录页是栈底，finish 会把整个应用一起退掉
+        if (App.get().api().loggedIn()) super.onBackPressed();
     }
 
     private void fail(String message) {
