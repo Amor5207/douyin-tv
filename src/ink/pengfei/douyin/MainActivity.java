@@ -475,10 +475,7 @@ public class MainActivity extends Activity implements FeedView.Host {
                 if (index == TAB_FEED) showFeed();
                 else if (index == TAB_FOLLOW) showFollow();
                 else showPage(index);
-                // 游客可先刷推荐；只有进入「我的」且未登录时才拉起登录页
-                if (index == TAB_ME && !App.get().api().loggedIn()) {
-                    handler.post(this::openLogin);
-                }
+                // 游客可以随便逛：未登录不拦「我的」和「关注」，登录入口在页面里
             }
             dockOpen = !enterContent;
             if (index == TAB_FEED && !feed.items().isEmpty()) {
@@ -558,8 +555,6 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (!App.get().api().loggedIn()) {
             f.clearItems();
             f.flash("登录后才能看到关注的人");
-            // 和「我的」一致：未登录直接拉登录页，扫码完回到这里会自动重拉
-            handler.post(this::openLogin);
             return;
         }
         if (f.items().isEmpty()) {
