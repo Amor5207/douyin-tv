@@ -120,7 +120,8 @@ public class VideoPage extends FrameLayout {
     private final IconView centerToggleIcon;
     private final TextView author;
     private final TextView desc;
-    private final TextView meta;
+    /** 作者名后面的清晰度角标（4K / 1080P），按作品自带宽高推导，没有就不显示。 */
+    private final TextView qualityBadge;
     private final Ui.IconButton diggLabel;
     private final Ui.IconButton authorLabel;
     private final Ui.IconButton shareLabel;
@@ -446,12 +447,24 @@ public class VideoPage extends FrameLayout {
         // 文字可用宽度：屏宽 40%（不含左右内边距）
         int textBlockW = Math.max(Ui.dp(c, 180), Math.round(screenWidth * 0.40f)) + Ui.dp(c, 28);
 
-        // 第一行：创作者名（只有文字，不带头像），比标题大一号
-        author = Ui.text(c, "", 15f, 0xF2FFFFFF, false);
+        // 第一行：@创作者名（粗体）+ 清晰度角标，跟抖音一样收在一行里
+        LinearLayout authorRow = Ui.row(c);
+        authorRow.setGravity(Gravity.CENTER_VERTICAL);
+        author = Ui.text(c, "", 17.5f, 0xFFFFFFFF, true);
         author.setSingleLine(true);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Ui.shadowText(author);
-        bottomText.addView(author, Ui.lp(-1, -2));
+        author.setIncludeFontPadding(false);
+        author.setShadowLayer(Ui.dp(c, 4), 0, Ui.dp(c, 1.5f), 0xB3000000);
+        // 占满剩余宽度：名字太长时先省略名字，角标始终留着
+        authorRow.addView(author, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        qualityBadge = Ui.text(c, "", 10.5f, 0xF2FFFFFF, true);
+        qualityBadge.setIncludeFontPadding(false);
+        qualityBadge.setPadding(Ui.dp(c, 6), Ui.dp(c, 2), Ui.dp(c, 6), Ui.dp(c, 2));
+        qualityBadge.setBackground(Ui.roundStroke(c, 0x38000000, 5, 0x55FFFFFF, 0.8f));
+        qualityBadge.setVisibility(GONE);
+        authorRow.addView(qualityBadge, Ui.margin(-2, -2, Ui.dp(c, 9), 0, 0, 0));
+        bottomText.addView(authorRow, Ui.lp(-1, -2));
 
         // 第二行：标题，最多两行
         desc = Ui.text(c, "", 13f, 0xCCFFFFFF, false);
@@ -463,9 +476,6 @@ public class VideoPage extends FrameLayout {
         bottomText.addView(desc, Ui.margin(-1, -2, 0, Ui.dp(c, 8), 0, 0));
 
         // 第三行：播放时间（合集信息接在时间后面，不另占一行）
-        meta = Ui.text(c, "", 11f, 0x94FFFFFF, false);
-        Ui.shadowMeta(meta);
-        meta.setVisibility(GONE);
         time = Ui.text(c, "00:00 / 00:00", 11f, 0xA6FFFFFF, false);
         ink.pengfei.douyin.compat.Compat.fontFeature(time, "tnum");
         time.setSingleLine(true);
@@ -1565,6 +1575,16 @@ public class VideoPage extends FrameLayout {
         flashSeek();
     }
 
+    /** 清晰度角标：只用作品已有的宽高推导，不额外加接口字段；720P 及以下不显示。 */
+    private static String resolutionBadge(Aweme a) {
+        if (a == null || a.videoWidth <= 0 || a.videoHeight <= 0) return "";
+        int shortSide = Math.min(a.videoWidth, a.videoHeight);
+        int longSide = Math.max(a.videoWidth, a.videoHeight);
+        if (shortSide >= 2000 || longSide >= 3600) return "4K";
+        if (shortSide >= 1060 || longSide >= 1900) return "1080P";
+        return "";
+    }
+
     public synchronized void setAweme(Aweme a, boolean autoPlay) {
         // 换片了就把起播静默期的等待作废，避免旧的回调把新片按静默规则拖住
         if (quietActive) {
@@ -1604,14 +1624,15 @@ public class VideoPage extends FrameLayout {
         applyChromeVisibilityNow(Ui.hasTouch(getContext()), false);
         hideLoadingSpinner();
         fitMedia(videoW, videoH);
-        desc.setText(a == null ? "" : a.desc);
-        // 第一行是创作者名，第二行才是标题
+        desc.setText(a == null || a.desc == null ? "" : a.desc.trim());
+        desc.setVisibility(desc.getText().length() == 0 ? GONE : VISIBLE);
+        // 第一行是创作者名 + 清晰度角标，第二行才是标题
         author.setText(a == null || a.authorName == null || a.authorName.trim().isEmpty()
                 ? "@抖音作者" : "@" + a.authorName.trim());
         author.setVisibility(VISIBLE);
-        // 副标题只留播放时间
-        meta.setText("");
-        meta.setVisibility(GONE);
+        String badge = resolutionBadge(a);
+        qualityBadge.setText(badge);
+        qualityBadge.setVisibility(badge.isEmpty() ? GONE : VISIBLE);
         setDigg(a == null ? 0 : a.diggCount, liked);
         if (authorLabel != null) {
             String authorName = a == null || a.authorName == null ? "" : a.authorName.trim();
