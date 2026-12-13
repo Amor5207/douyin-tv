@@ -36,7 +36,7 @@ public class PosterCard extends LinearLayout {
         cardW = Ui.dp(c, widthDp);
         cardH = Ui.dp(c, heightDp);
 
-        frame = new RoundFrame(c, 12);
+        frame = new RoundFrame(c, 14);
         frame.setBackgroundColor(Ui.SKELETON);
         addView(frame, new LinearLayout.LayoutParams(cardW, cardH));
 
@@ -53,7 +53,7 @@ public class PosterCard extends LinearLayout {
         View gradient = new View(c);
         gradient.setBackground(Ui.scrimBottom(c));
         FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 52));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 68));
         gp.gravity = Gravity.BOTTOM;
         frame.addView(gradient, gp);
 
@@ -72,11 +72,11 @@ public class PosterCard extends LinearLayout {
 
         setFocusable(true);
         setOnFocusChangeListener((v, hasFocus) -> {
-            frame.setRing(hasFocus, Ui.FOCUS_RING, 3f);
+            frame.setRing(hasFocus, Ui.FOCUS_RING, 2.5f);
             titleView.setTextColor(hasFocus ? Ui.TEXT : Ui.TEXT_2);
             titleView.setTypeface(null, hasFocus ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            titleView.setAlpha(hasFocus ? 1f : .92f);
-            Ui.focus(v);
+            titleView.setAlpha(hasFocus ? 1f : .88f);
+            Ui.focusCard(v, hasFocus);
         });
     }
 

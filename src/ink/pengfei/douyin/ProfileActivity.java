@@ -154,12 +154,35 @@ public class ProfileActivity extends Activity {
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         LiveRoom live = (LiveRoom) getIntent().getSerializableExtra(LIVE_ROOM);
+        final String displayNick = p != null && p.nickname != null && !p.nickname.isEmpty()
+                ? p.nickname : (fallbackName == null || fallbackName.isEmpty() ? "作者" : fallbackName);
+        final boolean[] followed = {App.get().api().isFollowed(
+                secUid, p != null && (p.followStatus == 1 || p.followStatus == 2))};
+        final TextView followBtn = Ui.action(this,
+                followed[0] ? "已关注" : "关注",
+                followed[0] ? IconView.CHECK : IconView.PLUS,
+                !followed[0]);
+        followBtn.setOnClickListener(v -> {
+            final boolean target = !followed[0];
+            followed[0] = target;
+            followBtn.setText(target ? "已关注" : "关注");
+            Async.run(() -> App.get().api().follow(secUid, null, target), (ok, err) -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!Boolean.TRUE.equals(ok)) {
+                    followed[0] = !target;
+                    followBtn.setText(!target ? "已关注" : "关注");
+                    String reason = App.get().api().lastFollowError();
+                    Ui.notice(content, reason.isEmpty() ? "操作失败" : reason);
+                } else {
+                    Ui.notice(content, target ? ("已关注 " + displayNick) : ("已取消关注 " + displayNick));
+                }
+            });
+        });
+        top.addView(followBtn);
         if (live != null) {
             TextView watchLive = Ui.action(this, "看直播", IconView.LIVE, false);
             watchLive.setOnClickListener(v -> LiveRoomActivity.open(this, live));
-            top.addView(watchLive);
-        } else {
-            top.addView(Ui.text(this, "作者主页", 12, Ui.TEXT_3, false));
+            top.addView(watchLive, Ui.margin(-2, -2, Ui.dp(this, 10), 0, 0, 0));
         }
         col.addView(top, Ui.margin(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 18));

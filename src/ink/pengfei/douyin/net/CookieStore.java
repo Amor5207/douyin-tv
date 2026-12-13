@@ -3,6 +3,8 @@ package ink.pengfei.douyin.net;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONObject;
+
 import java.net.URL;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -141,15 +143,80 @@ public final class CookieStore {
     }
 
     public synchronized void clear() {
+        clearInternal(false);
+    }
+
+    /** 添加新账号前清空当前活跃 Jar 并轮换 EC 密钥对，确保新旧账号的 TicketGuard 私钥互不覆盖。 */
+    public synchronized void clearForNewAccount() {
+        clearInternal(true);
+    }
+
+    private synchronized void clearInternal(boolean rotateEcKey) {
         map.clear();
-        prefs.edit()
+        SharedPreferences.Editor ed = prefs.edit()
                 .remove("jar")
                 .remove("ticket_guard")
                 .remove("invalid_session")
                 .remove("web_bootstrap_ms")
                 .remove("ttwid_ms")
-                .remove("ms_captured")
-                .apply();
+                .remove("ms_captured");
+        if (rotateEcKey) ed.remove("ec_key");
+        ed.apply();
+    }
+
+    /** 导出当前账号的完整免密登录凭证快照（含 Cookie Jar、TicketGuard 票据与绑定的 ECDSA 密钥对）。 */
+    public synchronized JSONObject exportSnapshot() {
+        JSONObject snap = new JSONObject();
+        try {
+            snap.put("jar", formatJarInternal());
+            String tg = prefs.getString("ticket_guard", null);
+            if (tg != null && !tg.isEmpty()) snap.put("ticket_guard", tg);
+            String ec = prefs.getString("ec_key", null);
+            if (ec != null && !ec.isEmpty()) snap.put("ec_key", ec);
+            String inv = prefs.getString("invalid_session", null);
+            if (inv != null && !inv.isEmpty()) snap.put("invalid_session", inv);
+            snap.put("web_bootstrap_ms", prefs.getLong("web_bootstrap_ms", 0L));
+            snap.put("ttwid_ms", prefs.getLong("ttwid_ms", 0L));
+            snap.put("ms_captured", prefs.getBoolean("ms_captured", false));
+        } catch (Exception ignored) {}
+        return snap;
+    }
+
+    /** 从账号快照无损恢复完整免密登录态。 */
+    public synchronized void importSnapshot(JSONObject snap) {
+        map.clear();
+        if (snap == null) {
+            clearInternal(true);
+            return;
+        }
+        String raw = snap.optString("jar", "");
+        if (!raw.isEmpty()) {
+            for (String part : raw.split(";;")) {
+                int i = part.indexOf('=');
+                if (i > 0) map.put(part.substring(0, i), part.substring(i + 1));
+            }
+        }
+        String tg = snap.optString("ticket_guard", "");
+        String ec = snap.optString("ec_key", "");
+        String inv = snap.optString("invalid_session", "");
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString("jar", formatJarInternal());
+        if (tg.isEmpty()) ed.remove("ticket_guard"); else ed.putString("ticket_guard", tg);
+        if (ec.isEmpty()) ed.remove("ec_key"); else ed.putString("ec_key", ec);
+        if (inv.isEmpty()) ed.remove("invalid_session"); else ed.putString("invalid_session", inv);
+        ed.putLong("web_bootstrap_ms", snap.optLong("web_bootstrap_ms", 0L));
+        ed.putLong("ttwid_ms", snap.optLong("ttwid_ms", 0L));
+        ed.putBoolean("ms_captured", snap.optBoolean("ms_captured", false));
+        ed.apply();
+    }
+
+    private String formatJarInternal() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : map.entrySet()) {
+            if (sb.length() > 0) sb.append(";;");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
     }
 
     private static String extractHost(String urlOrHost) {
@@ -220,11 +287,6 @@ public final class CookieStore {
     }
 
     private void save() {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : map.entrySet()) {
-            if (sb.length() > 0) sb.append(";;");
-            sb.append(e.getKey()).append('=').append(e.getValue());
-        }
-        prefs.edit().putString("jar", sb.toString()).apply();
+        prefs.edit().putString("jar", formatJarInternal()).apply();
     }
 }

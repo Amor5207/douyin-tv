@@ -1,6 +1,7 @@
 package ink.pengfei.douyin.net;
 
 import ink.pengfei.douyin.model.Aweme;
+import ink.pengfei.douyin.model.CommentItem;
 import ink.pengfei.douyin.model.Friend;
 import ink.pengfei.douyin.model.LiveRoom;
 import ink.pengfei.douyin.model.UserProfile;
@@ -40,8 +41,20 @@ public final class DouyinApi {
     private final java.util.concurrent.atomic.AtomicLong likeRevision = new java.util.concurrent.atomic.AtomicLong();
     private final Map<String, Boolean> likedInSession =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong collectRevision = new java.util.concurrent.atomic.AtomicLong();
+    private final Map<String, Boolean> collectedInSession =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String lastLikeError = "";
     private volatile boolean lastLikeAuthError = false;
+    private volatile String lastCollectError = "";
+    private volatile boolean lastCollectAuthError = false;
+    private final java.util.concurrent.atomic.AtomicLong followRevision = new java.util.concurrent.atomic.AtomicLong();
+    private final Map<String, Boolean> followedInSession =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile String lastFollowError = "";
+    private volatile boolean lastFollowAuthError = false;
+    private final Object feedPaceLock = new Object();
+    private long lastFeedReqAt = 0L;
     private final Set<String> reportedWatchIds = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Object watchReportLock = new Object();
     private volatile boolean watchReportDisabled = false;
@@ -49,13 +62,27 @@ public final class DouyinApi {
     private String watchReportSessionId;
     private int watchReportSessionVersion;
     private int refreshIndex = 1;
+    private final java.util.LinkedHashSet<String> recentGids = new java.util.LinkedHashSet<>();
+    private final Object liveOffsetLock = new Object();
     private int liveFeedOffset = 0;
     private int liveFollowOffset = 0;
+    private volatile String cachedCsrfToken = "";
+    private volatile long cachedCsrfAt = 0L;
+    private volatile int cachedCsrfSession = -1;
     private volatile long initializedAt;
     private final java.util.concurrent.locks.ReentrantLock bootstrapLock =
             new java.util.concurrent.locks.ReentrantLock();
     private volatile JSONObject cachedSelfUser;
     private volatile long selfUserAt;
+    private volatile boolean addingAccount;
+
+    public boolean isAddingAccount() {
+        return addingAccount;
+    }
+
+    public void setAddingAccount(boolean value) {
+        addingAccount = value;
+    }
 
     public DouyinApi(CookieStore cookies) {
         this.cookies = cookies;
@@ -289,12 +316,20 @@ public final class DouyinApi {
     }
 
     private static final Object SEARCH_LOCK = new Object();
-    /** 搜索是风控最敏感的接口：两次请求至少间隔 2.5 秒，触发 verify_check 后本轮静默 90 秒。 */
-    private static final long SEARCH_MIN_GAP_MS = 2500L;
-    private static final long SEARCH_BLOCK_MS = 90_000L;
-    private static final long SEARCH_CACHE_MS = 120_000L;
+    /** 搜索是风控最敏感的接口：3.2~4.4 秒拟人间隔 + 10 分钟本地缓存 + 命中风控立即熔断冷却。 */
+    private static final long SEARCH_MIN_GAP_MS = 3200L;
+    private static final long SEARCH_JITTER_MS = 1200L;
+    private static final long SEARCH_CACHE_MS = 600_000L;
     private static long searchLastAt;
     private static long searchBlockedUntil;
+    private static int searchBlockStreak;
+
+    public long searchCooldownRemainingSec() {
+        synchronized (SEARCH_LOCK) {
+            long rem = searchBlockedUntil - System.currentTimeMillis();
+            return rem > 0 ? Math.max(1L, (rem + 999L) / 1000L) : 0L;
+        }
+    }
 
     private static final class CachedSearch {
         final SearchPageResult result;
@@ -307,9 +342,9 @@ public final class DouyinApi {
     }
 
     private static final LinkedHashMap<String, CachedSearch> SEARCH_CACHE =
-            new LinkedHashMap<String, CachedSearch>(8, 0.75f, true) {
+            new LinkedHashMap<String, CachedSearch>(16, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, CachedSearch> eldest) {
-                    return size() > 12;
+                    return size() > 24;
                 }
             };
 
@@ -321,18 +356,18 @@ public final class DouyinApi {
         if (kw.isEmpty()) return res;
         bootstrap();
 
-        final String cacheKey = kw + "|" + offset + "|" + (searchId == null ? "" : searchId);
+        final String cacheKey = (loggedIn() ? "u:" : "g:") + kw + "|" + offset + "|" + (searchId == null ? "" : searchId);
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
-            if (now < searchBlockedUntil) {
-                // 上一轮已经触发过 verify_check，冷却期内不再打接口，避免越试越黑。
-                res.verificationRequired = true;
-                res.debugNote = "cooldown remaining=" + ((searchBlockedUntil - now) / 1000) + "s";
-                return res;
-            }
             CachedSearch cached = SEARCH_CACHE.get(cacheKey);
             if (cached != null && now - cached.at < SEARCH_CACHE_MS) return cached.result;
-            long wait = searchLastAt + SEARCH_MIN_GAP_MS - now;
+            if (now < searchBlockedUntil) {
+                res.verificationRequired = true;
+                res.debugNote = "风控冷却中，剩余 " + Math.max(1L, (searchBlockedUntil - now + 999L) / 1000L) + " 秒";
+                return res;
+            }
+            long jitter = (long) (Math.random() * SEARCH_JITTER_MS);
+            long wait = searchLastAt + SEARCH_MIN_GAP_MS + jitter - now;
             if (wait > 0) {
                 try {
                     Thread.sleep(wait);
@@ -343,29 +378,68 @@ public final class DouyinApi {
             searchLastAt = System.currentTimeMillis();
         }
 
-        // Primary: general/search/single with aweme_video_web, ticket-guard headers like the web client.
-        if (querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_video_web", "tab_search",
-                kw, offset, searchId, backtrace, HOST + "/search", true, res)) {
-            rememberSearchResult(cacheKey, res);
-            return res;
-        }
-        // Fallback: search/item endpoint if not blocked by verify_check
-        if (offset == 0 && res.items.isEmpty() && !res.verificationRequired) {
-            querySearchEndpoint("/aweme/v1/web/search/item/", "aweme_video_web", "tab_search",
-                    kw, offset, searchId, backtrace, HOST + "/search/" + Http.enc(kw) + "?type=video", true, res);
-        }
+        String encodedKw = Http.enc(kw);
+
+        // 实测确认：登录态携带 bd-ticket-guard + dTrait 走 general/search/single 最稳；
+        // search/item 垂类接口极易直接触发 X-Vc-Bdturing-Parameters 滑块，不再混打。
+        querySearchEndpoint("/aweme/v1/web/general/search/single/", "aweme_general", "normal_search",
+                kw, offset, searchId, backtrace,
+                HOST + "/search/" + encodedKw + "?type=general", true, res);
         rememberSearchResult(cacheKey, res);
         return res;
+    }
+
+    /** 实时抖音热搜榜（免风控，用于搜索页推荐词展示）。 */
+    public List<String> hotSearchWords(int limit) {
+        List<String> out = new ArrayList<>();
+        try {
+            bootstrap();
+            Map<String, String> p = base();
+            p.put("detail_list", "1");
+            p.put("source", "6");
+            Http.Resp r = getJson(HOST, "/aweme/v1/web/hot/search/list/", p, HOST + "/", false);
+            JSONObject o = json(r);
+            if (o == null) return out;
+            JSONObject data = o.optJSONObject("data");
+            JSONArray list = data != null ? data.optJSONArray("word_list") : o.optJSONArray("word_list");
+            if (list == null) return out;
+            for (int i = 0; i < list.length() && out.size() < limit; i++) {
+                JSONObject row = list.optJSONObject(i);
+                if (row == null) continue;
+                String w = row.optString("word", "").trim();
+                if (!w.isEmpty() && w.length() <= 14) out.add(w);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private void sleepQuietly(long ms) {
+        if (ms <= 0) return;
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void rotateVerifyFp() {
+        String freshFp = verifyFp();
+        cookies.put("s_v_web_id", freshFp);
     }
 
     private void rememberSearchResult(String cacheKey, SearchPageResult res) {
         synchronized (SEARCH_LOCK) {
             long now = System.currentTimeMillis();
             if (res.verificationRequired) {
-                searchBlockedUntil = now + SEARCH_BLOCK_MS;
-                SEARCH_CACHE.clear();
-                Diag.w("search", "verify_check, cooldown " + (SEARCH_BLOCK_MS / 1000) + "s");
+                searchBlockStreak = Math.min(searchBlockStreak + 1, 3);
+                long cooldown = searchBlockStreak * 60_000L; // 60s -> 120s -> 180s
+                searchBlockedUntil = now + cooldown;
+                // 登录态保持 s_v_web_id 指纹稳定，避免与 sessionid / ticket-guard 失配；仅游客态轮换
+                if (!loggedIn()) rotateVerifyFp();
+                Diag.w("search", "risk-control triggered, cooldown " + (cooldown / 1000L) + "s (" + res.debugNote + ")");
             } else if (!res.items.isEmpty()) {
+                searchBlockStreak = 0;
                 SEARCH_CACHE.put(cacheKey, new CachedSearch(res));
             }
         }
@@ -383,26 +457,60 @@ public final class DouyinApi {
         p.put("is_filter_search", "0");
         p.put("from_group_id", "");
         p.put("offset", String.valueOf(Math.max(0, offset)));
-        p.put("count", "20");
-        p.put("need_filter_settings", "0");
+        p.put("count", "12");
+        p.put("need_filter_settings", offset == 0 ? "1" : "0");
         p.put("list_type", "single");
         p.put("disable_rs", "0");
+        p.put("sort_type", "0");
+        p.put("publish_time", "0");
+        if ("aweme_general".equals(channel)) {
+            p.put("pc_search_top_1_params", "{\"enable_ai_search_top_1\":1}");
+        }
+        String fp = cookies.get("s_v_web_id");
+        if (fp == null || fp.isEmpty()) {
+            fp = verifyFp();
+            cookies.put("s_v_web_id", fp);
+        }
+        p.put("verifyFp", fp);
+        p.put("fp", fp);
         if (searchId != null && !searchId.isEmpty()) p.put("search_id", searchId);
         if (backtrace != null && !backtrace.isEmpty()) p.put("backtrace", backtrace);
         String ms = cookies.get("msToken");
         if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
 
-        Http.Resp r = getJson(HOST, path, p, referer, argus);
+        Http.Resp r = loggedIn()
+                ? getAuthedJson(HOST, path, p, referer)
+                : getJson(HOST, path, p, referer, argus);
         out.httpStatus = r == null ? -1 : r.status;
+        if (r != null) {
+            String turing = r.header("X-Vc-Bdturing-Parameters");
+            if (r.status == 403 || (turing != null && !turing.isEmpty())) {
+                out.verificationRequired = true;
+                out.debugNote = "waf status=" + r.status;
+                Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
+                return false;
+            }
+            if (r.text == null || r.text.trim().isEmpty()) {
+                // 抖音 Web 搜索静默风控常见返回 HTTP 200 + 空响应体，立刻熔断避免连打触发更长封禁
+                out.verificationRequired = true;
+                out.debugNote = "empty-body status=" + r.status;
+                Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
+                return false;
+            }
+        }
         JSONObject o = json(r);
         if (o == null) {
+            out.verificationRequired = true;
             out.debugNote = "null-json status=" + out.httpStatus;
-            ink.pengfei.douyin.util.Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
+            Diag.w("search", path + " kw=" + keyword + " " + out.debugNote);
             return false;
         }
         JSONObject nilInfo = o.optJSONObject("search_nil_info");
         String nilType = nilInfo == null ? "" : nilInfo.optString("search_nil_type", "");
-        if ("verify_check".equals(nilType)) {
+        int sc = o.optInt("status_code", 0);
+        if ("verify_check".equals(nilType) || "verify_code".equals(nilType)
+                || "risk_control".equals(nilType) || "captcha".equals(nilType)
+                || sc == 2154 || sc == 10000 || sc == 8) {
             out.verificationRequired = true;
         }
         JSONObject biz = o.optJSONObject("business_config");
@@ -441,22 +549,32 @@ public final class DouyinApi {
             for (int i = 0; i < data.length(); i++) {
                 JSONObject row = data.optJSONObject(i);
                 if (row == null) continue;
-                JSONObject info = row.optJSONObject("aweme_info");
-                if (info == null && row.has("aweme_id")) info = row;
-                if (info == null) continue;
-                Aweme a = Aweme.from(info);
-                if (a != null && !a.id.isEmpty() && !a.isAd && !a.images && a.playable() && seen.add(a.id)) {
-                    out.items.add(a);
+                collectSearchAweme(row.optJSONObject("aweme_info"), seen, out.items);
+                if (row.has("aweme_id")) collectSearchAweme(row, seen, out.items);
+                JSONArray nested = row.optJSONArray("aweme_list");
+                if (nested != null) {
+                    for (int j = 0; j < nested.length(); j++) {
+                        collectSearchAweme(nested.optJSONObject(j), seen, out.items);
+                    }
                 }
             }
         }
         int statusCode = o.optInt("status_code", 0);
         String msg = o.optString("status_msg", "");
-        out.debugNote = "sc=" + statusCode + " nil=" + nilType + " raw=" + rawCount
+        out.debugNote = "ch=" + channel + " sc=" + statusCode + " nil=" + nilType + " raw=" + rawCount
                 + " playable=" + out.items.size() + (msg.isEmpty() ? "" : " msg=" + msg);
-        ink.pengfei.douyin.util.Diag.i("search", path + " kw=" + keyword
+        Diag.i("search", path + " kw=" + keyword
                 + " offset=" + offset + " " + out.debugNote + " more=" + out.hasMore);
         return !out.items.isEmpty();
+    }
+
+    private void collectSearchAweme(JSONObject info, java.util.Set<String> seen, List<Aweme> dest) {
+        if (info == null) return;
+        Aweme a = Aweme.from(info);
+        if (a != null && !a.id.isEmpty() && !a.isAd && !a.images && a.playable() && seen.add(a.id)) {
+            applyKnownInteractions(a);
+            dest.add(a);
+        }
     }
 
     public List<Aweme> feed(int count) throws IOException {
@@ -473,14 +591,78 @@ public final class DouyinApi {
         return next;
     }
 
+    public void rememberRecentGid(String awemeId) {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return;
+        synchronized (recentGids) {
+            recentGids.remove(awemeId);
+            recentGids.add(awemeId);
+            while (recentGids.size() > 30) {
+                java.util.Iterator<String> it = recentGids.iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    public void seedRecentGids(java.util.Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        for (String id : ids) rememberRecentGid(id);
+    }
+
+    private String formatRecentGids(int maxCount) {
+        synchronized (recentGids) {
+            if (recentGids.isEmpty() || maxCount <= 0) return "";
+            List<String> list = new ArrayList<>(recentGids);
+            int from = Math.max(0, list.size() - maxCount);
+            StringBuilder sb = new StringBuilder();
+            for (int i = from; i < list.size(); i++) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(list.get(i));
+            }
+            return sb.toString();
+        }
+    }
+
+    private static long normalizeCreateTimeMs(long raw) {
+        if (raw <= 0L) return 0L;
+        return raw < 10_000_000_000L ? raw * 1000L : raw;
+    }
+
+    private static boolean isOlderThanCutoff(Aweme a, long minCreateMs) {
+        if (minCreateMs <= 0L || a == null || a.createTime <= 0L) return false;
+        return normalizeCreateTimeMs(a.createTime) < minCreateMs;
+    }
+
     public List<Aweme> feed(int count, Set<String> excludeIds, boolean firstPage,
                             FeedRefreshIndex refreshIndices) throws IOException {
+        synchronized (feedPaceLock) {
+            long now = System.currentTimeMillis();
+            long minGap = 650L + (long) (Math.random() * 300L);
+            long wait = lastFeedReqAt + minGap - now;
+            if (wait > 0 && wait < 2000L) sleepQuietly(wait);
+            lastFeedReqAt = System.currentTimeMillis();
+        }
         bootstrap();
         List<Aweme> out = new ArrayList<>();
+        List<Aweme> unseenOlderFallback = new ArrayList<>();
         List<Aweme> lastPlayableFallback = Collections.emptyList();
         Set<String> batchSeen = new HashSet<>();
-        int reqCount = Math.max(count, 16);
-        for (int attempt = 0; attempt < 4 && out.size() < Math.min(count, 6); attempt++) {
+        int reqCount = Math.max(count, 18);
+        int targetMin = Math.min(count, 6);
+        int maxAgeDays = 0;
+        if (ink.pengfei.douyin.App.get() != null && ink.pengfei.douyin.App.get().store() != null) {
+            maxAgeDays = ink.pengfei.douyin.App.get().store().feedMaxAgeDays();
+        }
+        long minCreateMs = maxAgeDays > 0
+                ? (System.currentTimeMillis() - maxAgeDays * 86_400_000L) : 0L;
+        int maxAttempts = minCreateMs > 0L ? 6 : 8;
+
+        for (int attempt = 0; attempt < maxAttempts && out.size() < targetMin; attempt++) {
+            if (!firstPage && attempt >= 5 && !out.isEmpty()) break;
+            if (minCreateMs > 0L && attempt >= 3 && out.size() >= 3) break;
+            if (attempt >= 3) {
+                android.os.SystemClock.sleep(100L);
+            }
             int refreshIdx = refreshIndices.next();
             String pullType = firstPage && attempt == 0 ? "0" : "2";
             Map<String, String> p = base();
@@ -495,54 +677,87 @@ public final class DouyinApi {
             p.put("pull_type", pullType);
             p.put("tag_id", "");
             p.put("music_id", "");
+            p.put("aweme_pc_rec_raw_data",
+                    "{\"is_client\":false,\"ff_danmaku_status\":1,\"danmaku_switch_status\":1,\"is_auto_play\":1,\"is_full_screen\":1}");
+            String gids = formatRecentGids(20);
+            if (!gids.isEmpty()) p.put("recent_gid", gids);
+            String svid = ensureVerifyFp();
+            p.put("verifyFp", svid);
+            p.put("fp", svid);
             p.put("msToken", cookies.get("msToken"));
             String attemptInfo = "attempt=" + (attempt + 1) + " pullType=" + pullType
                     + " refreshIdx=" + refreshIdx;
-            JSONObject o;
+            JSONObject o = null;
+            boolean usedAuthed = false;
             try {
-                o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
+                if (loggedIn()) {
+                    o = json(getAuthedJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1"));
+                    if (o != null && o.optJSONArray("aweme_list") != null
+                            && o.optJSONArray("aweme_list").length() > 0) {
+                        usedAuthed = true;
+                    } else {
+                        o = null;
+                    }
+                }
+                if (o == null) {
+                    o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/?recommend=1", true));
+                }
+                if (o == null) {
+                    o = json(getJson(HOST, "/aweme/v1/web/tab/feed/", p, HOST + "/", false));
+                }
             } catch (IOException e) {
-                Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 fresh=0 error="
+                Diag.i("feed", attemptInfo + " raw=0 filteredDup=0 filteredOld=0 fresh=0 error="
                         + e.getClass().getSimpleName());
-                if (out.isEmpty() && (!firstPage || lastPlayableFallback.isEmpty())) throw e;
+                if (out.isEmpty() && unseenOlderFallback.isEmpty()
+                        && (!firstPage || lastPlayableFallback.isEmpty())) {
+                    throw e;
+                }
                 break;
             }
             JSONArray arr = o == null ? null : o.optJSONArray("aweme_list");
             int raw = arr == null ? 0 : arr.length();
             int filteredDup = 0;
+            int filteredOld = 0;
             int before = out.size();
             List<Aweme> playable = new ArrayList<>();
             Set<String> responseIds = new HashSet<>();
             for (Aweme a : Aweme.list(arr)) {
                 if (!a.playable() || a.images) continue;
                 if (responseIds.add(a.id)) playable.add(a);
+                rememberRecentGid(a.id);
                 if (!batchSeen.add(a.id) || (excludeIds != null && excludeIds.contains(a.id))) {
                     filteredDup++;
+                } else if (isOlderThanCutoff(a, minCreateMs)) {
+                    filteredOld++;
+                    unseenOlderFallback.add(a);
                 } else {
                     out.add(a);
                 }
             }
             if (!playable.isEmpty()) lastPlayableFallback = playable;
-            Diag.i("feed", attemptInfo + " raw=" + raw + " filteredDup=" + filteredDup
+            Diag.i("feed", attemptInfo + " authed=" + usedAuthed + " raw=" + raw
+                    + " filteredDup=" + filteredDup + " filteredOld=" + filteredOld
                     + " fresh=" + (out.size() - before));
             if (raw == 0) break;
         }
+        if (out.isEmpty() && !unseenOlderFallback.isEmpty()) {
+            Collections.sort(unseenOlderFallback, (a, b) ->
+                    Long.compare(normalizeCreateTimeMs(b.createTime), normalizeCreateTimeMs(a.createTime)));
+            int take = Math.min(3, unseenOlderFallback.size());
+            Diag.w("feed", "no items within " + maxAgeDays + "d across attempts, taking "
+                    + take + " newest unseen fallback items");
+            return new ArrayList<>(unseenOlderFallback.subList(0, take));
+        }
         if (firstPage && out.isEmpty() && !lastPlayableFallback.isEmpty()) {
-            Diag.w("feed", "all items filtered by seen cache, falling back to raw=" + lastPlayableFallback.size());
-            return lastPlayableFallback;
+            // 极端兜底：全部命中已看时只取 1 条垫底并立刻触发后续续页，绝不再把整批重复旧视频塞进列表
+            Diag.w("feed", "all attempts filtered by seen cache, single fallback from raw=" + lastPlayableFallback.size());
+            return Collections.singletonList(lastPlayableFallback.get(0));
         }
         return out;
     }
 
     public List<LiveRoom> liveFeed(int count) throws IOException {
-        Map<String, String> p = liveParams();
-        p.put("count", String.valueOf(count));
-        p.put("offset", String.valueOf(liveFeedOffset));
-        JSONObject o = json(getJson(LIVE_HOST, "/webcast/feed/", p, LIVE_HOST + "/", false));
-        if (o == null) return new ArrayList<>();
-        List<LiveRoom> rooms = LiveRoom.list(o.optJSONArray("data"));
-        liveFeedOffset += rooms.size();
-        return rooms;
+        return liveList("/webcast/feed/", count, true);
     }
 
     public List<LiveRoom> liveFollowing(int count) throws IOException {
@@ -552,8 +767,46 @@ public final class DouyinApi {
     }
 
     public void resetLiveOffsets() {
-        liveFeedOffset = 0;
-        liveFollowOffset = 0;
+        synchronized (liveOffsetLock) {
+            liveFeedOffset = 0;
+            liveFollowOffset = 0;
+        }
+    }
+
+    private List<LiveRoom> liveList(String path, int count, boolean recommend) throws IOException {
+        int currentOffset;
+        synchronized (liveOffsetLock) {
+            currentOffset = recommend ? liveFeedOffset : liveFollowOffset;
+        }
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("aid", "6383");
+        p.put("app_name", "douyin_web");
+        p.put("live_id", "1");
+        p.put("device_platform", "web");
+        p.put("language", "zh-CN");
+        p.put("enter_from", "web_live");
+        p.put("cookie_enabled", "true");
+        p.put("screen_width", "1536");
+        p.put("screen_height", "864");
+        p.put("browser_language", "zh-CN");
+        p.put("browser_platform", "Win32");
+        p.put("browser_name", "Chrome");
+        p.put("browser_version", "131.0.0.0");
+        p.put("webcast_sdk_version", "1.0.14");
+        p.put("count", String.valueOf(count));
+        p.put("offset", String.valueOf(currentOffset));
+        p.put("msToken", cookies.get("msToken"));
+        Http.Resp r = getJson(LIVE_HOST, path, p, LIVE_HOST + "/", false);
+        JSONObject o = json(r);
+        if (o == null) return new ArrayList<>();
+        List<LiveRoom> list = LiveRoom.list(o.optJSONArray("data"));
+        if (!list.isEmpty()) {
+            synchronized (liveOffsetLock) {
+                if (recommend) liveFeedOffset += list.size();
+                else liveFollowOffset += list.size();
+            }
+        }
+        return list;
     }
 
     private Map<String, String> liveParams() {
@@ -744,6 +997,7 @@ public final class DouyinApi {
         return new FollowingPage(authors, next, more && next > 0L && next != maxTime);
     }
 
+
     public UserProfile profile(String secUid) throws IOException {
         Map<String, String> p = base();
         p.put("sec_user_id", secUid);
@@ -787,6 +1041,184 @@ public final class DouyinApi {
         } catch (Exception ignored) {
         }
         return resolveSharePage(awemeId);
+    }
+
+    public static final class DanmakuEntry implements Comparable<DanmakuEntry> {
+        public final String id;
+        public final long offsetMs;
+        public final String text;
+
+        public DanmakuEntry(String id, long offsetMs, String text) {
+            this.id = id == null ? "" : id;
+            this.offsetMs = Math.max(0L, offsetMs);
+            this.text = text == null ? "" : text;
+        }
+
+        @Override
+        public int compareTo(DanmakuEntry other) {
+            return Long.compare(this.offsetMs, other.offsetMs);
+        }
+    }
+
+    public static final class DanmakuSegment {
+        public final long startMs;
+        public final long endMs;
+        public final long total;
+        public final List<DanmakuEntry> entries = new ArrayList<>();
+
+        public DanmakuSegment(long startMs, long endMs, long total) {
+            this.startMs = startMs;
+            this.endMs = endMs;
+            this.total = total;
+        }
+    }
+
+    /**
+     * 拉取抖音原生时间轴弹幕分段（/aweme/v1/web/danmaku/get_v2/，服务端按 32 秒分片返回 offset_time 毫秒时间戳）。
+     * 返回 null 表示请求或解析失败；成功但无弹幕时返回 total=0 的空分段。
+     */
+    public DanmakuSegment danmakuSegment(String awemeId, long durationMs, long startMs, long endMs) {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return null;
+        try {
+            long cleanStart = Math.max(0L, startMs);
+            long cleanDur = Math.max(cleanStart + 32000L, durationMs > 0 ? durationMs : 60000L);
+            long cleanEnd = Math.max(cleanStart + 1000L, Math.min(cleanDur, endMs));
+            Map<String, String> p = base();
+            p.put("app_id", "1128");
+            p.put("format", "json");
+            p.put("group_id", awemeId);
+            p.put("item_id", awemeId);
+            p.put("duration", String.valueOf(cleanDur));
+            p.put("start_time", String.valueOf(cleanStart));
+            p.put("end_time", String.valueOf(cleanEnd));
+            String ms = cookies.get("msToken");
+            if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+            JSONObject o = json(getJson(HOST, "/aweme/v1/web/danmaku/get_v2/", p, HOST + "/video/" + awemeId, false));
+            if (o == null || o.optInt("status_code", -1) != 0) return null;
+            long respStart = o.optLong("start_time", cleanStart);
+            long respEnd = o.optLong("end_time", cleanEnd);
+            long total = o.optLong("total", 0L);
+            DanmakuSegment seg = new DanmakuSegment(respStart, respEnd, total);
+            JSONArray arr = o.optJSONArray("danmaku_list");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item == null || item.optBoolean("is_ad", false)) continue;
+                    String text = item.optString("text", "").trim();
+                    if (text.isEmpty()) continue;
+                    String id = Aweme.optId(item, "danmaku_id");
+                    long offset = item.optLong("offset_time", 0L);
+                    seg.entries.add(new DanmakuEntry(id, offset, text));
+                }
+                Collections.sort(seg.entries);
+            }
+            return seg;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public static final class CommentPage {
+        public final List<CommentItem> items = new ArrayList<>();
+        public final long nextCursor;
+        public final boolean hasMore;
+        public final long total;
+
+        public CommentPage(long nextCursor, boolean hasMore, long total) {
+            this.nextCursor = nextCursor;
+            this.hasMore = hasMore;
+            this.total = total;
+        }
+    }
+
+    /** 分页获取视频一级热门评论列表。 */
+    public CommentPage commentPage(String awemeId, String authorUid, String authorSecUid,
+                                   long cursor, int count) throws IOException {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) {
+            return new CommentPage(0L, false, 0L);
+        }
+        Map<String, String> p = base();
+        p.put("aweme_id", awemeId);
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", String.valueOf(Math.max(10, Math.min(30, count))));
+        p.put("item_type", "0");
+        p.put("insert_ids", "");
+        p.put("whale_cut_token", "");
+        p.put("cut_version", "1");
+        p.put("rcFT", "");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        String ms = cookies.get("msToken");
+        if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+
+        String referer = HOST + "/video/" + awemeId;
+        Http.Resp r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, true);
+        JSONObject o = json(r);
+        if (o == null) {
+            r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, false);
+            o = json(r);
+        }
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            throw new IOException("评论加载失败");
+        }
+        long next = o.optLong("cursor", 0L);
+        boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
+        long total = Math.max(0L, o.optLong("total", 0L));
+        CommentPage page = new CommentPage(next, more, total);
+        JSONArray arr = o.optJSONArray("comments");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
+                if (item != null) page.items.add(item);
+            }
+        }
+        return page;
+    }
+
+    /** 分页获取某条一级评论下的二级回复列表。 */
+    public CommentPage commentReplies(String awemeId, String commentId,
+                                      String authorUid, String authorSecUid,
+                                      long cursor, int count) throws IOException {
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")
+                || commentId == null || !commentId.matches("[0-9]{4,24}")) {
+            return new CommentPage(0L, false, 0L);
+        }
+        Map<String, String> p = base();
+        p.put("item_id", awemeId);
+        p.put("comment_id", commentId);
+        p.put("cut_version", "1");
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", String.valueOf(Math.max(5, Math.min(20, count))));
+        p.put("item_type", "0");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        String ms = cookies.get("msToken");
+        if (ms != null && !ms.isEmpty()) p.put("msToken", ms);
+
+        String referer = HOST + "/video/" + awemeId;
+        Http.Resp r = getJson(HOST, "/aweme/v1/web/comment/list/reply/", p, referer, true);
+        JSONObject o = json(r);
+        if (o == null) {
+            r = getJson(HOST, "/aweme/v1/web/comment/list/reply/", p, referer, false);
+            o = json(r);
+        }
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            throw new IOException("回复加载失败");
+        }
+        long next = o.optLong("cursor", 0L);
+        boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
+        long total = Math.max(0L, o.optLong("total", 0L));
+        CommentPage page = new CommentPage(next, more, total);
+        JSONArray arr = o.optJSONArray("comments");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
+                if (item != null) page.items.add(item);
+            }
+        }
+        return page;
     }
 
     public List<String> comments(String awemeId, int count) {
@@ -1017,12 +1449,292 @@ public final class DouyinApi {
 
     public long likeRevision() { return likeRevision.get(); }
 
-    public void applyKnownLike(Aweme item) {
-        Boolean liked = likedInSession.get(item.id);
-        if (liked != null) item.userDigged = liked ? 1 : 0;
+    public long collectRevision() { return collectRevision.get(); }
+
+    public String lastCollectError() { return lastCollectError; }
+
+    public boolean lastCollectAuthError() { return lastCollectAuthError; }
+
+    public boolean collect(String awemeId, boolean collect) {
+        lastCollectError = "";
+        lastCollectAuthError = false;
+        if (!loggedIn()) {
+            lastCollectAuthError = true;
+            lastCollectError = "请先扫码登录";
+            return false;
+        }
+        if (awemeId == null || !awemeId.matches("[0-9]{6,22}")) return false;
+        try {
+            boolean ok = commitCollect(awemeId, collect, 2);
+            if (ok) {
+                lastCollectError = "";
+                lastCollectAuthError = false;
+                collectedInSession.put(awemeId, collect);
+                collectRevision.incrementAndGet();
+            }
+            return ok;
+        } catch (Exception e) {
+            android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect") + " error " + e);
+            lastCollectError = e.getMessage() == null ? "网络异常" : e.getMessage();
+            return false;
+        }
     }
 
+    private boolean commitCollect(String awemeId, boolean collect, int retriesLeft) throws IOException {
+        Map<String, String> p = base();
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        p.put("msToken", cookies.get("msToken"));
+        String form = Http.query(Http.map(
+                "action", collect ? "1" : "0",
+                "aweme_id", awemeId,
+                "aweme_type", "0"));
+        Http.Resp r = postSignedForm("/aweme/v1/web/aweme/collect/", p, form,
+                HOST + "/?recommend=1", true);
+        JSONObject o = json(r);
+        int code = o == null ? -1 : o.optInt("status_code", -1);
+        boolean ok = o != null && code == 0;
+        String bdt = r.header("X-Vc-Bdturing-Parameters");
+        String tgRes = r.header("Bd-Ticket-Guard-Result");
+        android.util.Log.d("dytv-actions", (collect ? "collect" : "uncollect")
+                + " HTTP " + r.status + ", code=" + code + ", bdt=" + (bdt != null)
+                + ", tg=" + tgRes
+                + ", body=" + (r.text == null ? "null" : r.text.substring(0, Math.min(200, r.text.length()))));
+        if (!ok && retriesLeft > 0 && bdt != null) {
+            cookies.put("s_v_web_id", verifyFp());
+            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
+            return commitCollect(awemeId, collect, retriesLeft - 1);
+        }
+        if (!ok && retriesLeft > 0 && code == 8) {
+            bootstrap(true);
+            return commitCollect(awemeId, collect, retriesLeft - 1);
+        }
+        if (!ok) {
+            if (code == 8) {
+                lastCollectAuthError = true;
+                lastCollectError = "登录会话已失效，请重新扫码";
+            } else if (bdt != null) {
+                lastCollectError = "触发安全验证，请稍后再试";
+            } else if (r.status == 403 || "1104".equals(tgRes)) {
+                lastCollectError = "请求签名校验未通过（" + r.status + "）";
+            } else if (o != null && !o.optString("status_msg").isEmpty()) {
+                lastCollectError = o.optString("status_msg");
+            }
+        }
+        return ok;
+    }
+
+    public void applyKnownLike(Aweme item) {
+        applyKnownInteractions(item);
+    }
+
+    public void applyKnownInteractions(Aweme item) {
+        if (item == null || item.id == null) return;
+        Boolean liked = likedInSession.get(item.id);
+        if (liked != null) {
+            boolean wasLiked = item.userDigged == 1;
+            item.userDigged = liked ? 1 : 0;
+            if (wasLiked != liked) {
+                item.diggCount = Math.max(0L, item.diggCount + (liked ? 1L : -1L));
+            }
+        }
+        Boolean collected = collectedInSession.get(item.id);
+        if (collected != null) {
+            boolean wasCollected = item.userCollected == 1;
+            item.userCollected = collected ? 1 : 0;
+            if (wasCollected != collected) {
+                item.collectCount = Math.max(0L, item.collectCount + (collected ? 1L : -1L));
+            }
+        }
+    }
+
+    public String lastFollowError() { return lastFollowError; }
+    public boolean lastFollowAuthError() { return lastFollowAuthError; }
+    public long followRevision() { return followRevision.get(); }
+
+    public boolean isFollowed(String secUid, boolean fallback) {
+        if (secUid != null && !secUid.isEmpty()) {
+            Boolean cached = followedInSession.get(secUid);
+            if (cached != null) return cached;
+        }
+        return fallback;
+    }
+
+    public boolean follow(String secUid, String uid, boolean follow) {
+        lastFollowError = "";
+        lastFollowAuthError = false;
+        if (!loggedIn()) {
+            lastFollowAuthError = true;
+            lastFollowError = "请先扫码登录";
+            return false;
+        }
+        String cleanSec = secUid == null ? "" : secUid.trim();
+        String cleanUid = uid == null ? "" : uid.trim();
+        if (cleanSec.isEmpty() && cleanUid.isEmpty()) {
+            lastFollowError = "缺少作者标识";
+            return false;
+        }
+        try {
+            boolean ok = commitFollow(cleanSec, cleanUid, follow, 2);
+            if (ok) {
+                lastFollowError = "";
+                lastFollowAuthError = false;
+                if (!cleanSec.isEmpty()) followedInSession.put(cleanSec, follow);
+                followRevision.incrementAndGet();
+            }
+            return ok;
+        } catch (Exception e) {
+            android.util.Log.d("dytv-actions", (follow ? "follow" : "unfollow") + " error " + e);
+            lastFollowError = e.getMessage() == null ? "网络异常" : e.getMessage();
+            return false;
+        }
+    }
+
+    private boolean commitFollow(String secUid, String uid, boolean follow, int retriesLeft) throws IOException {
+        Map<String, String> p = base();
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        p.put("msToken", cookies.get("msToken"));
+        Map<String, String> bodyMap = new LinkedHashMap<>();
+        if (!uid.isEmpty()) bodyMap.put("user_id", uid);
+        if (!secUid.isEmpty()) bodyMap.put("sec_user_id", secUid);
+        bodyMap.put("type", follow ? "1" : "0");
+        bodyMap.put("from", "19");
+        bodyMap.put("from_pre", "0");
+        bodyMap.put("channel_id", "0");
+        String referer = !secUid.isEmpty() ? HOST + "/user/" + Http.enc(secUid) : HOST + "/?recommend=1";
+        Http.Resp r = postSignedForm("/aweme/v1/web/commit/follow/user/", p, Http.query(bodyMap), referer, true);
+        JSONObject o = json(r);
+        int code = o == null ? -1 : o.optInt("status_code", -1);
+        boolean ok = o != null && code == 0;
+        String bdt = r.header("X-Vc-Bdturing-Parameters");
+        String tgRes = r.header("Bd-Ticket-Guard-Result");
+        String tgKey = r.header("Bd-Ticket-Guard-Key-Sign-Result");
+        android.util.Log.d("dytv-actions", (follow ? "follow" : "unfollow")
+                + " HTTP " + r.status + ", code=" + code
+                + ", bdt=" + (bdt != null) + ", tg=" + tgRes + "/" + tgKey
+                + ", hasTicket=" + ticketGuard.hasTicket()
+                + ", body=" + (r.text == null ? "null" : r.text.substring(0, Math.min(200, r.text.length()))));
+        if (!ok && r.status == 403) {
+            Map<String, String> p2 = base();
+            p2.putAll(bodyMap);
+            p2.put("verifyFp", svid);
+            p2.put("fp", svid);
+            p2.put("msToken", cookies.get("msToken"));
+            Http.Resp r2 = postSignedForm("/aweme/v1/web/commit/follow/user/", p2, "", referer, true);
+            JSONObject o2 = json(r2);
+            int code2 = o2 == null ? -1 : o2.optInt("status_code", -1);
+            boolean ok2 = o2 != null && code2 == 0;
+            String bdt2 = r2.header("X-Vc-Bdturing-Parameters");
+            String tgRes2 = r2.header("Bd-Ticket-Guard-Result");
+            String tgKey2 = r2.header("Bd-Ticket-Guard-Key-Sign-Result");
+            android.util.Log.d("dytv-actions", (follow ? "follow-qs" : "unfollow-qs")
+                    + " HTTP " + r2.status + ", code=" + code2
+                    + ", bdt=" + (bdt2 != null) + ", tg=" + tgRes2 + "/" + tgKey2
+                    + ", hasTicket=" + ticketGuard.hasTicket()
+                    + ", body=" + (r2.text == null ? "null" : r2.text.substring(0, Math.min(200, r2.text.length()))));
+            if (ok2 || r2.status != 403) {
+                r = r2;
+                o = o2;
+                code = code2;
+                ok = ok2;
+                bdt = bdt2;
+                tgRes = tgRes2;
+            }
+        }
+        if (!ok && retriesLeft > 0 && bdt != null) {
+            cookies.put("s_v_web_id", verifyFp());
+            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
+            return commitFollow(secUid, uid, follow, retriesLeft - 1);
+        }
+        if (!ok && retriesLeft > 0 && code == 8) {
+            bootstrap(true);
+            return commitFollow(secUid, uid, follow, retriesLeft - 1);
+        }
+        if (!ok) {
+            if (code == 8) {
+                lastFollowAuthError = true;
+                lastFollowError = "登录会话已失效，请重新扫码";
+            } else if (bdt != null) {
+                lastFollowError = "触发安全验证，请稍后再试";
+            } else if ((r.status == 403 || "1104".equals(tgRes)) && !ticketGuard.hasTicket()) {
+                lastFollowAuthError = true;
+                lastFollowError = "当前登录凭证不完整，请到「我的」重新扫码登录";
+            } else if (r.status == 403 || "1104".equals(tgRes)) {
+                lastFollowError = "请求签名校验未通过（" + r.status + "）";
+            } else if (o != null && !o.optString("status_msg").isEmpty()) {
+                lastFollowError = o.optString("status_msg");
+            } else {
+                lastFollowError = "操作失败（" + code + "）";
+            }
+        }
+        return ok;
+    }
+
+    /** 关注页视频流：已关注创作者发布的视频（分页），不可用时回退朋友流。 */
+    public FamiliarPage followFeedPage(long cursor) throws IOException {
+        if (!loggedIn()) throw new IOException("请先扫码登录");
+        Map<String, String> p = base();
+        p.put("cursor", String.valueOf(cursor));
+        p.put("level", "1");
+        p.put("count", "20");
+        p.put("pull_type", cursor == 0 ? "1" : "2");
+        p.put("refresh_type", cursor == 0 ? "1" : "0");
+        p.put("feed_style", "0");
+        p.put("filter_warn", "0");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
+        p.put("msToken", cookies.get("msToken"));
+        try {
+            Http.Resp r = getAuthedJson(HOST, "/aweme/v1/web/follow/feed/", p, HOST + "/follow");
+            JSONObject o = json(r);
+            int sc = o == null ? -1 : o.optInt("status_code", -1);
+            if (o != null && sc == 0) {
+                FamiliarPage page = new FamiliarPage();
+                JSONArray arr = o.optJSONArray("data");
+                if (arr == null || arr.length() == 0) arr = o.optJSONArray("aweme_list");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject row = arr.optJSONObject(i);
+                        if (row == null) continue;
+                        JSONObject aw = row.optJSONObject("aweme");
+                        if (aw == null) aw = row;
+                        Aweme a = Aweme.from(aw);
+                        if (a != null && !a.id.isEmpty() && !a.images) {
+                            a.authorFollowStatus = 1;
+                            page.items.add(a);
+                        }
+                    }
+                }
+                long next = o.optLong("cursor", 0L);
+                if (next <= 0L) next = o.optLong("max_cursor", 0L);
+                if (next <= 0L) next = o.optLong("min_time", 0L);
+                page.nextCursor = next > 0L ? next : cursor;
+                boolean moreFlag = o.optInt("has_more", 0) == 1 || o.optBoolean("has_more");
+                page.hasMore = moreFlag && !page.items.isEmpty() && (next > 0L && next != cursor);
+                Diag.i("follow-feed", "cursor=" + cursor + " items=" + page.items.size()
+                        + " next=" + page.nextCursor + " hasMore=" + page.hasMore);
+                if (!page.items.isEmpty() || cursor > 0) return page;
+            } else {
+                Diag.w("follow-feed", "http=" + r.status + " sc=" + sc);
+            }
+        } catch (Exception e) {
+            Diag.w("follow-feed", "err=" + e.getMessage());
+        }
+        return familiarPage(20, cursor);
+    }
+
+
     private String webCsrf(String referer) {
+        int curSession = loginSessionVersion();
+        long now = System.currentTimeMillis();
+        String cached = cachedCsrfToken;
+        if (!cached.isEmpty() && cachedCsrfSession == curSession && now - cachedCsrfAt < 10 * 60 * 1000L) {
+            return cached;
+        }
         try {
             Http.Resp response = Http.request("HEAD", HOST + "/service/2/abtest_config/",
                     Http.map("Referer", referer, "x-secsdk-csrf-request", "1", "x-secsdk-csrf-version", "1.2.22"),
@@ -1030,7 +1742,15 @@ public final class DouyinApi {
             String raw = response.header("X-Ware-Csrf-Token");
             if (raw != null) {
                 String[] parts = raw.split(",", -1);
-                if (parts.length > 1) return parts[1].trim();
+                if (parts.length > 1) {
+                    String token = parts[1].trim();
+                    if (!token.isEmpty()) {
+                        cachedCsrfToken = token;
+                        cachedCsrfAt = now;
+                        cachedCsrfSession = curSession;
+                        return token;
+                    }
+                }
             }
         } catch (IOException ignored) {
         }
@@ -1101,7 +1821,7 @@ public final class DouyinApi {
         h.put("Content-Type", "application/json");
         Http.Resp r = Http.postForm(url, h, "{}", cookies);
         JSONObject o = json(r);
-        return new AwemePage(o, "cursor", false);
+        return new AwemePage(o, "cursor", false, true);
     }
 
     public static final class AwemePage {
@@ -1110,6 +1830,10 @@ public final class DouyinApi {
         public final boolean hasMore;
 
         private AwemePage(JSONObject response, String cursorField, boolean liked) throws IOException {
+            this(response, cursorField, liked, false);
+        }
+
+        private AwemePage(JSONObject response, String cursorField, boolean liked, boolean collected) throws IOException {
             if (response == null || response.optInt("status_code", 0) != 0) {
                 throw new IOException("抖音未返回作品列表");
             }
@@ -1118,6 +1842,7 @@ public final class DouyinApi {
             for (Aweme item : Aweme.list(response.optJSONArray("aweme_list"))) {
                 if (item.images) continue;
                 if (liked) item.userDigged = 1;
+                if (collected) item.userCollected = 1;
                 items.add(item);
             }
         }
@@ -1219,12 +1944,31 @@ public final class DouyinApi {
         return out;
     }
 
-    public List<Aweme> history() throws IOException {
+    private JSONObject fetchHistoryPage(long cursor) throws IOException {
         Map<String, String> p = base();
-        p.put("count", "30");
-        p.put("max_cursor", "0");
+        p.put("max_cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("count", "20");
+        p.put("directory", "0");
+        p.put("category", "0");
+        p.put("status", "-1");
+        String svid = ensureVerifyFp();
+        p.put("verifyFp", svid);
+        p.put("fp", svid);
         p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/history/read/", p, HOST + "/user/self", true));
+        String path = "/aweme/v1/web/history/read/";
+        String referer = HOST + "/user/self?from_tab_name=main&showTab=record";
+        Http.Resp r = getAuthedJson(HOST, path, p, referer);
+        JSONObject o = json(r);
+        if (o == null || o.optInt("status_code", -1) != 0) {
+            r = getJson(HOST, path, p, referer, true);
+            JSONObject fallback = json(r);
+            if (fallback != null) o = fallback;
+        }
+        return o;
+    }
+
+    public List<Aweme> history() throws IOException {
+        JSONObject o = fetchHistoryPage(0L);
         List<Aweme> out = new ArrayList<>();
         if (o != null) {
             for (Aweme a : Aweme.list(o.optJSONArray("aweme_list"))) {
@@ -1234,12 +1978,69 @@ public final class DouyinApi {
         return out;
     }
 
+    /**
+     * 连续分页拉取云端观看历史中的 aweme_id（用于跨端手机/平板/电视去重同步）。
+     * 按旧->新顺序返回 LinkedHashSet，写入 LRU 去重表时最新看过的排在队尾最不易被淘汰。
+     */
+    public java.util.LinkedHashSet<String> historyIds(int maxPages) {
+        List<String> newestFirst = new ArrayList<>();
+        long cursor = 0L;
+        int pages = Math.max(1, Math.min(18, maxPages));
+        for (int page = 0; page < pages; page++) {
+            try {
+                if (page >= 3) {
+                    android.os.SystemClock.sleep(110L);
+                }
+                JSONObject o = fetchHistoryPage(cursor);
+                int code = o == null ? -1 : o.optInt("status_code", -1);
+                if (o == null || code != 0) {
+                    Diag.w("feed", "history/read page=" + page + " status_code=" + code);
+                    break;
+                }
+                int before = newestFirst.size();
+                JSONArray arr = o.optJSONArray("aweme_list");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = Aweme.optId(item, "aweme_id");
+                        if (!id.isEmpty()) newestFirst.add(id);
+                    }
+                }
+                JSONObject dateMap = o.optJSONObject("aweme_date");
+                if (dateMap != null) {
+                    java.util.Iterator<String> keys = dateMap.keys();
+                    while (keys.hasNext()) {
+                        String id = keys.next();
+                        if (id != null && id.matches("[0-9]{6,22}") && !newestFirst.contains(id)) {
+                            newestFirst.add(id);
+                        }
+                    }
+                }
+                if (newestFirst.size() == before) break;
+                boolean more = o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false);
+                long next = o.optLong("max_cursor", 0L);
+                if (!more || next <= 0L || next == cursor) break;
+                cursor = next;
+            } catch (Exception e) {
+                Diag.w("feed", "history/read page=" + page + " err=" + e.getClass().getSimpleName());
+                break;
+            }
+        }
+        java.util.LinkedHashSet<String> oldestFirst = new java.util.LinkedHashSet<>();
+        for (int i = newestFirst.size() - 1; i >= 0; i--) {
+            oldestFirst.add(newestFirst.get(i));
+        }
+        return oldestFirst;
+    }
+
     public void writeHistory(Aweme a, long progressMs) {
         reportWatch(a, progressMs, null, false);
     }
 
     public void reportWatch(Aweme a, long progressMs, String prevAwemeId, boolean prevSeen) {
         if (a == null || a.id == null || !a.id.matches("[0-9]{6,22}")) return;
+        rememberRecentGid(a.id);
         try {
             final int session;
             synchronized (watchReportLock) {
@@ -1651,20 +2452,61 @@ public final class DouyinApi {
     }
 
     public synchronized void logout() {
-        cachedSelfUser = null;
-        selfUserAt = 0;
-        likedInSession.clear();
-        likeRevision.incrementAndGet();
+        resetRuntimeSessionState();
         ticketGuard.clear();
         cookies.clear();
         loginSessionVersion();
-        initializedAt = 0;
-        msTokenCaptured = false;
         if (ink.pengfei.douyin.App.get() != null && ink.pengfei.douyin.App.get().store() != null) {
             ink.pengfei.douyin.App.get().store().clearRecent();
             ink.pengfei.douyin.App.get().store().setAccountName("");
             ink.pengfei.douyin.App.get().store().setAccountAvatar("");
         }
+    }
+
+    /** 准备添加新账号的干净扫码环境（不删除旧账号已保存在 AccountVault 中的数据）。 */
+    public synchronized void prepareForAddAccount() {
+        addingAccount = true;
+        resetRuntimeSessionState();
+        ticketGuard.reloadFromCookies();
+        cookies.clearForNewAccount();
+        loginSessionVersion();
+    }
+
+    /** 从 AccountVault 快照无损切换/恢复目标账号运行时会话。 */
+    public synchronized void restoreAccountSnapshot(JSONObject snapshot) {
+        addingAccount = false;
+        resetRuntimeSessionState();
+        cookies.importSnapshot(snapshot);
+        ticketGuard.reloadFromCookies();
+        String ms = cookies.get("msToken");
+        msTokenCaptured = cookies.isMsCaptured() || (ms != null && ms.length() > 120);
+        if (cookies.lastWebBootstrapMs() > 0L
+                && System.currentTimeMillis() - cookies.lastWebBootstrapMs() <= 25 * 60 * 1000L) {
+            initializedAt = android.os.SystemClock.elapsedRealtime();
+        }
+        loginSessionVersion();
+    }
+
+    private void resetRuntimeSessionState() {
+        synchronized (selfUserLock) {
+            cachedSelfUser = null;
+            selfUserAt = 0L;
+        }
+        likedInSession.clear();
+        likeRevision.incrementAndGet();
+        collectedInSession.clear();
+        followedInSession.clear();
+        collectRevision.incrementAndGet();
+        synchronized (recentGids) {
+            recentGids.clear();
+        }
+        resetLiveOffsets();
+        cachedCsrfToken = "";
+        cachedCsrfAt = 0L;
+        cachedCsrfSession = -1;
+        sessionDtrait = Dtrait.build();
+        initializedAt = 0L;
+        msTokenCaptured = false;
     }
 
     // ---------- SMS secondary verification (account_flow=verify) ----------
@@ -1932,10 +2774,14 @@ public final class DouyinApi {
                     cachedSelfUser = u;
                     selfUserAt = android.os.SystemClock.elapsedRealtime();
                     UserProfile up = UserProfile.from(u);
-                    if (up != null && ink.pengfei.douyin.App.get() != null
-                            && ink.pengfei.douyin.App.get().store() != null) {
-                        if (!up.nickname.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountName(up.nickname);
-                        if (!up.avatar.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountAvatar(up.avatar);
+                    if (up != null && ink.pengfei.douyin.App.get() != null) {
+                        if (ink.pengfei.douyin.App.get().store() != null) {
+                            if (!up.nickname.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountName(up.nickname);
+                            if (!up.avatar.isEmpty()) ink.pengfei.douyin.App.get().store().setAccountAvatar(up.avatar);
+                        }
+                        if (ink.pengfei.douyin.App.get().accounts() != null) {
+                            ink.pengfei.douyin.App.get().accounts().updateActiveProfile(up);
+                        }
                     }
                     return u;
                 }

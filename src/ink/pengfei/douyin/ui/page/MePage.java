@@ -13,8 +13,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import ink.pengfei.douyin.AccountPickerActivity;
 import ink.pengfei.douyin.App;
-import ink.pengfei.douyin.FollowingActivity;
 import ink.pengfei.douyin.LoginActivity;
 import ink.pengfei.douyin.MainActivity;
 import ink.pengfei.douyin.PlayerActivity;
@@ -30,6 +30,7 @@ import ink.pengfei.douyin.ui.widget.FocusScrollView;
 import ink.pengfei.douyin.ui.widget.RoundFrame;
 import ink.pengfei.douyin.ui.widget.TvDialog;
 import ink.pengfei.douyin.update.UpdateManager;
+import ink.pengfei.douyin.util.AccountVault;
 import ink.pengfei.douyin.util.Async;
 import ink.pengfei.douyin.util.Images;
 
@@ -42,8 +43,8 @@ public class MePage extends ShellPage {
     private static final String[] TAB_NAMES = {"作品", "喜欢", "收藏", "最近观看", "设置"};
     private static final int TAB_WORKS = 0, TAB_LIKES = 1, TAB_COLLECTS = 2, TAB_RECENT = 3, TAB_ABOUT = 4;
 
-    private static final String[] QUALITY_LABELS = {"自动", "1080P 超清", "720P 高清", "540P 标清"};
-    private static final String[] QUALITY_VALUES = {"auto", "1080p", "720p", "540p"};
+    private static final String[] QUALITY_LABELS = {"自动", "原画 / 4K", "1080P 超清", "720P 高清", "540P 标清"};
+    private static final String[] QUALITY_VALUES = {"auto", "4k", "1080p", "720p", "540p"};
     private static final String[] LIVE_Q_KEYS = {"auto", "FULL_HD1", "HD1", "SD1", "SD2"};
     private static final String[] LIVE_Q_LABELS = {"自动", "原画", "超清", "高清", "标清"};
     private static final String[] LIVE_PROTOS = {"HLS 优先", "FLV 优先"};
@@ -72,6 +73,7 @@ public class MePage extends ShellPage {
     private LinearLayout accountStats;
     private FrameLayout contentHost;
     private CardGrid activeGrid;
+    private Ui.IconButton switchAccountButton;
     private Ui.IconButton sessionButton;
     private TextView updateValueView;
     private final java.util.Map<String, View> settingRowMap = new java.util.HashMap<>();
@@ -79,6 +81,7 @@ public class MePage extends ShellPage {
     private boolean profileLoading;
     private int accountGeneration;
     private long likesLoadedRevision = -1;
+    private long collectsLoadedRevision = -1;
 
     public MePage(Context c, ShellHost host) {
         super(c);
@@ -116,7 +119,10 @@ public class MePage extends ShellPage {
         }
         loadProfile();
         refreshLikesIfChanged();
+        refreshCollectsIfChanged();
         ensureTabLoaded(activeTab);
+        View acctRow = settingRowMap.get("accounts");
+        if (acctRow != null) refreshSettingsValue(acctRow, this::accountSummaryLabel);
         syncUpdateState();
     }
 
@@ -152,7 +158,10 @@ public class MePage extends ShellPage {
     }
 
     private long signature() {
-        return logged() ? 1L : 0L;
+        if (!logged()) return 0L;
+        long session = App.get().api().loginSessionVersion() & 0xFFFFFFFFL;
+        long acctHash = App.get().store().currentAccountKey().hashCode() & 0xFFFFFFFFL;
+        return (1L << 62) | ((session << 31) ^ acctHash);
     }
 
     private List<Aweme> listOf(int index) {
@@ -170,6 +179,7 @@ public class MePage extends ShellPage {
         profile = null;
         secUid = null;
         likesLoadedRevision = -1;
+        collectsLoadedRevision = -1;
         works.clear();
         likes.clear();
         collects.clear();
@@ -223,22 +233,35 @@ public class MePage extends ShellPage {
         accountStats.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(accountStats, Ui.margin(-2, -2, 0, 0, Ui.dp(c, 16), 0));
 
+        int savedCount = App.get().accounts().count();
+        if (logged || savedCount > 0) {
+            switchAccountButton = Ui.iconAction(c, IconView.FRIENDS,
+                    "切换账号",
+                    "切换或添加账号", false, false,
+                    host::openAccountSwitcher);
+            switchAccountButton.setId(View.generateViewId());
+            header.addView(switchAccountButton, Ui.margin(-2, -2, 0, 0, Ui.dp(c, 10), 0));
+        } else {
+            switchAccountButton = null;
+        }
+
         sessionButton = Ui.iconAction(c, logged ? IconView.LOGOUT : IconView.USER,
                 logged ? "退出" : "登录",
-                logged ? "退出登录" : "扫码登录", false, false,
+                logged ? "退出登录或移除账号" : "扫码登录", false, false,
                 () -> { if (logged()) confirmLogout(); else host.openLogin(); });
         sessionButton.setFocusColor(logged ? 0xFFFF4D4F : 0);
         sessionButton.setId(View.generateViewId());
-        sessionButton.setNextFocusLeftId(sessionButton.getId());
+        if (switchAccountButton != null) {
+            switchAccountButton.setNextFocusLeftId(switchAccountButton.getId());
+            switchAccountButton.setNextFocusRightId(sessionButton.getId());
+            sessionButton.setNextFocusLeftId(switchAccountButton.getId());
+        } else {
+            sessionButton.setNextFocusLeftId(sessionButton.getId());
+        }
         sessionButton.setNextFocusRightId(sessionButton.getId());
         header.addView(sessionButton, Ui.lp(-2, -2));
         col.addView(header, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 22)));
         paintProfile();
-        if (logged) {
-            TextView following = Ui.action(c, "关注博主", IconView.FRIENDS, false);
-            following.setOnClickListener(v -> FollowingActivity.open(c, false));
-            col.addView(following, Ui.margin(-2, -2, 0, 0, 0, Ui.dp(c, 12)));
-        }
 
         // 2. 分区标签栏（无下划线，保持轻量化风格）
         LinearLayout tabRow = Ui.row(c);
@@ -318,12 +341,18 @@ public class MePage extends ShellPage {
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && index == TAB_NAMES.length - 1) {
                 return true;
             }
-            if (code == KeyEvent.KEYCODE_DPAD_UP && sessionButton != null) {
-                sessionButton.requestFocus();
-                return true;
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (switchAccountButton != null) {
+                    switchAccountButton.requestFocus();
+                    return true;
+                }
+                if (sessionButton != null) {
+                    sessionButton.requestFocus();
+                    return true;
+                }
             }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (activeGrid != null && activeGrid.getChildCount() > 0) {
+                if (activeGrid != null && !activeGrid.items().isEmpty()) {
                     activeGrid.focusFirst();
                     return true;
                 }
@@ -351,7 +380,8 @@ public class MePage extends ShellPage {
                     return true;
                 }
             }
-            if (key == KeyEvent.KEYCODE_DPAD_DOWN && focus == sessionButton) {
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN
+                    && (focus == sessionButton || focus == switchAccountButton)) {
                 FrameLayout curTab = tabViews[activeTab];
                 if (curTab != null) {
                     curTab.requestFocus();
@@ -359,7 +389,7 @@ public class MePage extends ShellPage {
                 }
             }
             if (key == KeyEvent.KEYCODE_DPAD_DOWN && focus == tabViews[activeTab]) {
-                if (activeGrid != null && activeGrid.getChildCount() > 0) {
+                if (activeGrid != null && !activeGrid.items().isEmpty()) {
                     activeGrid.focusFirst();
                     return true;
                 }
@@ -382,14 +412,18 @@ public class MePage extends ShellPage {
                     return true;
                 }
             }
-            if (key == KeyEvent.KEYCODE_DPAD_UP && focus == sessionButton) {
+            if (key == KeyEvent.KEYCODE_DPAD_UP
+                    && (focus == sessionButton || focus == switchAccountButton)) {
                 host.onTabStep(-1);
                 return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_LEFT && focus != null) {
-                if (focus == sessionButton
+                boolean atHeaderLeftEdge = switchAccountButton != null
+                        ? focus == switchAccountButton
+                        : focus == sessionButton;
+                if (atHeaderLeftEdge
                         || (activeGrid != null && activeGrid.isLeftEdgeFocus(focus))
-                        || isDescendantOf(contentHost, focus) && activeGrid == null) {
+                        || (isDescendantOf(contentHost, focus) && activeGrid == null)) {
                     return true;
                 }
             }
@@ -644,6 +678,10 @@ public class MePage extends ShellPage {
         final Activity act = (Activity) c;
         LinearLayout list = Ui.column(c);
 
+        addSectionTitle(list, "账号与多用户");
+        addSettingRow(list, "accounts", "切换账号 / 多账号管理",
+                this::accountSummaryLabel, false, row -> host.openAccountSwitcher());
+
         addSectionTitle(list, "关于与更新");
         addSettingRow(list, "update", "检查更新", UpdateManager::statusLabel, true, row -> {
             UpdateManager.onItemClick(act);
@@ -655,7 +693,9 @@ public class MePage extends ShellPage {
         addSettingRow(list, "quality", "默认清晰度", this::qualityLabel, false, row ->
                 TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退",
                         QUALITY_LABELS, qualityIndex(), row, idx -> {
+                            Aweme.resetAuto4kCap();
                             App.get().store().setQuality(QUALITY_VALUES[idx]);
+                            host.refreshPlaybackSettings();
                             refreshSettingsValue(row, this::qualityLabel);
                         }));
         addSettingRow(list, "speed", "播放倍速", VideoPage::speedLabel, false, row ->
@@ -672,6 +712,37 @@ public class MePage extends ShellPage {
                         App.get().store().setAutoNext(idx == 0);
                         host.refreshPlaybackSettings();
                         refreshSettingsValue(row, () -> App.get().store().autoNext() ? "开启" : "关闭");
+                    });
+        });
+        addSettingRow(list, "feed_age", "推荐视频时效",
+                () -> App.get().store().feedMaxAgeLabel(), false, row ->
+                TvDialog.choose(act, "推荐视频时效",
+                        "自动过滤抖音网页版推荐流中夹带的早期考古旧视频（搜索与收藏页不受限）",
+                        ink.pengfei.douyin.util.Store.FEED_MAX_AGE_LABELS,
+                        App.get().store().feedMaxAgeIndex(), row, idx -> {
+                            App.get().store().setFeedMaxAgeDays(
+                                    ink.pengfei.douyin.util.Store.FEED_MAX_AGE_DAYS[idx]);
+                            host.refreshPlaybackSettings();
+                            refreshSettingsValue(row, () -> App.get().store().feedMaxAgeLabel());
+                        }));
+        addSettingRow(list, "pull_history", "拉取跨端已看记录去重",
+                () -> App.get().store().pullCloudHistory() ? "开启" : "关闭", false, row -> {
+            boolean on = App.get().store().pullCloudHistory();
+            TvDialog.choose(act, "拉取跨端已看记录去重",
+                    "只读拉取手机与其他设备观看历史用于本机去重（不改写手机端历史列表）",
+                    new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                        App.get().store().setPullCloudHistory(idx == 0);
+                        refreshSettingsValue(row, () -> App.get().store().pullCloudHistory() ? "开启" : "关闭");
+                    });
+        });
+        addSettingRow(list, "sync_history", "上报已看记录给抖音",
+                () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
+            boolean on = App.get().store().syncWatchHistory();
+            TvDialog.choose(act, "上报已看记录给抖音",
+                    "将电视端刷过的视频反馈给抖音推荐引擎，大幅减少同题材与已看视频反复推送",
+                    new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                        App.get().store().setSyncWatchHistory(idx == 0);
+                        refreshSettingsValue(row, () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
                     });
         });
         addSettingRow(list, "live_q", "直播清晰度", () -> LIVE_Q_LABELS[liveQualityIndex()], false, row ->
@@ -804,6 +875,7 @@ public class MePage extends ShellPage {
         failed[index] = false;
         final int generation = accountGeneration;
         final long revision = App.get().api().likeRevision();
+        final long colRev = App.get().api().collectRevision();
         Async.run(() -> fetchPage(index, 0), new Async.Cb<DouyinApi.AwemePage>() {
             @Override public void done(DouyinApi.AwemePage value, Exception error) {
                 if (generation != accountGeneration || !logged()) return;
@@ -815,6 +887,7 @@ public class MePage extends ShellPage {
                     updateCursor(index, 0, value);
                     loaded[index] = true;
                     if (index == TAB_LIKES) likesLoadedRevision = revision;
+                    if (index == TAB_COLLECTS) collectsLoadedRevision = colRev;
                     if (index == TAB_WORKS && !works.isEmpty() && !works.get(0).authorAvatar.isEmpty()
                             && App.get().store().lastAccountAvatar().isEmpty()) {
                         App.get().store().setAccountAvatar(works.get(0).authorAvatar);
@@ -891,6 +964,11 @@ public class MePage extends ShellPage {
         loaded[TAB_LIKES] = false;
     }
 
+    private void refreshCollectsIfChanged() {
+        if (!loaded[TAB_COLLECTS] || collectsLoadedRevision == App.get().api().collectRevision()) return;
+        loaded[TAB_COLLECTS] = false;
+    }
+
     private void loadProfile() {
         if (!logged() || profile != null || profileLoading) return;
         profileLoading = true;
@@ -904,6 +982,8 @@ public class MePage extends ShellPage {
                 if (!value.nickname.isEmpty()) App.get().store().setAccountName(value.nickname);
                 if (!value.avatar.isEmpty()) App.get().store().setAccountAvatar(value.avatar);
                 paintProfile();
+                View acctRow = settingRowMap.get("accounts");
+                if (acctRow != null) refreshSettingsValue(acctRow, this::accountSummaryLabel);
             }
             ensureTabLoaded(activeTab);
         });
@@ -999,21 +1079,66 @@ public class MePage extends ShellPage {
         return tile;
     }
 
+    private String accountSummaryLabel() {
+        int count = App.get().accounts().count();
+        String name = logged() ? App.get().store().lastAccountName() : "";
+        if (name == null || name.isEmpty()) {
+            AccountVault.AccountRecord rec = App.get().accounts().activeRecord();
+            if (rec != null) name = rec.displayName();
+        }
+        if (logged()) {
+            String cur = (name == null || name.isEmpty()) ? "当前账号" : name;
+            return cur + "（已存 " + Math.max(1, count) + " 个免密账号）";
+        }
+        return count > 0 ? ("未登录（已存 " + count + " 个免密账号）") : "去扫码登录";
+    }
+
     private void confirmLogout() {
-        TvDialog.confirm((Activity) getContext(), "退出登录？",
-                "退出后将清除本机观看记录，并返回扫码登录页。", "退出",
-                () -> {
-                    App.get().api().logout();
-                    App.get().store().clearRecent();
-                    App.get().store().setAccountName("");
-                    App.get().store().setAccountAvatar("");
-                    resetData();
-                    Activity act = (Activity) getContext();
-                    act.startActivity(new Intent(act, LoginActivity.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                    | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-                    act.finish();
-                });
+        final Activity act = (Activity) getContext();
+        AccountVault.AccountRecord cur = App.get().accounts().activeRecord();
+        final String activeId = cur != null ? cur.id : App.get().accounts().activeAccountId();
+        final String displayName = cur != null ? cur.displayName()
+                : (App.get().store().lastAccountName().isEmpty()
+                ? "当前账号" : App.get().store().lastAccountName());
+        String[] opts = {
+                "返回选号页 / 切换账号\t保留免密登录",
+                "从此电视移除「" + displayName + "」\t下次需重新扫码"
+        };
+        TvDialog.options(act, "账号操作",
+                "已登录过的账号保留在电视后，每次打开可直接无密码进入",
+                opts, -1, 0, sessionButton, idx -> {
+                    if (idx == 0) {
+                        App.get().accounts().syncCurrentSessionToVault();
+                        App.resetColdStartAccountGate();
+                        act.startActivity(new Intent(act, AccountPickerActivity.class)
+                                .putExtra(AccountPickerActivity.EXTRA_COLD_START, true)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                        act.finish();
+                    } else if (idx == 1) {
+                        TvDialog.confirm(act, "从此电视移除「" + displayName + "」？",
+                                "移除后将清除该账号在本机保存的免密凭证与观看记录，其他已保存的账号不受影响。",
+                                "移除",
+                                () -> {
+                                    if (activeId != null && !activeId.isEmpty()) {
+                                        App.get().accounts().removeAccount(activeId);
+                                    } else {
+                                        App.get().api().logout();
+                                        App.get().store().clearRecent();
+                                        App.get().store().setAccountName("");
+                                        App.get().store().setAccountAvatar("");
+                                    }
+                                    App.resetColdStartAccountGate();
+                                    resetData();
+                                    Intent next = App.get().accounts().count() > 0
+                                            ? new Intent(act, AccountPickerActivity.class)
+                                                    .putExtra(AccountPickerActivity.EXTRA_COLD_START, true)
+                                            : new Intent(act, LoginActivity.class);
+                                    act.startActivity(next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                            | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                                    act.finish();
+                                });
+                    }
+                }, null);
     }
 
     private View firstFocusable(View root) {

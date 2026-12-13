@@ -19,6 +19,7 @@ public class LiveRoom implements Serializable {
     public String webRid = "";
     public String ownerId = "";
     public String ownerSecUid = "";
+    public int ownerFollowStatus;
     public String hlsUrl = "";
     public String flvUrl = "";
     public final Map<String, String> hlsMap = new LinkedHashMap<>();
@@ -79,6 +80,11 @@ public class LiveRoom implements Serializable {
             if (r.ownerId.isEmpty()) r.ownerId = Aweme.optId(owner, "id");
             if (r.ownerId.isEmpty()) r.ownerId = Aweme.optId(owner, "uid");
             r.ownerSecUid = owner.optString("sec_uid", "");
+            r.ownerFollowStatus = owner.optInt("follow_status", 0);
+            if (r.ownerFollowStatus == 0) {
+                JSONObject fi = owner.optJSONObject("follow_info");
+                if (fi != null) r.ownerFollowStatus = fi.optInt("follow_status", 0);
+            }
             r.avatar = Aweme.firstUrl(owner.optJSONObject("avatar_thumb"));
         }
         if (r.webRid.isEmpty()) r.webRid = o.optString("web_rid", "");

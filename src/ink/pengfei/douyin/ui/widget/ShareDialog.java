@@ -140,14 +140,6 @@ public final class ShareDialog {
             window.setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT);
             window.setDimAmount(0.72f);
         }
-        dialog.setOnKeyListener((d, code, event) -> {
-            if (event.getAction() == KeyEvent.ACTION_UP && code == KeyEvent.KEYCODE_BACK) {
-                d.dismiss();
-                return true;
-            }
-            return false;
-        });
-
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         closeBtn.post(closeBtn::requestFocus);
     }

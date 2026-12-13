@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ink.pengfei.douyin"
-    android:versionCode="1006"
-    android:versionName="1.0.6">
+    android:versionCode="2000"
+    android:versionName="2.0.0">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28" />
 
@@ -45,6 +45,12 @@
         </activity>
 
         <activity
+            android:name=".AccountPickerActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
+        <activity
             android:name=".LoginActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
@@ -65,12 +71,6 @@
 
         <activity
             android:name=".PlayerActivity"
-            android:exported="false"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-
-        <activity
-            android:name=".FollowingActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />

@@ -30,6 +30,10 @@ public class IconView extends View {
     public void setColor(int color) { icon.setColor(color); invalidate(); }
     public void setType(int type) { icon.setType(type); invalidate(); }
     public void setFilled(boolean filled) { icon.setFilled(filled); invalidate(); }
+    public void setShadow(float radiusPx, float dyPx, int shadowColor) {
+        icon.setShadow(radiusPx, dyPx, shadowColor);
+        invalidate();
+    }
 
     @Override protected void onDraw(Canvas canvas) {
         icon.setBounds(0, 0, getWidth(), getHeight());
