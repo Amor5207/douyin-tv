@@ -102,6 +102,7 @@ public final class IconDrawable extends Drawable {
                 path.addCircle(12, 12, 8.8f, Path.Direction.CW);
                 path.moveTo(12, 7.4f); path.lineTo(12, 12); path.lineTo(15.2f, 14); break;
             case IconView.SETTING:
+                // 实心齿轮：外轮廓整块填充，中心孔用反向圆挖出来
                 for (int k = 0; k < 8; k++) {
                     double a = Math.toRadians(k * 45);
                     float[][] pts = {{-17, 7.1f}, {-10, 9.6f}, {10, 9.6f}, {17, 7.1f}};
@@ -111,8 +112,10 @@ public final class IconDrawable extends Drawable {
                         if (k == 0 && j == 0) path.moveTo(x, y); else path.lineTo(x, y);
                     }
                 }
-                path.close(); paint.setPathEffect(softer); flush(canvas); stroke();
-                path.addCircle(12, 12, 3, Path.Direction.CW); break;
+                path.close();
+                path.addCircle(12, 12, 3.3f, Path.Direction.CCW);
+                fill(softer);
+                break;
             case IconView.USER:
                 path.addCircle(12, 8.2f, 3.9f, Path.Direction.CW);
                 path.moveTo(4.6f, 20.4f); path.cubicTo(4.6f, 16.4f, 7.9f, 13.8f, 12, 13.8f); path.cubicTo(16.1f, 13.8f, 19.4f, 16.4f, 19.4f, 20.4f); break;

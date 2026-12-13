@@ -309,7 +309,7 @@ public class LivePageView extends FrameLayout {
         });
         danmakuButton = touchUi ? liveButton(buttonHost, "弹幕", "显示或隐藏弹幕", IconView.DANMAKU,
                 this::toggleDanmakuVisible) : null;
-        settingsButton = liveButton(buttonHost, "设置", "播放与弹幕设置", IconView.SLIDERS, () -> actions.onPlaybackSettings());
+        settingsButton = liveButton(buttonHost, "设置", "播放与弹幕设置", IconView.SETTING, () -> actions.onPlaybackSettings());
         fullscreenButton = liveButton(buttonHost, "重连", "重连当前直播", IconView.REFRESH,
                 () -> {
                     reloadStream();
