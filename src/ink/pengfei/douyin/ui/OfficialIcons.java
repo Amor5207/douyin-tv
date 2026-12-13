@@ -87,7 +87,9 @@ final class OfficialIcons {
 
     static boolean has(int type) {
         return type == IconView.COMMENT || type == IconView.SHARE
-                || type == IconView.MORE || type == IconView.HEART || type == IconView.STAR;
+                || type == IconView.MORE || type == IconView.HEART || type == IconView.STAR
+                // 设置/滑杆也都用官方这枚「三个点」
+                || type == IconView.SETTING || type == IconView.SLIDERS;
     }
 
     static void draw(Canvas canvas, Paint paint, int type, int color, boolean filled) {
@@ -124,8 +126,10 @@ final class OfficialIcons {
             }
             case IconView.SHARE:
                 return fit(parse(D_SHARE), 21f);
-            case IconView.MORE: {
-                // 官方的「更多」就是三个实心点，没有外圈
+            case IconView.MORE:
+            case IconView.SETTING:
+            case IconView.SLIDERS: {
+                // 官方的「更多」就是三个实心点，没有外圈；设置也用这枚
                 Path p = new Path();
                 p.addCircle(7.85f, 11.85f, 1.19f, Path.Direction.CW);
                 p.addCircle(11.85f, 11.85f, 1.19f, Path.Direction.CW);

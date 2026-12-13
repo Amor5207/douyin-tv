@@ -526,7 +526,7 @@ public class VideoPage extends FrameLayout {
         // 顶部一条：左边是大标题，右边一个关闭
         LinearLayout head = Ui.row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        commentTitle = Ui.bold(c, "评论", touchUi ? 19 : 20, Ui.TEXT);
+        commentTitle = Ui.bold(c, "评论", 19, Ui.TEXT);
         commentTitle.setSingleLine(true);
         commentTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(commentTitle, Ui.lp(0, -2, 1f));
@@ -551,7 +551,7 @@ public class VideoPage extends FrameLayout {
         box.addView(head, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 6)));
 
         // 居中评论数（大屏抖音就这一行小字，不占地方）
-        commentCountText = Ui.text(c, "", 12.5f, 0x8AFFFFFF, false);
+        commentCountText = Ui.text(c, "", 12f, 0x8AFFFFFF, false);
         commentCountText.setGravity(Gravity.CENTER);
         box.addView(commentCountText, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 4)));
 
@@ -569,7 +569,7 @@ public class VideoPage extends FrameLayout {
             bar.setGravity(Gravity.CENTER_VERTICAL);
             bar.setBackground(Ui.round(c, 0xFF2B2B2F, 22));
             Ui.padding(bar, 16, 0, 12, 0);
-            TextView ph = Ui.text(c, "发条评论，和大家一起讨论", 12.5f, 0x8AFFFFFF, false);
+            TextView ph = Ui.text(c, "发条评论，和大家一起讨论", 13f, 0x8AFFFFFF, false);
             ph.setSingleLine(true);
             bar.addView(ph, Ui.lp(0, -2, 1f));
             LinearLayout.LayoutParams bp = Ui.lpm(-1, Ui.dp(c, 42));
@@ -1108,7 +1108,7 @@ public class VideoPage extends FrameLayout {
             // 第一行只放集数，标题从第二行开始，整体最多三行
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
             String line = title.isEmpty() ? "第" + (i + 1) + "集" : "第" + (i + 1) + "集\n" + title;
-            TextView tv = Ui.text(c, line, 13.5f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
+            TextView tv = Ui.text(c, line, 14f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
             tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
@@ -1153,7 +1153,7 @@ public class VideoPage extends FrameLayout {
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(title, Ui.lp(-1, -2));
         if (subtitle != null && !subtitle.isEmpty()) {
-            TextView sub = Ui.text(c, subtitle, 11.5f, 0x8AFFFFFF, false);
+            TextView sub = Ui.text(c, subtitle, 12f, 0x8AFFFFFF, false);
             sub.setPadding(0, Ui.dp(c, 4), 0, 0);
             col.addView(sub, Ui.lp(-1, -2));
         }
@@ -1347,12 +1347,12 @@ public class VideoPage extends FrameLayout {
 
         LinearLayout text = Ui.column(c);
         TextView nickView = Ui.text(c, ci.nick == null || ci.nick.isEmpty() ? "抖音用户" : ci.nick,
-                12.5f, 0x8AFFFFFF, false);
+                13f, 0x8AFFFFFF, false);
         nickView.setSingleLine(true);
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13.5f, 0xE6FFFFFF, false);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 15f, 0xE6FFFFFF, false);
         body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);
