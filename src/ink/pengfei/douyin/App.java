@@ -148,12 +148,16 @@ public class App extends Application {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        // 只是切到后台：用户随时会回来，清了反而要重新下封面
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return;
+        // CRITICAL(15) 和 BACKGROUND(40) 不是同一个数量级，分开判
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             Images.clear();
             VideoCache.cancelPreload();
         } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // 只是偏低：砍一半图就够，别把预载也停了，否则下一条又要现下
             Images.trimToHalf();
-            VideoCache.cancelPreload();
         }
     }
 

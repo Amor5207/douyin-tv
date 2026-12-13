@@ -289,12 +289,16 @@ public final class Http {
     private static final OkHttpClient RELAXED = build(true, true, 12, 20);
     /** 播放/直播用：读超时放宽，证书校验放宽（老电视根证书库太旧） */
     private static final OkHttpClient MEDIA = build(true, true, 10, 30);
+    /** 探测视频地址是否可达：短超时，避免拖慢信息流。 */
+    private static final OkHttpClient PROBE = build(true, true, 2, 2);
 
     private Http() {}
 
     public static OkHttpClient client() { return FOLLOW; }
 
     public static OkHttpClient mediaClient() { return MEDIA; }
+
+    public static OkHttpClient probeClient() { return PROBE; }
 
     public static Resp request(String method, String url, Map<String, String> headers, String body,
                                CookieStore cookies, boolean follow, boolean binary) throws IOException {

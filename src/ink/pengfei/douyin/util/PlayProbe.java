@@ -1,8 +1,5 @@
 package ink.pengfei.douyin.util;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -80,32 +77,36 @@ public final class PlayProbe {
         return out;
     }
 
-    /** 只读前 2 字节判定可达；用 HttpURLConnection，省掉一个 okhttp 连接池。 */
+    /**
+     * 只读前 2 字节判定可达。
+     * 必须走 Http 的 okhttp 客户端：4.4 上 HttpURLConnection 只会挑 IPv6 地址，
+     * 而且老电视系统根证书太旧会直接校验失败。
+     */
     private static boolean reachable(String url, String cookie) {
-        HttpURLConnection c = null;
-        InputStream in = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(1400);
-            c.setReadTimeout(1400);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestMethod("GET");
-            c.setRequestProperty("User-Agent", ink.pengfei.douyin.net.Http.UA);
-            c.setRequestProperty("Referer", "https://www.douyin.com/");
-            c.setRequestProperty("Origin", "https://www.douyin.com");
-            c.setRequestProperty("Accept", "*/*");
-            c.setRequestProperty("Range", "bytes=0-1");
-            if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
-            int code = c.getResponseCode();
-            if (code != 200 && code != 206) return false;
-            in = c.getInputStream();
-            byte[] buf = new byte[2];
-            return in.read(buf) >= 0;
+            okhttp3.Request req = new okhttp3.Request.Builder()
+                    .url(url)
+                    .header("User-Agent", ink.pengfei.douyin.net.Http.UA)
+                    .header("Referer", "https://www.douyin.com/")
+                    .header("Origin", "https://www.douyin.com")
+                    .header("Accept", "*/*")
+                    .header("Range", "bytes=0-1")
+                    .header("Cookie", cookie == null ? "" : cookie)
+                    .build();
+            okhttp3.Response resp = ink.pengfei.douyin.net.Http.probeClient().newCall(req).execute();
+            try {
+                int code = resp.code();
+                if (code != 200 && code != 206) return false;
+                okhttp3.ResponseBody body = resp.body();
+                if (body == null) return false;
+                // 只取 2 字节：万一服务器忽略 Range，也不能把整段视频读进内存
+                byte[] buf = new byte[2];
+                return body.source().read(buf, 0, buf.length) > 0;
+            } finally {
+                resp.close();
+            }
         } catch (Throwable ignored) {
             return false;
-        } finally {
-            if (in != null) { try { in.close(); } catch (Throwable ignored) {} }
-            if (c != null) c.disconnect();
         }
     }
 }
