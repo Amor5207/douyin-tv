@@ -653,6 +653,8 @@ public class FeedView extends FrameLayout {
                 handler.postDelayed(longSpeedTask, 300);
                 return true;
             case MotionEvent.ACTION_MOVE: {
+                // 长按倍速期间手指怎么动都不算手势：不能拖进度，也不能上下切换
+                if (longSpeedOn) return true;
                 float dx = e.getX() - touchDownX;
                 float dy = e.getY() - touchDownY;
                 float slop = Ui.dp(this, 14);

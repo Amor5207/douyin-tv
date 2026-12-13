@@ -555,6 +555,8 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (!App.get().api().loggedIn()) {
             f.clearItems();
             f.flash("登录后才能看到关注的人");
+            // 关注没有内容可看，和点赞一样直接把登录页叫出来
+            handler.post(this::openLogin);
             return;
         }
         if (f.items().isEmpty()) {
