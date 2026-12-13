@@ -721,7 +721,7 @@ public class MePage extends ShellPage {
         final Activity act = (Activity) c;
         LinearLayout list = Ui.column(c);
 
-        addSectionTitle(list, "播放与弹幕");
+        addSectionTitle(list, "播放");
         addSettingRow(list, "quality", "默认清晰度", this::qualityLabel, false, row ->
                 TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退",
                         QUALITY_LABELS, qualityIndex(), row, idx -> {
@@ -763,6 +763,7 @@ public class MePage extends ShellPage {
                     App.get().store().setLiveProtocol(idx);
                     refreshSettingsValue(row, () -> LIVE_PROTOS[liveProtoIndex()]);
                 }));
+        addSectionTitle(list, "弹幕");
         addSettingRow(list, "dm_on", "弹幕显示", () -> App.get().store().danmakuOn() ? "开启" : "关闭", false, row -> {
             boolean on = App.get().store().danmakuOn();
             TvDialog.choose(act, "弹幕显示", null, new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {

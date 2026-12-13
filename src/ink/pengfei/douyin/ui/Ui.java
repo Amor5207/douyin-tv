@@ -661,7 +661,7 @@ public final class Ui {
                 label.setShadowLayer(dp(c, 4), 0, dp(c, 1), 0xCC000000);
             }
             LayoutParams lpLabel = lp(-2, -2);
-            lpLabel.topMargin = dp(c, overlay ? 4 : 3);
+            lpLabel.topMargin = dp(c, 3);
             addView(label, lpLabel);
 
             setOnFocusChangeListener((v, has) -> repaint());
