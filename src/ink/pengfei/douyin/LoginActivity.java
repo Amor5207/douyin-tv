@@ -71,7 +71,6 @@ public class LoginActivity extends Activity {
     private TextView scannedTitle;
     private TextView scannedHint;
     private TextView refreshBtn;
-    private TextView guestBtn;
 
     private boolean mfaVisible;
     private JSONObject mfaData;
@@ -366,24 +365,12 @@ public class LoginActivity extends Activity {
         btnRow.setGravity(Gravity.CENTER);
 
         refreshBtn = Ui.action(this, "刷新二维码", IconView.REFRESH, false);
-        refreshBtn.setId(View.generateViewId());
         refreshBtn.setOnClickListener(v -> loadQr());
         btnRow.addView(refreshBtn, Ui.lp(-2, Ui.dp(this, 44)));
 
-        guestBtn = Ui.action(this, "游客先逛逛", IconView.PLAY, false);
-        guestBtn.setId(View.generateViewId());
+        TextView guestBtn = Ui.action(this, "游客先逛逛", IconView.PLAY, false);
         guestBtn.setOnClickListener(v -> enterGuestMode());
         btnRow.addView(guestBtn, Ui.margin(-2, Ui.dp(this, 44), Ui.dp(this, 12), 0, 0, 0));
-
-        // 电视遥控：左右在刷新与游客之间来回，上下留在按钮行内
-        refreshBtn.setNextFocusLeftId(guestBtn.getId());
-        refreshBtn.setNextFocusRightId(guestBtn.getId());
-        refreshBtn.setNextFocusUpId(refreshBtn.getId());
-        refreshBtn.setNextFocusDownId(refreshBtn.getId());
-        guestBtn.setNextFocusLeftId(refreshBtn.getId());
-        guestBtn.setNextFocusRightId(refreshBtn.getId());
-        guestBtn.setNextFocusUpId(refreshBtn.getId());
-        guestBtn.setNextFocusDownId(guestBtn.getId());
 
         LinearLayout.LayoutParams rl = Ui.lp(-2, -2);
         rl.topMargin = Ui.dp(this, 16);
@@ -394,9 +381,12 @@ public class LoginActivity extends Activity {
     /** 不登录直接进主页：推荐、搜索这类公开内容都能看。 */
     private void enterGuestMode() {
         if (finishing) return;
+        finishing = true;
         polling = false;
         handler.removeCallbacksAndMessages(null);
+        hideIme(mfaInput);
         setResult(RESULT_CANCELED);
+        // 登录页自己就是任务根时（没有宿主页面可回），补一个主页
         if (isTaskRoot() && getCallingActivity() == null) {
             startActivity(new Intent(this, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
