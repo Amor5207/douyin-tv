@@ -1108,7 +1108,7 @@ public class VideoPage extends FrameLayout {
             // 第一行只放集数，标题从第二行开始，整体最多三行
             String title = ep == null || ep.desc == null ? "" : ep.desc.trim();
             String line = title.isEmpty() ? "第" + (i + 1) + "集" : "第" + (i + 1) + "集\n" + title;
-            TextView tv = Ui.text(c, line, 14f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
+            TextView tv = Ui.text(c, line, 13f, playing ? 0xFFFFFFFF : 0xD9FFFFFF, false);
             tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
@@ -1147,8 +1147,7 @@ public class VideoPage extends FrameLayout {
 
     private View mixHeader(Context c, String subtitle) {
         LinearLayout col = Ui.column(c);
-        TextView title = Ui.bold(c, mixPlayingName.isEmpty() ? "合集" : mixPlayingName,
-                Ui.hasTouch(c) ? 19 : 20, Ui.TEXT);
+        TextView title = Ui.bold(c, mixPlayingName.isEmpty() ? "合集" : mixPlayingName, 17, Ui.TEXT);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(title, Ui.lp(-1, -2));
@@ -1352,7 +1351,7 @@ public class VideoPage extends FrameLayout {
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 15f, 0xE6FFFFFF, false);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 14f, 0xE6FFFFFF, false);
         body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);

@@ -101,6 +101,14 @@ public final class IconDrawable extends Drawable {
             case IconView.HISTORY:
                 path.addCircle(12, 12, 8.8f, Path.Direction.CW);
                 path.moveTo(12, 7.4f); path.lineTo(12, 12); path.lineTo(15.2f, 14); break;
+            case IconView.SLIDERS:
+            case IconView.SETTING:
+                // 更多/设置：三点横向铺开，半径按侧栏图标的视觉重量定（官方那枚在 32dp 下偏小）
+                fill(null);
+                path.addCircle(6.1f, 12, 1.85f, Path.Direction.CW);
+                path.addCircle(12, 12, 1.85f, Path.Direction.CW);
+                path.addCircle(17.9f, 12, 1.85f, Path.Direction.CW);
+                break;
             case IconView.USER:
                 path.addCircle(12, 8.2f, 3.9f, Path.Direction.CW);
                 path.moveTo(4.6f, 20.4f); path.cubicTo(4.6f, 16.4f, 7.9f, 13.8f, 12, 13.8f); path.cubicTo(16.1f, 13.8f, 19.4f, 16.4f, 19.4f, 20.4f); break;
