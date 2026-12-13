@@ -487,7 +487,7 @@ public class VideoPage extends FrameLayout {
         mixButton = actionButton(rightRail, "合集", "剧集列表", IconView.COLLECT, false, this::toggleMixPanel);
         mixButton.setVisibility(GONE);
         Ui.IconButton rotateBtn = actionButton(rightRail, "旋转", "画面旋转", IconView.REFRESH, false, () -> actions.onRotate());
-        Ui.IconButton settingBtn = actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SLIDERS, false, () -> actions.onPlaybackSettings());
+        Ui.IconButton settingBtn = actionButton(rightRail, "设置", "播放与弹幕设置", IconView.SETTING, false, () -> actions.onPlaybackSettings());
         // 触摸版这三个只留图标：带一行文字会把按钮顶得太高（电视版保持原样）
         if (Ui.hasTouch(c)) {
             mixButton.hideLabel();
