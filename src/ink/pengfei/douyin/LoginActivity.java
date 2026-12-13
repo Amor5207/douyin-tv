@@ -71,6 +71,7 @@ public class LoginActivity extends Activity {
     private TextView scannedTitle;
     private TextView scannedHint;
     private TextView refreshBtn;
+    private TextView guestBtn;
 
     private boolean mfaVisible;
     private JSONObject mfaData;
@@ -360,13 +361,47 @@ public class LoginActivity extends Activity {
         subLp.topMargin = Ui.dp(this, 6);
         side.addView(subStatus, subLp);
 
-        refreshBtn = Ui.action(this, "重新获取二维码", IconView.REFRESH, false);
+        // 刷新与游客入口并排：二维码过期能直接重试，不想登录也能先看推荐
+        LinearLayout btnRow = Ui.row(this);
+        btnRow.setGravity(Gravity.CENTER);
+
+        refreshBtn = Ui.action(this, "刷新二维码", IconView.REFRESH, false);
+        refreshBtn.setId(View.generateViewId());
         refreshBtn.setOnClickListener(v -> loadQr());
-        refreshBtn.setVisibility(View.GONE);
-        LinearLayout.LayoutParams rl = Ui.lp(-2, Ui.dp(this, 46));
-        rl.topMargin = Ui.dp(this, 14);
-        side.addView(refreshBtn, rl);
+        btnRow.addView(refreshBtn, Ui.lp(-2, Ui.dp(this, 44)));
+
+        guestBtn = Ui.action(this, "游客先逛逛", IconView.PLAY, false);
+        guestBtn.setId(View.generateViewId());
+        guestBtn.setOnClickListener(v -> enterGuestMode());
+        btnRow.addView(guestBtn, Ui.margin(-2, Ui.dp(this, 44), Ui.dp(this, 12), 0, 0, 0));
+
+        // 电视遥控：左右在刷新与游客之间来回，上下留在按钮行内
+        refreshBtn.setNextFocusLeftId(guestBtn.getId());
+        refreshBtn.setNextFocusRightId(guestBtn.getId());
+        refreshBtn.setNextFocusUpId(refreshBtn.getId());
+        refreshBtn.setNextFocusDownId(refreshBtn.getId());
+        guestBtn.setNextFocusLeftId(refreshBtn.getId());
+        guestBtn.setNextFocusRightId(refreshBtn.getId());
+        guestBtn.setNextFocusUpId(refreshBtn.getId());
+        guestBtn.setNextFocusDownId(guestBtn.getId());
+
+        LinearLayout.LayoutParams rl = Ui.lp(-2, -2);
+        rl.topMargin = Ui.dp(this, 16);
+        side.addView(btnRow, rl);
         return side;
+    }
+
+    /** 不登录直接进主页：推荐、搜索这类公开内容都能看。 */
+    private void enterGuestMode() {
+        if (finishing) return;
+        polling = false;
+        handler.removeCallbacksAndMessages(null);
+        setResult(RESULT_CANCELED);
+        if (isTaskRoot() && getCallingActivity() == null) {
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        }
+        finish();
     }
 
     /** 原生数字输入框 + 倒计时重发 + 主色确认按钮，不弹窗、不自绘九宫格。 */
@@ -558,7 +593,7 @@ public class LoginActivity extends Activity {
         pollInFlight = false;
         completing = false;
         scanned = false;
-        qrLoading = false;
+        // 不重置 qrLoading：上一次还在取二维码时再点刷新直接忽略，省一次请求
         completeFailures = 0;
         qrAttempts = 0;
         pollCount = 0;
@@ -570,7 +605,6 @@ public class LoginActivity extends Activity {
         setStatusText("正在获取二维码…", false);
         setSub("");
         qrView.setAlpha(0.25f);
-        refreshBtn.setVisibility(View.GONE);
         setScanned(false);
         hideMfaForm(false);
         mfaData = null;
@@ -635,7 +669,6 @@ public class LoginActivity extends Activity {
                 setExpiryFrom(exp);
                 qrView.setImageBitmap(bmp);
                 qrView.setAlpha(1f);
-                refreshBtn.setVisibility(View.GONE);
                 setScanned(false);
                 setStatusText("请用手机抖音 App 扫码", false);
                 setSub("");
@@ -675,7 +708,6 @@ public class LoginActivity extends Activity {
         if (qrAttempts <= 3 && !isFinishing()) {
             setStatusText("正在重试获取二维码…", false);
             setSub(reason);
-            refreshBtn.setVisibility(View.VISIBLE);
             refreshBtn.requestFocus();
             final int attempt = qrAttempts;
             handler.postDelayed(new Runnable() {
@@ -807,9 +839,6 @@ public class LoginActivity extends Activity {
                     } else if (rateLimitStreak >= 3) {
                         setStatusText("正在等待扫码状态…", false);
                         setSub((rateLimitDelay / 1000) + " 秒后自动重试");
-                        if (refreshBtn.getVisibility() != View.VISIBLE) {
-                            refreshBtn.setVisibility(View.VISIBLE);
-                        }
                     }
                     if (System.currentTimeMillis() > expireAt + 30000 && !scanned) {
                         qrView.setImageDrawable(null);
@@ -1199,7 +1228,6 @@ public class LoginActivity extends Activity {
         handler.removeCallbacks(pollTask);
         setStatusText("二维码获取失败，请检查网络", false);
         setSub(message);
-        refreshBtn.setVisibility(View.VISIBLE);
         refreshBtn.requestFocus();
     }
 
