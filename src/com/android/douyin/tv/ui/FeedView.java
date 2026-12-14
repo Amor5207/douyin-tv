@@ -1482,6 +1482,8 @@ public class FeedView extends FrameLayout {
         DouyinApi api = App.get().api();
         int session = api.loginSessionVersion();
         if (session == 0) return;
+        // 设置里可关：关掉后本机不再往抖音上报，本地已看记录与去重照旧
+        if (!App.get().store().syncWatchHistory()) return;
         Async.run(() -> {
             if (api.loginSessionVersion() == session) api.reportWatch(a, posMs, prevId, prevSeen);
             return null;

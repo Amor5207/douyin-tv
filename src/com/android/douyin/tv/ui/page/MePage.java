@@ -796,6 +796,17 @@ public class MePage extends ShellPage {
                             host.refreshDanmakuSettings();
                             refreshSettingsValue(row, () -> DanmakuView.ALPHAS[DanmakuView.alphaIndex()] + "%");
                         }));
+        addSettingRow(list, "sync_history", "上报已看记录给抖音",
+                () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
+                    boolean on = App.get().store().syncWatchHistory();
+                    TvDialog.choose(act, "上报已看记录给抖音",
+                            "把电视端看过的视频反馈给抖音推荐，同题材重复推送会明显变少；关闭后本机不再上报",
+                            new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                                App.get().store().setSyncWatchHistory(idx == 0);
+                                refreshSettingsValue(row,
+                                        () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
+                            });
+                });
         addSettingRow(list, "img_feed", "播放流显示图文",
                 () -> App.get().store().imagesInFeed() ? "开启" : "关闭", false, row -> {
                     boolean on = App.get().store().imagesInFeed();

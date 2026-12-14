@@ -1484,7 +1484,7 @@ public class VideoPage extends FrameLayout {
         nickView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         text.addView(nickView);
 
-        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13f, 0xE6FFFFFF, false);
+        TextView body = Ui.text(c, ci.text == null ? "" : ci.text, 13.5f, 0xE6FFFFFF, false);
         body.setMaxLines(5);
         body.setEllipsize(android.text.TextUtils.TruncateAt.END);
         body.setLineSpacing(Ui.dp(c, 2), 1f);

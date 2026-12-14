@@ -343,6 +343,15 @@ public final class Store {
         prefs.edit().putBoolean("img_feed", value).apply();
     }
 
+    /** 是否把电视端看过的视频上报给抖音（history/write）。默认开启：上报后同题材重复推送明显变少。 */
+    public boolean syncWatchHistory() {
+        return prefs.getBoolean("sync_history", true);
+    }
+
+    public void setSyncWatchHistory(boolean value) {
+        prefs.edit().putBoolean("sync_history", value).apply();
+    }
+
     public int danmakuSpeed() {
         return prefs.getInt("dm_speed", 1);
     }
