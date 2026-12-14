@@ -2287,7 +2287,6 @@ public class VideoPage extends FrameLayout {
             if (player.getMediaItemCount() > curIdx + 1) {
                 player.removeMediaItems(curIdx + 1, player.getMediaItemCount());
             }
-            VideoCache.cancelPreloadFor(nextUrl);
             MediaItem mi = new MediaItem.Builder()
                     .setUri(nextUrl)
                     .setMediaId(next.id)
@@ -2334,15 +2333,15 @@ public class VideoPage extends FrameLayout {
             queuedNextAweme = null;
             queuedNextUrls = null;
 
-            resetStateForInPlaceSwitch(next, nextUrls);
+            resetStateForInPlaceSwitch(next, nextUrls, !alreadyAutoAdvanced);
             player.setRepeatMode(App.get().store().autoNext() ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ONE);
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             int st = player.getPlaybackState();
             prepared = (st == Player.STATE_READY);
-            renderedFirstFrame = prepared;
+            renderedFirstFrame = alreadyAutoAdvanced && prepared;
             playingState = player.isPlaying();
-            if (prepared) {
+            if (renderedFirstFrame) {
                 hideCoverMask();
                 hideLoadingSpinner();
                 applyVideoSize(player.getVideoSize());
@@ -2353,7 +2352,7 @@ public class VideoPage extends FrameLayout {
                 scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
             }
             showInfoPreview();
-            Diag.i("player", "seamless-next id=" + next.id + " ready=" + prepared);
+            Diag.i("player", "seamless-next id=" + next.id + " ready=" + prepared + " auto=" + alreadyAutoAdvanced);
             return true;
         } catch (Throwable t) {
             Diag.w("player", "advanceToQueuedNext failed: " + t.getClass().getSimpleName());
@@ -2375,7 +2374,7 @@ public class VideoPage extends FrameLayout {
             queuedNextId = "";
             queuedNextAweme = null;
             queuedNextUrls = null;
-            resetStateForInPlaceSwitch(a, cand);
+            resetStateForInPlaceSwitch(a, cand, true);
             MediaItem mi = new MediaItem.Builder()
                     .setUri(url)
                     .setMediaId(a.id != null ? a.id : url)
@@ -2399,7 +2398,26 @@ public class VideoPage extends FrameLayout {
         }
     }
 
-    private void resetStateForInPlaceSwitch(Aweme a, List<String> newUrls) {
+    /** 单播放器原地切集时的轻量跟手滑入动效（只滑封面遮罩与信息层，不移动 SurfaceView）。 */
+    public void playSlideInEffect(int dir) {
+        float h = getHeight() > 0 ? getHeight() : Ui.dp(getContext(), 720);
+        float shift = dir > 0 ? h * 0.28f : -h * 0.28f;
+        if (coverView != null && coverView.getVisibility() == VISIBLE) {
+            coverView.animate().cancel();
+            coverView.setTranslationY(shift);
+            coverView.setAlpha(0.75f);
+            coverView.animate().translationY(0f).alpha(1f).setDuration(150)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+        if (bottomText != null) {
+            bottomText.animate().cancel();
+            bottomText.setTranslationY(shift * 0.35f);
+            bottomText.animate().translationY(0f).setDuration(160)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+    }
+
+    private void resetStateForInPlaceSwitch(Aweme a, List<String> newUrls, boolean showCover) {
         App.get().api().applyKnownInteractions(a);
         item = a;
         itemGeneration++;
@@ -2441,6 +2459,15 @@ public class VideoPage extends FrameLayout {
         handler.removeCallbacks(firstFrameTimeout);
         applyChromeVisibilityNow(false, false);
         hideLoadingSpinner();
+        if (showCover) {
+            coverView.setTag(null);
+            coverView.setTranslationY(0f);
+            showCoverMask();
+            if (a.cover != null && !a.cover.isEmpty()) {
+                int cw = App.isLowRamDevice() ? 540 : 1280;
+                ink.pengfei.douyin.util.Images.load(a.cover, coverView, cw, 0);
+            }
+        }
         fitMedia(videoW, videoH);
         bindAwemeMetadata(a);
         seek.setProgress(initDur > 0L && restorePosition > 0L
@@ -2535,6 +2562,12 @@ public class VideoPage extends FrameLayout {
             try {
                 if (player.isPlaying()) {
                     long pos = Math.max(0, player.getCurrentPosition());
+                    if (!renderedFirstFrame && pos > 60L) {
+                        renderedFirstFrame = true;
+                        handler.removeCallbacks(firstFrameTimeout);
+                        hideCoverMask();
+                        hideLoadingSpinner();
+                    }
                     long dur = player.getDuration();
                     updateProgress(pos, dur);
                     handler.postDelayed(this, 500);
