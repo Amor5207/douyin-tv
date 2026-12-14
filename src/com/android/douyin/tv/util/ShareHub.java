@@ -290,7 +290,7 @@ public final class ShareHub {
                 + ".code{font-size:26px;letter-spacing:3px;font-weight:700;margin:10px 0;color:#25f4ee}"
                 + "</style></head><body><div class=\"card\">"
                 + "<div class=\"st\" id=\"st\">正在连接电视…</div>" + body
-                // 页面自己每 3 秒问一次电视状态；老 WebView 没有 fetch 就退化成原来的整页提交
+                // 页面自己每 2 秒问一次电视状态；老 WebView 没有 fetch 就退化成原来的整页提交
                 + "<script>"
                 + "function poll(){if(!window.fetch||document.hidden)return;fetch('/api/status').then(function(r){return r.json()})"
                 + ".then(function(d){document.getElementById('st').textContent=d.text||'电视已连接';})"
@@ -303,7 +303,7 @@ public final class ShareHub {
                 + ".then(function(r){return r.json()}).then(function(d){m.textContent=(d.ok?'✓ ':'')+(d.message||'');"
                 + "m.style.color=d.ok?'#25f4ee':'#ff7a8a';if(d.ok)poll();})"
                 + ".catch(function(){m.textContent='连接电视失败，请刷新重试';m.style.color='#ff7a8a';});return false;}"
-                + "poll();setInterval(poll,3000);document.addEventListener('visibilitychange',poll);"
+                + "poll();setInterval(poll,2000);document.addEventListener('visibilitychange',poll);"
                 + "</script></div></body></html>";
     }
 

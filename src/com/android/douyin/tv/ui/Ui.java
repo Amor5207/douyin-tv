@@ -156,6 +156,13 @@ public final class Ui {
 
     private static float sSysDensity = -1f, sSysScaledDensity = -1f;
     private static int sSysDensityDpi = -1;
+    /**
+     * 屏幕适配后的基准（不含用户字号档位）。只按本进程第一次 adaptScreen 时的窗口算一次，
+     * 之后各 Activity 共用同一份：播放页/投屏页的窗口尺寸和主界面不同，若每次都重算，
+     * 会把共享的 DisplayMetrics 改小，导致评论栏这类后建的文字突然变小（重启才恢复）。
+     */
+    private static float sBaseDensity = -1f, sBaseScaled = -1f;
+    private static int sBaseDpi = -1;
 
     /** 有触摸屏的机器（车机、平板、手机）走触摸交互；电视盒子/电视没有触摸屏，行为完全不变。 */
     private static int sTouch = -1;
@@ -200,36 +207,37 @@ public final class Ui {
         if (activity == null) return;
         android.util.DisplayMetrics appDm = activity.getApplication().getResources().getDisplayMetrics();
         android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-        if (sSysDensity <= 0f) {
+        if (sBaseScaled <= 0f) {
             sSysDensity = appDm.density;
             sSysScaledDensity = appDm.scaledDensity;
             sSysDensityDpi = appDm.densityDpi;
+            int longSide = Math.max(dm.widthPixels, dm.heightPixels);
+            int shortSide = Math.min(dm.widthPixels, dm.heightPixels);
+            float target = Math.min(longSide / 960f, shortSide / 540f);
+            if (target > 0.4f && target < sSysDensity - 0.01f) {
+                float fontScale = sSysDensity > 0f ? (sSysScaledDensity / sSysDensity) : 1f;
+                fontScale = Math.max(0.85f, Math.min(1.15f, fontScale));
+                sBaseDensity = target;
+                // 只放大文字（scaledDensity），density 不动，卡片/控件尺寸与布局不受影响。
+                sBaseScaled = target * fontScale;
+                sBaseDpi = Math.max(120, Math.round(target * 160f));
+            } else {
+                sBaseDensity = sSysDensity;
+                sBaseScaled = sSysScaledDensity;
+                sBaseDpi = sSysDensityDpi;
+            }
         }
-        int longSide = Math.max(dm.widthPixels, dm.heightPixels);
-        int shortSide = Math.min(dm.widthPixels, dm.heightPixels);
-        float target = Math.min(longSide / 960f, shortSide / 540f);
-        float textScale = textScaleFactor();
-        float useDensity;
-        float useScaled;
-        int useDpi;
-        if (target > 0.4f && target < sSysDensity - 0.01f) {
-            float fontScale = sSysDensity > 0f ? (sSysScaledDensity / sSysDensity) : 1f;
-            fontScale = Math.max(0.85f, Math.min(1.15f, fontScale));
-            useDensity = target;
-            // 只放大文字（scaledDensity），density 不动，卡片/控件尺寸与布局不受影响。
-            useScaled = target * fontScale * textScale;
-            useDpi = Math.max(120, Math.round(target * 160f));
-        } else {
-            useDensity = sSysDensity;
-            useScaled = sSysScaledDensity * textScale;
-            useDpi = sSysDensityDpi;
-        }
+        float useDensity = sBaseDensity;
+        float useScaled = sBaseScaled * textScaleFactor();
+        // 已经是这一档就别再写（每个 Activity 创建都会走到这里，省掉一次无意义的全局改写）
+        if (dm.density == useDensity && dm.scaledDensity == useScaled
+                && dm.densityDpi == sBaseDpi) return;
         dm.density = useDensity;
         dm.scaledDensity = useScaled;
-        dm.densityDpi = useDpi;
+        dm.densityDpi = sBaseDpi;
         appDm.density = useDensity;
         appDm.scaledDensity = useScaled;
-        appDm.densityDpi = useDpi;
+        appDm.densityDpi = sBaseDpi;
     }
 
     public static String count(long n) {
