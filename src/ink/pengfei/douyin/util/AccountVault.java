@@ -364,7 +364,12 @@ public final class AccountVault {
                 records.remove(i);
             }
         }
-        if (store != null) store.clearAccountData(accountId);
+        if (store != null) {
+            store.clearAccountData(accountId);
+            if (accountId.equals(store.defaultAccountId())) {
+                store.setDefaultAccountId("");
+            }
+        }
         if (accountId.equals(activeId)) {
             activeId = "";
             saveLocked();

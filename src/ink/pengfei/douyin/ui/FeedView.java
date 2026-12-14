@@ -194,6 +194,31 @@ public class FeedView extends FrameLayout {
                     cancelErrorSkip();
                     schedulePreloadAround(index);
                 }
+                @Override public void onQueuedNextAutoAdvanced(String mediaId, long oldPosMs) {
+                    if (pages[curSlot] != page || !playbackEnabled || transitioning) return;
+                    int nextIdx = index + 1;
+                    if (nextIdx >= items.size()) return;
+                    Aweme next = items.get(nextIdx);
+                    if (next == null || mediaId == null || !mediaId.equals(next.id)) return;
+                    Aweme old = current();
+                    if (old != null) {
+                        App.get().store().markFeedSeen(old.id);
+                        App.get().api().rememberRecentGid(old.id);
+                        PlaybackMemory.clear(old.id);
+                        saveWatched(old, Math.max(oldPosMs, 2000L));
+                        reportWatchAsync(old, Math.max(oldPosMs, 1000L), true);
+                    }
+                    index = nextIdx;
+                    slotIndex[curSlot] = index;
+                    lastAppliedQuality = App.get().store().quality();
+                    App.get().store().markFeedSeen(next.id);
+                    App.get().api().rememberRecentGid(next.id);
+                    page.advanceToQueuedNext(next, true);
+                    if (host != null) host.onItemChanged(next);
+                    preloadUpcomingCovers(index);
+                    schedulePreloadAround(index);
+                    if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+                }
                 @Override public void onChromeHidden() {
                     if (!overlayOpen()) requestFocus();
                 }
@@ -267,17 +292,21 @@ public class FeedView extends FrameLayout {
                 }
             }
         }
+        // 单解码器无感队列预载：将下一条直接追加到当前 ExoPlayer 播放列表，0ms 切换不占第二路硬解
+        if (!VideoPage.canUseStandbyDecoder() && at + 1 < items.size()) {
+            cur.queueNext(items.get(at + 1));
+        }
         if (lowRam) return;
         if (App.get().store().preload() && at + 1 < items.size()) {
-            preload(1 - curSlot, at + 1);
             if (VideoPage.canUseStandbyDecoder()) {
+                preload(1 - curSlot, at + 1);
                 Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
                 Aweme next3 = at + 3 < items.size() ? items.get(at + 3) : null;
                 VideoCache.preloadUpcoming(getContext(), next2, next3);
             } else {
-                Aweme next1 = items.get(at + 1);
+                // next1 已由 ExoPlayer 队列缓冲，磁盘仅单线程轻预取 next2，避免抢占当前播放带宽
                 Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                VideoCache.preloadUpcoming(getContext(), next1, next2);
+                if (next2 != null) VideoCache.preloadNext(getContext(), next2);
             }
         }
     }
@@ -699,6 +728,32 @@ public class FeedView extends FrameLayout {
         oldPage.animate().withEndAction(null).cancel();
         oldPage.hideChromeImmediately(false);
         oldPage.hideInfoPreviewImmediately();
+
+        // 无感切换快速路径（参考 lvguo-core）：单解码器模式下复用同一个 ExoPlayer + SurfaceView，
+        // 优先 0ms 切到已预热队列中的下一条，否则保活原地换源，彻底消除销毁/重建硬解导致的卡顿与黑屏。
+        Aweme targetAweme = items.get(target);
+        if (!VideoPage.canUseStandbyDecoder() && targetAweme != null) {
+            boolean seamlessOk = false;
+            if (dir > 0 && target == index + 1 && oldPage.hasQueuedNext(targetAweme.id)) {
+                seamlessOk = oldPage.advanceToQueuedNext(targetAweme, false);
+            } else if (oldPage.hasLivePlayer()) {
+                seamlessOk = oldPage.replaceAwemeInPlace(targetAweme);
+            }
+            if (seamlessOk) {
+                index = target;
+                slotIndex[oldSlot] = target;
+                lastAppliedQuality = App.get().store().quality();
+                App.get().store().markFeedSeen(targetAweme.id);
+                App.get().api().rememberRecentGid(targetAweme.id);
+                if (host != null) host.onItemChanged(targetAweme);
+                preloadUpcomingCovers(index);
+                transitioning = false;
+                schedulePreloadAround(index);
+                if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+                return;
+            }
+        }
+
         oldPage.pauseSilently();
 
         final VideoPage targetPage = pages[newSlot];
