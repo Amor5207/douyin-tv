@@ -18,6 +18,9 @@ public interface ShellHost {
 
     void refreshPlaybackSettings();
 
+    /** 默认清晰度变了：当前这条按新档重选流并接着播。 */
+    default void applyQualitySetting() {}
+
     /** 播放流的取数规则变了（例如是否收图文）：把已拉的列表作废，下次重新拉。 */
     default void refreshFeedSources() {}
 

@@ -950,6 +950,11 @@ public class MainActivity extends Activity implements FeedView.Host {
                 if (followFeed != null) followFeed.refreshPlaybackSettings();
             }
 
+            @Override public void applyQualitySetting() {
+                feed.applyQualitySetting();
+                if (followFeed != null) followFeed.applyQualitySetting();
+            }
+
             @Override public void refreshFeedSources() {
                 // 开关一变，两个流的构成就不同了：清空重拉，别让旧列表里的图文残留
                 feed.clearItems();

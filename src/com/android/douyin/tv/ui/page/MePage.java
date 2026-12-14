@@ -37,9 +37,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** 我的：无框轻量化资料头 + 分区标签（作品 / 喜欢 / 收藏 / 最近观看 / 设置）。 */
+/** 我的：无框轻量化资料头 + 分区标签（作品 / 喜欢 / 收藏 / 历史 / 设置）。 */
 public class MePage extends ShellPage {
-    private static final String[] TAB_NAMES = {"作品", "喜欢", "收藏", "最近观看", "设置"};
+    private static final String[] TAB_NAMES = {"作品", "喜欢", "收藏", "历史", "设置"};
     private static final int TAB_WORKS = 0, TAB_LIKES = 1, TAB_COLLECTS = 2, TAB_RECENT = 3, TAB_ABOUT = 4;
 
     private static final String[] QUALITY_LABELS = {"最高画质", "1080P 超清", "720P 高清", "540P 标清"};
@@ -575,7 +575,7 @@ public class MePage extends ShellPage {
         if (tab == TAB_RECENT) {
             setTabSummary(recents.isEmpty() ? "" : "共 " + recents.size() + " 条观看记录");
             if (recents.isEmpty()) {
-                contentHost.addView(emptyCard("暂无最近观看", "观看推荐或朋友分享的视频后，会记录在这里。"));
+                contentHost.addView(emptyCard("暂无历史", "观看推荐或朋友分享的视频后，会记录在这里。"));
                 return;
             }
             showGrid(tab, recents);
@@ -725,9 +725,10 @@ public class MePage extends ShellPage {
 
         addSectionTitle(list, "播放");
         addSettingRow(list, "quality", "默认清晰度", this::qualityLabel, false, row ->
-                TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退",
+                TvDialog.choose(act, "默认清晰度", "视频源支持的清晰度会自动回退，改完当前这条立刻切",
                         QUALITY_LABELS, qualityIndex(), row, idx -> {
                             App.get().store().setQuality(QUALITY_VALUES[idx]);
+                            host.applyQualitySetting();
                             refreshSettingsValue(row, this::qualityLabel);
                         }));
         addSettingRow(list, "speed", "播放倍速", VideoPage::speedLabel, false, row ->
@@ -862,11 +863,11 @@ public class MePage extends ShellPage {
                     host.toast("缓存已清理");
                     refreshSettingsValue(row, () -> formatMb(Images.usedBytes() + com.android.douyin.tv.util.VideoCache.diskUsage(c)));
                 }));
-        addSettingRow(list, "history", "最近观看记录", () -> App.get().store().recent().size() + " 条", false,
-                row -> TvDialog.confirm(act, "清空最近观看？", "将清空本机保存的最近观看视频记录。", "清空", () -> {
+        addSettingRow(list, "history", "历史记录", () -> App.get().store().recent().size() + " 条", false,
+                row -> TvDialog.confirm(act, "清空历史？", "将清空本机保存的历史视频记录。", "清空", () -> {
                     App.get().store().clearRecent();
                     refreshRecents();
-                    host.toast("最近观看记录已清空");
+                    host.toast("历史记录已清空");
                     refreshSettingsValue(row, () -> App.get().store().recent().size() + " 条");
                 }));
 

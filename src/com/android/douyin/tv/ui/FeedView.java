@@ -1589,6 +1589,11 @@ public class FeedView extends FrameLayout {
         }
     }
 
+    /** 只有默认清晰度变了才走这里：让两个页面按新档重选流，别和倍速/连播混在一起。 */
+    public void applyQualitySetting() {
+        for (VideoPage p : pages) p.reloadForQuality();
+    }
+
     public void destroy() {
         cancelPendingPreload();
         cancelPendingControls();

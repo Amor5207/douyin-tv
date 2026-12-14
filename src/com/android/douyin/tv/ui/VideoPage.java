@@ -1851,6 +1851,23 @@ public class VideoPage extends FrameLayout {
         }));
     }
 
+    /** 设置里改了默认清晰度：当前这条立刻按新档重新选流，接着原进度播（不用重启软件）。 */
+    public void reloadForQuality() {
+        if (released || item == null || item.images) return;
+        List<String> fresh = item.playCandidates(App.get().store().quality());
+        if (fresh.isEmpty()) return;
+        if (fresh.size() > 1) fresh = PlayRoute.sort(fresh);
+        restorePosition = position();
+        urls = fresh;
+        urlIndex = 0;
+        failed = false;
+        errorBox.setVisibility(GONE);
+        // 暂停/待机状态只换候选：下次播放自然用新档，不打断用户
+        if (!wantPlay) return;
+        scheduleLoadingSpinner();
+        probeThenOpen(itemGeneration);
+    }
+
     /** 后台预热下一条视频的首帧与缓冲，切入时直接起播实现无感切换。 */
     public synchronized void prepareStandby() {
         if (released || !canUseStandbyDecoder() || item == null || player != null || failed) return;
