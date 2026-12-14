@@ -766,6 +766,29 @@ public class MePage extends ShellPage {
                     App.get().store().setLiveProtocol(idx);
                     refreshSettingsValue(row, () -> LIVE_PROTOS[liveProtoIndex()]);
                 }));
+        addSettingRow(list, "sync_history", "上报已看记录给抖音",
+                () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
+                    boolean on = App.get().store().syncWatchHistory();
+                    TvDialog.choose(act, "上报已看记录给抖音",
+                            "把电视端看过的视频反馈给抖音推荐，同题材重复推送会明显变少；关闭后本机不再上报",
+                            new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                                App.get().store().setSyncWatchHistory(idx == 0);
+                                refreshSettingsValue(row,
+                                        () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
+                            });
+                });
+        addSettingRow(list, "img_feed", "播放流显示图文",
+                () -> App.get().store().imagesInFeed() ? "开启" : "关闭", false, row -> {
+                    boolean on = App.get().store().imagesInFeed();
+                    TvDialog.choose(act, "播放流显示图文",
+                            "打开后推荐与关注流里会夹着图文作品，左右可切图",
+                            new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
+                                App.get().store().setImagesInFeed(idx == 0);
+                                host.refreshFeedSources();
+                                refreshSettingsValue(row,
+                                        () -> App.get().store().imagesInFeed() ? "开启" : "关闭");
+                            });
+                });
         addSectionTitle(list, "弹幕");
         addSettingRow(list, "dm_on", "弹幕显示", () -> App.get().store().danmakuOn() ? "开启" : "关闭", false, row -> {
             boolean on = App.get().store().danmakuOn();
@@ -799,29 +822,6 @@ public class MePage extends ShellPage {
                             host.refreshDanmakuSettings();
                             refreshSettingsValue(row, () -> DanmakuView.ALPHAS[DanmakuView.alphaIndex()] + "%");
                         }));
-        addSettingRow(list, "sync_history", "上报已看记录给抖音",
-                () -> App.get().store().syncWatchHistory() ? "开启" : "关闭", false, row -> {
-                    boolean on = App.get().store().syncWatchHistory();
-                    TvDialog.choose(act, "上报已看记录给抖音",
-                            "把电视端看过的视频反馈给抖音推荐，同题材重复推送会明显变少；关闭后本机不再上报",
-                            new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
-                                App.get().store().setSyncWatchHistory(idx == 0);
-                                refreshSettingsValue(row,
-                                        () -> App.get().store().syncWatchHistory() ? "开启" : "关闭");
-                            });
-                });
-        addSettingRow(list, "img_feed", "播放流显示图文",
-                () -> App.get().store().imagesInFeed() ? "开启" : "关闭", false, row -> {
-                    boolean on = App.get().store().imagesInFeed();
-                    TvDialog.choose(act, "播放流显示图文",
-                            "打开后推荐与关注流里会夹着图文作品，左右可切图",
-                            new String[]{"开启", "关闭"}, on ? 0 : 1, row, idx -> {
-                                App.get().store().setImagesInFeed(idx == 0);
-                                host.refreshFeedSources();
-                                refreshSettingsValue(row,
-                                        () -> App.get().store().imagesInFeed() ? "开启" : "关闭");
-                            });
-                });
 
         addSectionTitle(list, "外观与缓存");
         addSettingRow(list, "text_scale", "字号大小", () -> Ui.TEXT_SCALE_LABELS[Ui.textScaleIndex()], false, row ->

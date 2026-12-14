@@ -38,13 +38,13 @@ JAVAC_BIN="${JAVAC_BIN:-$JDK/javac$EXE}"
 BOOTARG=""
 if [ -n "${JAVAC_BOOT:-}" ]; then BOOTARG="-bootclasspath $(wpath "$JAVAC_BOOT")"; fi
 OUT="$ROOT/build"
-VERSION_CODE="${DOUYIN_VERSION_CODE:-1160}"
+VERSION_CODE="${DOUYIN_VERSION_CODE:-1169}"
 VERSION_NAME="${DOUYIN_VERSION_NAME:-26.12}"
-# 兼容层参数：默认与上游一致（Media3 / API 23）；
-# 老设备构建用 EXO_DIR=libs/exo2 EXO_FETCHER=FetchExo2 MIN_API=19。
-EXO_DIR="${EXO_DIR:-$ROOT/libs/media3}"
-EXO_FETCHER="${EXO_FETCHER:-FetchMedia3}"
-MIN_API="${MIN_API:-23}"
+# 本仓库是 api19 主线：默认走 libs/exo2 兼容层 + min-api 19。
+# 想按上游 Media3 / API 23 构建：EXO_DIR=libs/media3 EXO_FETCHER=FetchMedia3 MIN_API=23。
+EXO_DIR="${EXO_DIR:-$ROOT/libs/exo2}"
+EXO_FETCHER="${EXO_FETCHER:-FetchExo2}"
+MIN_API="${MIN_API:-19}"
 
 # Windows 上偶尔有进程（杀毒/索引）临时占着 build 目录句柄导致删不掉，
 # 只要目录已经是空的就继续，避免整次构建被打断。
