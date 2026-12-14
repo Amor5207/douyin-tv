@@ -27,11 +27,17 @@ public final class ShareHub {
         void onSearchKeyword(String keyword);
     }
 
+    /** 手机页顶部那行状态：宿主给一句中文（账号 / 正在播放），这里负责包成 JSON。 */
+    public interface StatusListener {
+        String statusText();
+    }
+
     private static ShareHub instance;
     private final Store store;
     private volatile int port = 8899;
     private volatile boolean running;
     private volatile SearchListener searchListener;
+    private volatile StatusListener statusListener;
     private final ThreadPoolExecutor clients = new ThreadPoolExecutor(2, 2, 0,
             TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));
 
@@ -51,6 +57,10 @@ public final class ShareHub {
 
     public void setSearchListener(SearchListener listener) {
         this.searchListener = listener;
+    }
+
+    public void setStatusListener(StatusListener listener) {
+        this.statusListener = listener;
     }
 
     public int port() {
@@ -150,35 +160,20 @@ public final class ShareHub {
             } else if (path.equals("/search")) {
                 resp = pageSearch("");
             } else if (path.equals("/do_search")) {
-                String kw = param(query, "q");
-                if (kw.isEmpty()) kw = param(body, "q");
-                kw = kw.trim();
-                if (kw.isEmpty()) {
-                    resp = pageSearch("请输入搜索关键词");
-                } else {
-                    store.addSearchHistory(kw);
-                    SearchListener sl = searchListener;
-                    if (sl != null) sl.onSearchKeyword(kw);
-                    resp = pageSearch("已发送到电视搜索：「" + kw + "」");
-                }
+                resp = doSearch(query, body, false);
             } else if (path.equals("/send")) {
-                String text = param(query, "text");
-                if (text.isEmpty()) text = param(body, "text");
-                String from = param(query, "from");
-                if (from.isEmpty()) from = param(body, "from");
-                String id = awemeIdFrom(text);
-                if (id.isEmpty()) {
-                    resp = pageMsg("没有识别到视频", "请在手机上粘贴抖音分享链接后重试。", false);
-                } else {
-                    if (from.isEmpty()) from = "手机朋友";
-                    Store.ShareEntry e = new Store.ShareEntry();
-                    e.awemeId = id;
-                    e.fromId = "lan:" + from;
-                    e.fromName = from;
-                    e.time = System.currentTimeMillis();
-                    store.addShare(e);
-                    resp = pageMsg("已发送到电视", "在电视「收到的视频」中播放。", true);
-                }
+                resp = sendLink(query, body, false);
+            } else if (path.equals("/api/status")) {
+                // 手机页面每 1.5 秒拉一次：电视在播什么、登的哪个号，手机上不用手动刷新
+                type = "application/json; charset=utf-8";
+                StatusListener sl = statusListener;
+                resp = "{\"text\":\"" + escJson(sl == null ? "电视已连接" : sl.statusText()) + "\"}";
+            } else if (path.equals("/api/search")) {
+                type = "application/json; charset=utf-8";
+                resp = doSearch(query, body, true);
+            } else if (path.equals("/api/send")) {
+                type = "application/json; charset=utf-8";
+                resp = sendLink(query, body, true);
             } else if (path.equals("/api/inbox")) {
                 type = "application/json; charset=utf-8";
                 resp = inboxJson();
@@ -200,6 +195,53 @@ public final class ShareHub {
         } finally {
             try { s.close(); } catch (Exception ignored) {}
         }
+    }
+
+    /** 关键词搜索：表单页走整页刷新，/api/search 走 JSON（手机页面原地显示结果）。 */
+    private String doSearch(String query, String body, boolean json) {
+        String kw = param(query, "q");
+        if (kw.isEmpty()) kw = param(body, "q");
+        kw = kw.trim();
+        if (kw.isEmpty()) {
+            return json ? jsonMsg(false, "请输入搜索关键词") : pageSearch("请输入搜索关键词");
+        }
+        store.addSearchHistory(kw);
+        SearchListener sl = searchListener;
+        if (sl != null) sl.onSearchKeyword(kw);
+        return json ? jsonMsg(true, "电视正在搜索：「" + kw + "」")
+                : pageSearch("已发送到电视搜索：「" + kw + "」");
+    }
+
+    /** 分享链接投送：表单页走整页刷新，/api/send 走 JSON。 */
+    private String sendLink(String query, String body, boolean json) {
+        String text = param(query, "text");
+        if (text.isEmpty()) text = param(body, "text");
+        String from = param(query, "from");
+        if (from.isEmpty()) from = param(body, "from");
+        String id = awemeIdFrom(text);
+        if (id.isEmpty()) {
+            return json ? jsonMsg(false, "没识别到视频，请粘贴抖音分享链接")
+                    : pageMsg("没有识别到视频", "请在手机上粘贴抖音分享链接后重试。", false);
+        }
+        if (from.isEmpty()) from = "手机朋友";
+        Store.ShareEntry e = new Store.ShareEntry();
+        e.awemeId = id;
+        e.fromId = "lan:" + from;
+        e.fromName = from;
+        e.time = System.currentTimeMillis();
+        store.addShare(e);
+        return json ? jsonMsg(true, "已发送到电视，正在打开…")
+                : pageMsg("已发送到电视", "在电视「收到的视频」中播放。", true);
+    }
+
+    private static String jsonMsg(boolean ok, String message) {
+        return "{\"ok\":" + ok + ",\"message\":\"" + escJson(message) + "\"}";
+    }
+
+    private static String escJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\r", "").replace("\n", "\\n");
     }
 
     private String inboxJson() {
@@ -243,18 +285,36 @@ public final class ShareHub {
                 + "input,textarea{width:100%;box-sizing:border-box;background:#0e0e12;border:1px solid #2a2a33;color:#fff;"
                 + "border-radius:12px;padding:12px;font-size:15px;margin:10px 0}"
                 + "button{width:100%;background:#fe2c55;border:0;color:#fff;border-radius:12px;padding:13px;font-size:16px;font-weight:600}"
-                + "a{color:#25f4ee;word-break:break-all}"
+                + "a{color:#25f4ee;word-break:break-all}.st{font-size:13px;color:#9fe9d8;background:#10211f;border-radius:10px;"
+                + "padding:9px 12px;margin:0 0 16px}.msg{font-size:14px;color:#25f4ee;margin:10px 0;min-height:20px}"
                 + ".code{font-size:26px;letter-spacing:3px;font-weight:700;margin:10px 0;color:#25f4ee}"
-                + "</style></head><body><div class=\"card\">" + body + "</div></body></html>";
+                + "</style></head><body><div class=\"card\">"
+                + "<div class=\"st\" id=\"st\">正在连接电视…</div>" + body
+                // 页面自己每 3 秒问一次电视状态；老 WebView 没有 fetch 就退化成原来的整页提交
+                + "<script>"
+                + "function poll(){if(!window.fetch||document.hidden)return;fetch('/api/status').then(function(r){return r.json()})"
+                + ".then(function(d){document.getElementById('st').textContent=d.text||'电视已连接';})"
+                + ".catch(function(){document.getElementById('st').textContent='电视未连接（确认手机和电视在同一 Wi-Fi）';});}"
+                + "function lanPost(u,f,mid){if(!window.fetch)return true;var p=[];"
+                + "for(var i=0;i<f.elements.length;i++){var e=f.elements[i];if(!e.name)continue;"
+                + "p.push(encodeURIComponent(e.name)+'='+encodeURIComponent(e.value));}"
+                + "var m=document.getElementById(mid);m.textContent='正在发送…';m.style.color='#a9a9b3';"
+                + "fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p.join('&')})"
+                + ".then(function(r){return r.json()}).then(function(d){m.textContent=(d.ok?'✓ ':'')+(d.message||'');"
+                + "m.style.color=d.ok?'#25f4ee':'#ff7a8a';if(d.ok)poll();})"
+                + ".catch(function(){m.textContent='连接电视失败，请刷新重试';m.style.color='#ff7a8a';});return false;}"
+                + "poll();setInterval(poll,3000);document.addEventListener('visibilitychange',poll);"
+                + "</script></div></body></html>";
     }
 
     private String pageHome() {
         return shell("<h1>抖音<span class=\"red\">TV</span> 手机中转</h1>"
                 + "<p>粘贴抖音分享链接，然后在电视「收到的视频」中播放。</p>"
-                + "<form action=\"/send\" method=\"get\">"
+                + "<form onsubmit=\"return lanPost('/api/send',this,'msg')\" action=\"/send\" method=\"get\">"
                 + "<input name=\"from\" placeholder=\"你的名字（电视上显示）\">"
                 + "<input name=\"text\" placeholder=\"粘贴 v.douyin.com 链接 / 视频链接\">"
                 + "<button type=\"submit\">发送到电视</button></form>"
+                + "<div class=\"msg\" id=\"msg\"></div>"
                 + "<p style=\"margin-top:16px\"><a href=\"/search\">→ 切换到「手机输入搜索关键词」</a></p>");
     }
 
@@ -264,9 +324,10 @@ public final class ShareHub {
                 : "<p>输入关键词点击搜索，电视/投影仪将立刻展示搜索结果。</p>";
         return shell("<h1>抖音<span class=\"red\">TV</span> 手机搜片</h1>"
                 + tip
-                + "<form action=\"/do_search\" method=\"get\">"
+                + "<form onsubmit=\"return lanPost('/api/search',this,'msg')\" action=\"/do_search\" method=\"get\">"
                 + "<input name=\"q\" autofocus placeholder=\"输入想搜索的抖音视频或博主…\" required>"
                 + "<button type=\"submit\">发送到电视搜索</button></form>"
+                + "<div class=\"msg\" id=\"msg\"></div>"
                 + "<p style=\"margin-top:16px\"><a href=\"/\">← 切换到「分享链接投送」</a></p>");
     }
 

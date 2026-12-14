@@ -31,6 +31,7 @@ import com.android.douyin.tv.ui.widget.TvDialog;
 import com.android.douyin.tv.ui.widget.FocusScrollView;
 import com.android.douyin.tv.util.Async;
 import com.android.douyin.tv.util.Diag;
+import com.android.douyin.tv.util.ShareHub;
 import com.android.douyin.tv.util.Store;
 import com.android.douyin.tv.util.Theme;
 
@@ -135,6 +136,9 @@ public class MainActivity extends Activity implements FeedView.Host {
             focusNavTab(TAB_FEED, false);
         }
         com.android.douyin.tv.update.UpdateManager.cleanup(this);
+        // 手机扫码打开的中转页每 1.5 秒问一次：账号 + 电视上正在播什么
+        ShareHub hub = ShareHub.get();
+        if (hub != null) hub.setStatusListener(this::lanStatusText);
         // 「我的」的预热挂在首屏成功之后（见 loadFeed），这里只负责把推荐流拉起来
         loadFeed();
         showPendingCrash();
@@ -834,6 +838,23 @@ public class MainActivity extends Activity implements FeedView.Host {
                 if (!dockOpen && !isUnder(dockHost, getCurrentFocus())) f.requestFocus();
             }
         });
+    }
+
+    /** 手机中转页顶部那行状态：账号 + 当前在播标题（读现有 FeedView 的条目，不额外发请求）。 */
+    private String lanStatusText() {
+        String account = App.get().store().lastAccountName();
+        StringBuilder sb = new StringBuilder(account == null || account.isEmpty()
+                ? "电视已连接（未登录）" : "电视已连接 · " + account);
+        FeedView f = selected == TAB_FOLLOW ? followFeed : (selected == TAB_FEED ? feed : null);
+        Aweme cur = f == null ? null : f.current();
+        if (cur != null) {
+            String d = cur.desc == null ? "" : cur.desc.trim();
+            if (d.length() > 24) d = d.substring(0, 24) + "…";
+            sb.append(d.isEmpty() ? " · 正在播放" : " · 正在播放：" + d);
+        } else if (selected >= 0 && selected < TAB_NAMES.length) {
+            sb.append(" · 当前在「").append(TAB_NAMES[selected]).append("」");
+        }
+        return sb.toString();
     }
 
     private void showFeedLoadError() {
