@@ -1004,15 +1004,21 @@ public class VideoPage extends FrameLayout {
                         return hw.isEmpty() ? codecs : hw;
                     });
             boolean lowRam = App.isLowRamDevice();
-            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                            lowRam ? 5000 : 8000,
-                            lowRam ? 12000 : 20000,
-                            500,
-                            1000)
-                    .setTargetBufferBytes((lowRam ? 8 : 24) * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(false)
-                    .build();
+            DefaultLoadControl loadControl = standbyMode
+                    ? new DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(2000, 4000, 300, 500)
+                            .setTargetBufferBytes(3 * 1024 * 1024)
+                            .setPrioritizeTimeOverSizeThresholds(true)
+                            .build()
+                    : new DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(
+                                    lowRam ? 4000 : 5000,
+                                    lowRam ? 8000 : 10000,
+                                    400,
+                                    800)
+                            .setTargetBufferBytes((lowRam ? 6 : 10) * 1024 * 1024)
+                            .setPrioritizeTimeOverSizeThresholds(true)
+                            .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1297,7 +1303,7 @@ public class VideoPage extends FrameLayout {
     }
 
     private boolean shouldUseSurfaceView() {
-        return rotationDegrees == 0 && !standbyMode;
+        return rotationDegrees == 0 && !standbyMode && !canUseStandbyDecoder();
     }
 
     private void attachVideoSurface(ExoPlayer exo) {
@@ -1663,12 +1669,17 @@ public class VideoPage extends FrameLayout {
         }
         try {
             if (wasStandby && prepared) restorePosition = 0;
-            if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
+            if (wasStandby && shouldUseSurfaceView() && textureView.getVisibility() != VISIBLE) {
+                attachVideoSurface(player);
+            }
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();
             applySpeed();
             if (renderedFirstFrame) {
+                if (wasStandby) {
+                    Diag.i("player", "standby-promote-instant id=" + (item == null ? "?" : item.id));
+                }
                 hideCoverMask();
                 hideLoadingSpinner();
                 if (item != null && App.get().store().danmakuOn()) {

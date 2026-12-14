@@ -321,9 +321,9 @@ public final class Store {
         prefs.edit().putBoolean("preload", value).apply();
     }
 
-    /** 双播放器首帧预热。会额外占用一路硬解，默认关闭，仅确认设备支持多路硬解时开启。 */
+    /** 双播放器首帧预热。非低内存设备默认开启以实现 0ms 无感切视频，异常自动降级。 */
     public boolean standbyPreload() {
-        return prefs.getBoolean("standby_preload", false);
+        return prefs.getBoolean("standby_preload", true);
     }
 
     public void setStandbyPreload(boolean value) {

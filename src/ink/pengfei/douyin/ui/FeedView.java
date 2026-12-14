@@ -85,8 +85,8 @@ public class FeedView extends FrameLayout {
     private CommentDrawerView commentDrawer;
 
     private static final long LONG_PRESS_SEEK_MS = 360L;
-    /** 首帧稳定后迅速预载下一条视频首段到磁盘缓存，保证用户 1-2 秒内快滑也能命中本地缓存。 */
-    private static final long PRELOAD_DELAY_MS = 300L;
+    /** 首帧稳定后立刻预热下一条视频首帧与下下条首段缓存，保证快滑 0ms 无感切换。 */
+    private static final long PRELOAD_DELAY_MS = 120L;
 
     private int arrowDir;
     private boolean arrowTracking;

@@ -1155,25 +1155,45 @@ public final class DouyinApi {
         String referer = HOST + "/video/" + awemeId;
         Http.Resp r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, true);
         JSONObject o = json(r);
-        if (o == null) {
+        if (o == null || o.optInt("status_code", -1) != 0) {
             r = getJson(HOST, "/aweme/v1/web/comment/list/", p, referer, false);
             o = json(r);
         }
-        if (o == null || o.optInt("status_code", -1) != 0) {
+        if (o != null && o.optInt("status_code", -1) == 0) {
+            long next = o.optLong("cursor", 0L);
+            boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
+            long total = Math.max(0L, o.optLong("total", 0L));
+            CommentPage page = new CommentPage(next, more, total);
+            JSONArray arr = o.optJSONArray("comments");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
+                    if (item != null) page.items.add(item);
+                }
+            }
+            return page;
+        }
+        // Web 评论接口在未登录或风控拦截时常返回空包，自动降级到 iesdouyin 公共评论接口
+        int reqCount = Math.max(10, Math.min(30, count));
+        Map<String, String> fp = new LinkedHashMap<>();
+        fp.put("aweme_id", awemeId);
+        fp.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        fp.put("count", String.valueOf(reqCount));
+        JSONObject fo = json(getJson("https://www.iesdouyin.com", "/web/api/v2/comment/list/",
+                fp, referer, false));
+        JSONArray farr = fo == null ? null : fo.optJSONArray("comments");
+        if (farr == null) {
             throw new IOException("评论加载失败");
         }
-        long next = o.optLong("cursor", 0L);
-        boolean more = (o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false)) && next > cursor;
-        long total = Math.max(0L, o.optLong("total", 0L));
-        CommentPage page = new CommentPage(next, more, total);
-        JSONArray arr = o.optJSONArray("comments");
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                CommentItem item = CommentItem.from(arr.optJSONObject(i), authorUid, authorSecUid);
-                if (item != null) page.items.add(item);
-            }
+        CommentPage fallbackPage = new CommentPage(
+                Math.max(0L, cursor) + farr.length(),
+                farr.length() >= Math.min(10, reqCount),
+                0L);
+        for (int i = 0; i < farr.length(); i++) {
+            CommentItem item = CommentItem.from(farr.optJSONObject(i), authorUid, authorSecUid);
+            if (item != null) fallbackPage.items.add(item);
         }
-        return page;
+        return fallbackPage;
     }
 
     /** 分页获取某条一级评论下的二级回复列表。 */
