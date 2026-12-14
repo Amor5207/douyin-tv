@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ink.pengfei.douyin"
-    android:versionCode="1006"
-    android:versionName="1.0.6">
+    package="com.android.douyin.tv"
+    android:versionCode="1160"
+    android:versionName="26.12">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="28" />
 
@@ -68,7 +68,7 @@
 
         <provider
             android:name=".update.UpdateFileProvider"
-            android:authorities="ink.pengfei.douyin.updates"
+            android:authorities="com.android.douyin.tv.updates"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -82,3 +82,4 @@
         </receiver>
     </application>
 </manifest>
+

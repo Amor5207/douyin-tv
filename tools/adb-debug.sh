@@ -5,7 +5,7 @@
 #   sh tools/adb-debug.sh /tmp/dytv-log   # 指定输出目录
 set -u
 
-PKG="ink.pengfei.douyin"
+PKG="com.android.douyin.tv"
 OUT="${1:-dytv-debug-$(date +%Y%m%d-%H%M%S)}"
 LOG="/sdcard/Android/data/$PKG/files/logs/dytv.log"
 

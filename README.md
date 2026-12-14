@@ -76,7 +76,7 @@
 | --- | --- |
 | 当前版本 | `1.0.8` |
 | 内部版本号 | `1008` |
-| Android 包名 | `ink.pengfei.douyin` |
+| Android 包名 | `com.android.douyin.tv` |
 
 ---
 
@@ -129,12 +129,12 @@ DOUYIN_VERSION_NAME=1.0.8 DOUYIN_VERSION_CODE=1008 sh build.sh
 
 | 目录 | 说明 |
 | --- | --- |
-| `src/ink/pengfei/douyin/` | 应用入口、主界面、扫码登录、作者主页、全屏播放与中转页面 |
-| `src/ink/pengfei/douyin/net/` | 抖音接口请求、登录态管理、请求签名与直播弹幕客户端 |
-| `src/ink/pengfei/douyin/model/` | 视频、直播间、用户与评论数据模型及清晰度选流策略 |
-| `src/ink/pengfei/douyin/ui/` | Android TV 大屏原生播放页、弹幕层、个人中心与弹窗组件 |
-| `src/ink/pengfei/douyin/update/` | 应用内自更新检查、下载、SHA-256 校验与安装流程 |
-| `src/ink/pengfei/douyin/util/` | 本地缓存、图片与二维码生成、主题与偏好存储 |
+| `src/com/android/douyin/tv/` | 应用入口、主界面、扫码登录、作者主页、全屏播放与中转页面 |
+| `src/com/android/douyin/tv/net/` | 抖音接口请求、登录态管理、请求签名与直播弹幕客户端 |
+| `src/com/android/douyin/tv/model/` | 视频、直播间、用户与评论数据模型及清晰度选流策略 |
+| `src/com/android/douyin/tv/ui/` | Android TV 大屏原生播放页、弹幕层、个人中心与弹窗组件 |
+| `src/com/android/douyin/tv/update/` | 应用内自更新检查、下载、SHA-256 校验与安装流程 |
+| `src/com/android/douyin/tv/util/` | 本地缓存、图片与二维码生成、主题与偏好存储 |
 | `tools/` | Media3 依赖自动拉取脚本（`FetchMedia3.java`） |
 
 ---

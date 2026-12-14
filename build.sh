@@ -38,8 +38,8 @@ JAVAC_BIN="${JAVAC_BIN:-$JDK/javac$EXE}"
 BOOTARG=""
 if [ -n "${JAVAC_BOOT:-}" ]; then BOOTARG="-bootclasspath $(wpath "$JAVAC_BOOT")"; fi
 OUT="$ROOT/build"
-VERSION_CODE="${DOUYIN_VERSION_CODE:-1008}"
-VERSION_NAME="${DOUYIN_VERSION_NAME:-1.0.8}"
+VERSION_CODE="${DOUYIN_VERSION_CODE:-1160}"
+VERSION_NAME="${DOUYIN_VERSION_NAME:-26.12}"
 # 兼容层参数：默认与上游一致（Media3 / API 23）；
 # 老设备构建用 EXO_DIR=libs/exo2 EXO_FETCHER=FetchExo2 MIN_API=19。
 EXO_DIR="${EXO_DIR:-$ROOT/libs/media3}"

@@ -2,7 +2,7 @@
 setlocal
 rem 抖音TV 诊断日志采集（Windows）
 rem 用法：tools\adb-debug.bat [输出目录]
-set PKG=ink.pengfei.douyin
+set PKG=com.android.douyin.tv
 set OUT=%~1
 if "%OUT%"=="" set OUT=dytv-debug
 set LOG=/sdcard/Android/data/%PKG%/files/logs/dytv.log

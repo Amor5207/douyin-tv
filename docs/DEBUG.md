@@ -5,7 +5,7 @@
 ## 日志位置
 
 ```
-/sdcard/Android/data/ink.pengfei.douyin/files/logs/dytv.log
+/sdcard/Android/data/com.android.douyin.tv/files/logs/dytv.log
 ```
 
 日志超过 1MB 会自动轮转为 `dytv.log.1`。
@@ -57,7 +57,7 @@ adb logcat -c
 ```bash
 adb logcat -d -v threadtime -s dytv-player dytv-feed dytv-crash dytv-login AndroidRuntime > logcat.txt
 
-adb pull /sdcard/Android/data/ink.pengfei.douyin/files/logs/dytv.log
+adb pull /sdcard/Android/data/com.android.douyin.tv/files/logs/dytv.log
 
 adb shell getprop > device.txt
 adb shell dumpsys media.codec > media-codec.txt
@@ -67,7 +67,7 @@ adb shell dumpsys media.player > media-player.txt
 如果 `adb pull` 提示权限不足，改用：
 
 ```bash
-adb shell "cat /sdcard/Android/data/ink.pengfei.douyin/files/logs/dytv.log" > dytv.log
+adb shell "cat /sdcard/Android/data/com.android.douyin.tv/files/logs/dytv.log" > dytv.log
 ```
 
 4. 实时看日志（复现时用）：
