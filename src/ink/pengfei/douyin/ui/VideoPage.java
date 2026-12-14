@@ -108,7 +108,15 @@ public class VideoPage extends FrameLayout {
     private static boolean standbyDecoderAllowed = true;
     private static int standbyDecoderErrors = 0;
 
-    /** 双播放器预热会抢硬解，默认只在设置项显式开启且非低内存设备时才使用。 */
+    private static void disableStandbyPermanently(String reason) {
+        standbyDecoderAllowed = false;
+        try {
+            if (App.get() != null) App.get().store().setStandbyPreload(false);
+        } catch (Throwable ignored) {}
+        Diag.w("player", "standby-disabled-permanently reason=" + reason);
+    }
+
+    /** 双播放器预热：非低内存设备默认开启，遇到单路硬解报错或软解降级时自动永久关闭。 */
     public static boolean canUseStandbyDecoder() {
         if (!standbyDecoderAllowed || App.isLowRamDevice()) return false;
         try {
@@ -1042,8 +1050,7 @@ public class VideoPage extends FrameLayout {
                                                                 long initializationDurationMs) {
                     Diag.i("player", "decoder=" + decoderName);
                     if (isSoftwareDecoder(decoderName)) {
-                        standbyDecoderAllowed = false;
-                        Diag.w("player", "software-decoder " + decoderName + " -> standby disabled");
+                        disableStandbyPermanently("software-decoder:" + decoderName);
                     }
                 }
 
@@ -1182,8 +1189,12 @@ public class VideoPage extends FrameLayout {
                     if (standbyMode) {
                         Diag.w("player", "standby-error " + error.getErrorCodeName());
                         standbyMode = false;
-                        standbyDecoderErrors++;
-                        if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                        if (isDecoderError(error)) {
+                            disableStandbyPermanently("standby-" + error.getErrorCodeName());
+                        } else {
+                            standbyDecoderErrors++;
+                            if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                        }
                         handler.post(() -> { if (player == exo) releasePlayer(); });
                         return;
                     }
@@ -1195,7 +1206,9 @@ public class VideoPage extends FrameLayout {
                     if (code.startsWith("ERROR_CODE_IO_") || code.startsWith("ERROR_CODE_PARSING_")) {
                         PlayRoute.recordFailure(failedUrl);
                     }
-                    if (isDecoderError(error)) standbyDecoderAllowed = false;
+                    if (isDecoderError(error)) {
+                        disableStandbyPermanently("decoder-" + error.getErrorCodeName());
+                    }
                     if (prepared) restorePosition = Math.max(0, exo.getCurrentPosition());
                     handler.post(() -> {
                         if (!released && itemGeneration == errGen && player == exo) tryNextUrl();
@@ -1221,8 +1234,7 @@ public class VideoPage extends FrameLayout {
             PlayRoute.recordFailure(url);
             if (standbyMode) {
                 standbyMode = false;
-                standbyDecoderErrors++;
-                if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                disableStandbyPermanently("standby-init:" + e.getClass().getSimpleName());
                 releasePlayer();
             } else {
                 handler.post(() -> {
