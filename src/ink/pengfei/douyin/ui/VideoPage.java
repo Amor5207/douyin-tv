@@ -223,12 +223,15 @@ public class VideoPage extends FrameLayout {
 
     private void showCoverMask() {
         coverView.animate().cancel();
+        coverView.setTranslationY(0f);
         coverView.setAlpha(1f);
         coverView.setVisibility(VISIBLE);
     }
 
     private void hideCoverMask() {
         coverView.animate().cancel();
+        coverView.setTranslationY(0f);
+        coverView.setAlpha(1f);
         coverView.setVisibility(GONE);
     }
 
@@ -640,18 +643,9 @@ public class VideoPage extends FrameLayout {
             avatarIv = new android.widget.ImageView(c);
             avatarIv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             ring.addView(avatarIv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.CENTER));
 
-            FrameLayout plusBadge = new FrameLayout(c);
-            plusBadge.setBackground(Ui.roundStroke(c, DOUYIN_RED, 9, 0xFFFFFFFF, 1.2f));
-            IconView plusIcon = new IconView(c, IconView.PLUS, 10);
-            plusIcon.setColor(Color.WHITE);
-            plusBadge.addView(plusIcon, new LayoutParams(Ui.dp(c, 10), Ui.dp(c, 10), Gravity.CENTER));
-            LayoutParams badgeLp = new LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17),
-                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            addView(plusBadge, badgeLp);
-
-            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 51)));
+            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 48)));
             setOnClickListener(v -> { if (onClick != null) onClick.run(); });
             repaint();
         }
@@ -1113,7 +1107,9 @@ public class VideoPage extends FrameLayout {
                                 updateProgress(Math.max(0, exo.getCurrentPosition()), dur);
                             }
                         }
-                        if (!standbyMode && exo.isPlaying()) startTicker();
+                        if (!standbyMode && (exo.isPlaying() || (wantPlay && exo.getPlayWhenReady()))) {
+                            startTicker();
+                        }
                     } else if (playbackState == Player.STATE_ENDED) {
                         stopTicker();
                         if (!standbyMode && item != null) {
@@ -1150,30 +1146,14 @@ public class VideoPage extends FrameLayout {
 
                 @Override public void onRenderedFirstFrame() {
                     if (player != exo || released) return;
-                    renderedFirstFrame = true;
-                    handler.removeCallbacks(firstFrameTimeout);
-                    hideCoverMask();
                     if (standbyMode) {
+                        renderedFirstFrame = true;
+                        handler.removeCallbacks(firstFrameTimeout);
+                        hideCoverMask();
                         standbyDecoderErrors = 0;
                         return;
                     }
-                    hideLoadingSpinner();
-                    restorePosition = 0;
-                    if (infoPreviewVisible && !chromeVisible) {
-                        handler.removeCallbacks(hideInfoPreviewTask);
-                        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
-                    }
-                    if (!firstFrameReported) {
-                        firstFrameReported = true;
-                        long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
-                        if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
-                        else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
-                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
-                        if (wantPlay && item != null && App.get().store().danmakuOn()) {
-                            startTimelineDanmaku();
-                        }
-                        if (actions != null) actions.onVideoPlaying();
-                    }
+                    markFirstFrameReady("callback");
                 }
 
                 @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos,
@@ -1201,16 +1181,18 @@ public class VideoPage extends FrameLayout {
                         handler.post(() -> { if (player == exo) releasePlayer(); });
                         return;
                     }
+                    String failedUrl = currentUrl();
+                    final long errGen = itemGeneration;
                     Diag.e("player", "error=" + error.getErrorCodeName()
-                            + " idx=" + urlIndex + " host=" + Diag.host(url));
+                            + " idx=" + urlIndex + " host=" + Diag.host(failedUrl));
                     String code = error.getErrorCodeName();
                     if (code.startsWith("ERROR_CODE_IO_") || code.startsWith("ERROR_CODE_PARSING_")) {
-                        PlayRoute.recordFailure(url);
+                        PlayRoute.recordFailure(failedUrl);
                     }
                     if (isDecoderError(error)) standbyDecoderAllowed = false;
                     if (prepared) restorePosition = Math.max(0, exo.getCurrentPosition());
                     handler.post(() -> {
-                        if (!released && itemGeneration == gen && player == exo) tryNextUrl();
+                        if (!released && itemGeneration == errGen && player == exo) tryNextUrl();
                     });
                 }
             });
@@ -2338,21 +2320,28 @@ public class VideoPage extends FrameLayout {
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             int st = player.getPlaybackState();
+            if (st == Player.STATE_IDLE) {
+                player.prepare();
+                st = player.getPlaybackState();
+            }
             prepared = (st == Player.STATE_READY);
-            renderedFirstFrame = alreadyAutoAdvanced && prepared;
             playingState = player.isPlaying();
-            if (renderedFirstFrame) {
-                hideCoverMask();
-                hideLoadingSpinner();
+            showInfoPreview();
+            if (prepared) {
                 applyVideoSize(player.getVideoSize());
+                if (alreadyAutoAdvanced) {
+                    markFirstFrameReady("auto");
+                } else {
+                    scheduleFirstFrameWatchdog();
+                }
                 startTicker();
-                if (App.get().store().danmakuOn()) startTimelineDanmaku();
-                if (actions != null) actions.onVideoPlaying();
             } else {
                 scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
+                scheduleLoadingSpinner();
+                if (playingState) startTicker();
             }
-            showInfoPreview();
-            Diag.i("player", "seamless-next id=" + next.id + " ready=" + prepared + " auto=" + alreadyAutoAdvanced);
+            Diag.i("player", "seamless-next id=" + next.id + " ready=" + prepared
+                    + " playing=" + playingState + " auto=" + alreadyAutoAdvanced);
             return true;
         } catch (Throwable t) {
             Diag.w("player", "advanceToQueuedNext failed: " + t.getClass().getSimpleName());
@@ -2389,7 +2378,9 @@ public class VideoPage extends FrameLayout {
             player.setPlayWhenReady(true);
             player.prepare();
             scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
+            scheduleLoadingSpinner();
             showInfoPreview();
+            startTicker();
             Diag.i("player", "replace-in-place id=" + a.id + " host=" + Diag.host(url));
             return true;
         } catch (Throwable t) {
@@ -2409,11 +2400,37 @@ public class VideoPage extends FrameLayout {
             coverView.animate().translationY(0f).alpha(1f).setDuration(150)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
         }
-        if (bottomText != null) {
+        if (bottomText != null && (infoPreviewVisible || chromeVisible)) {
             bottomText.animate().cancel();
+            bottomText.setVisibility(VISIBLE);
             bottomText.setTranslationY(shift * 0.35f);
-            bottomText.animate().translationY(0f).setDuration(160)
+            bottomText.animate().translationY(0f).alpha(1f).setDuration(160)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+    }
+
+    private void markFirstFrameReady(String source) {
+        if (released || standbyMode) return;
+        renderedFirstFrame = true;
+        handler.removeCallbacks(firstFrameTimeout);
+        hideCoverMask();
+        hideLoadingSpinner();
+        restorePosition = 0;
+        if (player != null) applyVideoSize(player.getVideoSize());
+        if (infoPreviewVisible && !chromeVisible) {
+            handler.removeCallbacks(hideInfoPreviewTask);
+            handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
+        }
+        if (!firstFrameReported) {
+            firstFrameReported = true;
+            long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
+            if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
+            else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
+            Diag.i("player", "first-frame src=" + source + " elapsed=" + firstFrameMs + " idx=" + urlIndex);
+            if (wantPlay && item != null && App.get().store().danmakuOn()) {
+                startTimelineDanmaku();
+            }
+            if (actions != null) actions.onVideoPlaying();
         }
     }
 
@@ -2560,17 +2577,20 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             try {
-                if (player.isPlaying()) {
+                int st = player.getPlaybackState();
+                boolean playing = player.isPlaying();
+                if (playing) {
                     long pos = Math.max(0, player.getCurrentPosition());
-                    if (!renderedFirstFrame && pos > 60L) {
-                        renderedFirstFrame = true;
-                        handler.removeCallbacks(firstFrameTimeout);
-                        hideCoverMask();
-                        hideLoadingSpinner();
+                    if (!renderedFirstFrame && st == Player.STATE_READY
+                            && (pos > 20L || SystemClock.elapsedRealtime() - attemptStarted >= 120L)) {
+                        markFirstFrameReady("ticker");
                     }
                     long dur = player.getDuration();
                     updateProgress(pos, dur);
-                    handler.postDelayed(this, 500);
+                    handler.postDelayed(this, renderedFirstFrame ? 500 : 80);
+                } else if (wantPlay && !standbyMode && player.getPlayWhenReady()
+                        && (st == Player.STATE_READY || st == Player.STATE_BUFFERING)) {
+                    handler.postDelayed(this, 100);
                 } else {
                     tickerRunning = false;
                 }
