@@ -91,7 +91,7 @@ public class SearchPage extends ShellPage {
         input.setHint("输入关键词（确认键唤起键盘，或手机扫码输入）");
         input.setHintTextColor(Ui.TEXT_3);
         input.setTextColor(Ui.TEXT);
-        input.setTextSize(16);
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ui.pxSp(16));
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);

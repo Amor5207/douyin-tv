@@ -281,10 +281,32 @@ public final class Ui {
 
     // ------------------------------------------------------------ 文字
 
+    /**
+     * 全站字号的 px/sp 换算基准：进程内只由第一次 adaptScreen 定一次。
+     * 字号不再走 TextView 的 SP 默认换算——那样会被任何一次 DisplayMetrics 变化带着漂
+     * （切到投屏页/播放页再回来评论栏字变小，就是这么来的）。
+     */
+    public static float textPx() {
+        float base = sBaseScaled;
+        if (base <= 0f) {
+            try {
+                base = android.content.res.Resources.getSystem().getDisplayMetrics().scaledDensity;
+            } catch (Throwable e) {
+                base = 2f;
+            }
+        }
+        return base * textScaleFactor();
+    }
+
+    /** 把设计稿里的 sp 值换成实际 px（四处直接 setTextSize 的地方也走这里，全站一个基准）。 */
+    public static float pxSp(float sizeSp) {
+        return sizeSp * textPx();
+    }
+
     public static TextView text(Context c, String s, float sizeSp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s == null ? "" : s);
-        t.setTextSize(sizeSp);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, pxSp(sizeSp));
         t.setTextColor(color);
         t.setIncludeFontPadding(false);
         t.setTypeface(Typeface.defaultFromStyle(bold ? Typeface.BOLD : Typeface.NORMAL));
@@ -377,7 +399,7 @@ public final class Ui {
     public static TextView action(Context c, String label, int type, boolean primary) {
         TextView view = new ActionText(c);
         view.setText(label);
-        view.setTextSize(14);
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, pxSp(14));
         view.setIncludeFontPadding(false);
         view.setTypeface(Typeface.defaultFromStyle(Typeface.NORMAL));
         view.setSingleLine(true);
@@ -487,7 +509,7 @@ public final class Ui {
         }
         if (view == null) {
             view = new NoticeText(c);
-            view.setTextSize(16);
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, pxSp(16));
             view.setTextColor(0xFFFFFFFF);
             view.setIncludeFontPadding(false);
             view.setGravity(Gravity.CENTER);
