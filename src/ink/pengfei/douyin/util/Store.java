@@ -321,9 +321,9 @@ public final class Store {
         prefs.edit().putBoolean("preload", value).apply();
     }
 
-    /** 双播放器首帧预热。会额外占用一路硬解，默认关闭，仅确认设备支持多路硬解时开启。 */
+    /** 双播放器首帧预热。非低内存设备默认开启以实现 0ms 无感切视频，异常自动降级。 */
     public boolean standbyPreload() {
-        return prefs.getBoolean("standby_preload", false);
+        return prefs.getBoolean("standby_preload", true);
     }
 
     public void setStandbyPreload(boolean value) {
@@ -433,6 +433,24 @@ public final class Store {
 
     public void setLiveProtocol(int mode) {
         prefs.edit().putInt("live_protocol_v2", mode).apply();
+    }
+
+    /** 冷启动是否展示多账号选择页；关闭后直接进入上次活跃账号播放。 */
+    public boolean startupAccountPicker() {
+        return prefs.getBoolean("startup_account_picker", true);
+    }
+
+    public void setStartupAccountPicker(boolean on) {
+        prefs.edit().putBoolean("startup_account_picker", on).apply();
+    }
+
+    /** 指定的启动默认账号 ID；非空时冷启动跳过选号页，直接以该账号进入播放。 */
+    public String defaultAccountId() {
+        return prefs.getString("default_account_id", "");
+    }
+
+    public void setDefaultAccountId(String id) {
+        prefs.edit().putString("default_account_id", id == null ? "" : id.trim()).apply();
     }
 
     // ---- 消息角标：记住看过的分享视频，未看过的数量显示在「消息」图标上

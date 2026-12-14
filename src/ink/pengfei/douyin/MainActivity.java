@@ -115,10 +115,12 @@ public class MainActivity extends Activity implements FeedView.Host {
                 && !getIntent().getBooleanExtra(EXTRA_SKIP_ACCOUNT_PICKER, false)
                 && !App.isColdStartAccountPicked()
                 && App.get().accounts().count() > 0) {
-            startActivity(new Intent(this, AccountPickerActivity.class)
-                    .putExtra(AccountPickerActivity.EXTRA_COLD_START, true));
-            finish();
-            return;
+            if (!tryAutoEnterDefaultAccount()) {
+                startActivity(new Intent(this, AccountPickerActivity.class)
+                        .putExtra(AccountPickerActivity.EXTRA_COLD_START, true));
+                finish();
+                return;
+            }
         }
         if (toLoginIfNeeded()) return;
         Theme.applyWindow(this);
@@ -142,6 +144,48 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab", selected);
         super.onSaveInstanceState(state);
+    }
+
+    /**
+     * 若用户设置了「启动默认账号」，或关闭了「启动时选择账号」，尝试直接以对应有效账号进入播放。
+     * 返回 false 时回退到冷启动账号选择页（例如默认账号已失效需要重新扫码）。
+     */
+    private boolean tryAutoEnterDefaultAccount() {
+        ink.pengfei.douyin.util.Store store = App.get().store();
+        ink.pengfei.douyin.util.AccountVault vault = App.get().accounts();
+        String defaultId = store.defaultAccountId();
+        boolean hasDefault = defaultId != null && !defaultId.isEmpty();
+        if (!hasDefault && store.startupAccountPicker()) {
+            return false;
+        }
+        String targetId = defaultId;
+        if (!hasDefault) {
+            ink.pengfei.douyin.util.AccountVault.AccountRecord rec = vault.activeRecord();
+            if (rec == null) {
+                java.util.List<ink.pengfei.douyin.util.AccountVault.AccountRecord> all = vault.list();
+                if (!all.isEmpty()) {
+                    int idx = Math.max(0, Math.min(all.size() - 1, vault.preferredFocusIndex()));
+                    rec = all.get(idx);
+                }
+            }
+            targetId = rec != null ? rec.id : "";
+        }
+        if (targetId == null || targetId.isEmpty()) return false;
+
+        boolean ready;
+        if (targetId.equals(vault.activeAccountId()) && App.get().api().loggedIn()) {
+            ready = true;
+        } else {
+            ready = vault.activateAccount(targetId);
+        }
+        if (ready) {
+            App.setGuestMode(false);
+            App.markColdStartAccountPicked();
+            Diag.i("account", "cold-start auto-enter id=" + targetId
+                    + " mode=" + (hasDefault ? "default" : "picker_off"));
+            return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- layout

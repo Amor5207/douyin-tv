@@ -85,8 +85,8 @@ public class FeedView extends FrameLayout {
     private CommentDrawerView commentDrawer;
 
     private static final long LONG_PRESS_SEEK_MS = 360L;
-    /** 等当前视频真正出帧并稳定后再预载，避免起播阶段抢解码器/带宽。 */
-    private static final long PRELOAD_DELAY_MS = 1500L;
+    /** 首帧稳定后立刻预热下一条视频首帧与下下条首段缓存，保证快滑 0ms 无感切换。 */
+    private static final long PRELOAD_DELAY_MS = 120L;
 
     private int arrowDir;
     private boolean arrowTracking;
@@ -194,6 +194,31 @@ public class FeedView extends FrameLayout {
                     cancelErrorSkip();
                     schedulePreloadAround(index);
                 }
+                @Override public void onQueuedNextAutoAdvanced(String mediaId, long oldPosMs) {
+                    if (pages[curSlot] != page || !playbackEnabled || transitioning) return;
+                    int nextIdx = index + 1;
+                    if (nextIdx >= items.size()) return;
+                    Aweme next = items.get(nextIdx);
+                    if (next == null || mediaId == null || !mediaId.equals(next.id)) return;
+                    Aweme old = current();
+                    if (old != null) {
+                        App.get().store().markFeedSeen(old.id);
+                        App.get().api().rememberRecentGid(old.id);
+                        PlaybackMemory.clear(old.id);
+                        saveWatched(old, Math.max(oldPosMs, 2000L));
+                        reportWatchAsync(old, Math.max(oldPosMs, 1000L), true);
+                    }
+                    index = nextIdx;
+                    slotIndex[curSlot] = index;
+                    lastAppliedQuality = App.get().store().quality();
+                    App.get().store().markFeedSeen(next.id);
+                    App.get().api().rememberRecentGid(next.id);
+                    page.advanceToQueuedNext(next, true);
+                    if (host != null) host.onItemChanged(next);
+                    preloadUpcomingCovers(index);
+                    schedulePreloadAround(index);
+                    if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+                }
                 @Override public void onChromeHidden() {
                     if (!overlayOpen()) requestFocus();
                 }
@@ -267,18 +292,26 @@ public class FeedView extends FrameLayout {
                 }
             }
         }
+        // 单解码器无感队列预载：先把 next1 首段预取到本地磁盘缓存，同时追加进当前 ExoPlayer 播放队列
+        if (!VideoPage.canUseStandbyDecoder() && at + 1 < items.size()) {
+            Aweme next1 = items.get(at + 1);
+            cur.queueNext(next1);
+            if (App.get().store().preload()) {
+                if (lowRam) {
+                    VideoCache.preloadNext(getContext(), next1);
+                } else {
+                    Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
+                    VideoCache.preloadUpcoming(getContext(), next1, next2);
+                }
+            }
+            return;
+        }
         if (lowRam) return;
         if (App.get().store().preload() && at + 1 < items.size()) {
             preload(1 - curSlot, at + 1);
-            if (VideoPage.canUseStandbyDecoder()) {
-                Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                Aweme next3 = at + 3 < items.size() ? items.get(at + 3) : null;
-                VideoCache.preloadUpcoming(getContext(), next2, next3);
-            } else {
-                Aweme next1 = items.get(at + 1);
-                Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                VideoCache.preloadUpcoming(getContext(), next1, next2);
-            }
+            Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
+            Aweme next3 = at + 3 < items.size() ? items.get(at + 3) : null;
+            VideoCache.preloadUpcoming(getContext(), next2, next3);
         }
     }
 
@@ -699,6 +732,35 @@ public class FeedView extends FrameLayout {
         oldPage.animate().withEndAction(null).cancel();
         oldPage.hideChromeImmediately(false);
         oldPage.hideInfoPreviewImmediately();
+
+        // 无感切换快速路径（参考 lvguo-core）：单解码器模式下复用同一个 ExoPlayer + SurfaceView，
+        // 同时配合轻量滑动过渡动画与预载封面，既有即时的滑屏跟手反馈，又避免销毁/重建硬解导致的卡顿与黑屏。
+        Aweme targetAweme = items.get(target);
+        if (!VideoPage.canUseStandbyDecoder() && targetAweme != null) {
+            boolean seamlessOk = false;
+            if (dir > 0 && target == index + 1 && oldPage.hasQueuedNext(targetAweme.id)) {
+                seamlessOk = oldPage.advanceToQueuedNext(targetAweme, false);
+            } else if (oldPage.hasLivePlayer()) {
+                seamlessOk = oldPage.replaceAwemeInPlace(targetAweme);
+            }
+            if (seamlessOk) {
+                index = target;
+                slotIndex[oldSlot] = target;
+                lastAppliedQuality = App.get().store().quality();
+                App.get().store().markFeedSeen(targetAweme.id);
+                App.get().api().rememberRecentGid(targetAweme.id);
+                if (host != null) host.onItemChanged(targetAweme);
+                preloadUpcomingCovers(index);
+                if (dir != 0) {
+                    oldPage.playSlideInEffect(dir);
+                }
+                transitioning = false;
+                schedulePreloadAround(index);
+                if (items.size() - 1 - index <= 5 && host != null) host.onNearEnd();
+                return;
+            }
+        }
+
         oldPage.pauseSilently();
 
         final VideoPage targetPage = pages[newSlot];

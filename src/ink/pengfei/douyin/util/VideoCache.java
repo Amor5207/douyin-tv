@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class VideoCache {
     private static final long MAX_BYTES = 192L * 1024L * 1024L;
-    private static final long PRELOAD_BYTES = 2048L * 1024L;
+    private static final long PRELOAD_BYTES = 1536L * 1024L;
 
     private static SimpleCache instance;
     private static final ExecutorService EXEC = Executors.newFixedThreadPool(2, r -> {

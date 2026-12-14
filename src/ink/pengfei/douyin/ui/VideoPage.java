@@ -78,6 +78,7 @@ public class VideoPage extends FrameLayout {
         void onExitToNavigation();
         void onPlaybackError(Aweme a);
         void onVideoPlaying();
+        default void onQueuedNextAutoAdvanced(String mediaId, long oldPosMs) {}
         void onChromeHidden();
         void onChromeVisibilityChanged(boolean visible);
     }
@@ -107,7 +108,15 @@ public class VideoPage extends FrameLayout {
     private static boolean standbyDecoderAllowed = true;
     private static int standbyDecoderErrors = 0;
 
-    /** 双播放器预热会抢硬解，默认只在设置项显式开启且非低内存设备时才使用。 */
+    private static void disableStandbyPermanently(String reason) {
+        standbyDecoderAllowed = false;
+        try {
+            if (App.get() != null) App.get().store().setStandbyPreload(false);
+        } catch (Throwable ignored) {}
+        Diag.w("player", "standby-disabled-permanently reason=" + reason);
+    }
+
+    /** 双播放器预热：非低内存设备默认开启，遇到单路硬解报错或软解降级时自动永久关闭。 */
     public static boolean canUseStandbyDecoder() {
         if (!standbyDecoderAllowed || App.isLowRamDevice()) return false;
         try {
@@ -171,6 +180,9 @@ public class VideoPage extends FrameLayout {
     private ExoPlayer player;
     private List<String> urls = new ArrayList<>();
     private int urlIndex = 0;
+    private String queuedNextId = "";
+    private Aweme queuedNextAweme;
+    private List<String> queuedNextUrls;
     private boolean prepared;
     private volatile boolean playingState;
     private boolean renderedFirstFrame;
@@ -219,12 +231,15 @@ public class VideoPage extends FrameLayout {
 
     private void showCoverMask() {
         coverView.animate().cancel();
+        coverView.setTranslationY(0f);
         coverView.setAlpha(1f);
         coverView.setVisibility(VISIBLE);
     }
 
     private void hideCoverMask() {
         coverView.animate().cancel();
+        coverView.setTranslationY(0f);
+        coverView.setAlpha(1f);
         coverView.setVisibility(GONE);
     }
 
@@ -636,18 +651,9 @@ public class VideoPage extends FrameLayout {
             avatarIv = new android.widget.ImageView(c);
             avatarIv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             ring.addView(avatarIv, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            addView(ring, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44), Gravity.CENTER));
 
-            FrameLayout plusBadge = new FrameLayout(c);
-            plusBadge.setBackground(Ui.roundStroke(c, DOUYIN_RED, 9, 0xFFFFFFFF, 1.2f));
-            IconView plusIcon = new IconView(c, IconView.PLUS, 10);
-            plusIcon.setColor(Color.WHITE);
-            plusBadge.addView(plusIcon, new LayoutParams(Ui.dp(c, 10), Ui.dp(c, 10), Gravity.CENTER));
-            LayoutParams badgeLp = new LayoutParams(Ui.dp(c, 17), Ui.dp(c, 17),
-                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            addView(plusBadge, badgeLp);
-
-            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 51)));
+            setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 54), Ui.dp(c, 48)));
             setOnClickListener(v -> { if (onClick != null) onClick.run(); });
             repaint();
         }
@@ -991,17 +997,36 @@ public class VideoPage extends FrameLayout {
 
         try {
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(getContext())
-                    .setEnableDecoderFallback(true);
+                    .setEnableDecoderFallback(true)
+                    .setMediaCodecSelector((mime, secure, tunneling) -> {
+                        List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> codecs =
+                                new ArrayList<>(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                                        .getDecoderInfos(mime, secure, tunneling));
+                        if (!androidx.media3.common.MimeTypes.VIDEO_H265.equals(mime)) return codecs;
+                        List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> hw = new ArrayList<>();
+                        for (androidx.media3.exoplayer.mediacodec.MediaCodecInfo c : codecs) {
+                            if (c.hardwareAccelerated && !c.softwareOnly && !isSoftwareDecoder(c.name)) {
+                                hw.add(c);
+                            }
+                        }
+                        return hw.isEmpty() ? codecs : hw;
+                    });
             boolean lowRam = App.isLowRamDevice();
-            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                            lowRam ? 6000 : 15000,
-                            lowRam ? 12000 : 30000,
-                            lowRam ? 1500 : 1800,
-                            lowRam ? 3000 : 4000)
-                    .setTargetBufferBytes((lowRam ? 8 : 32) * 1024 * 1024)
-                    .setPrioritizeTimeOverSizeThresholds(false)
-                    .build();
+            DefaultLoadControl loadControl = standbyMode
+                    ? new DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(2000, 4000, 300, 500)
+                            .setTargetBufferBytes(3 * 1024 * 1024)
+                            .setPrioritizeTimeOverSizeThresholds(true)
+                            .build()
+                    : new DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(
+                                    lowRam ? 4000 : 5000,
+                                    lowRam ? 8000 : 10000,
+                                    400,
+                                    800)
+                            .setTargetBufferBytes((lowRam ? 6 : 10) * 1024 * 1024)
+                            .setPrioritizeTimeOverSizeThresholds(true)
+                            .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -1025,8 +1050,7 @@ public class VideoPage extends FrameLayout {
                                                                 long initializationDurationMs) {
                     Diag.i("player", "decoder=" + decoderName);
                     if (isSoftwareDecoder(decoderName)) {
-                        standbyDecoderAllowed = false;
-                        Diag.w("player", "software-decoder " + decoderName + " -> standby disabled");
+                        disableStandbyPermanently("software-decoder:" + decoderName);
                     }
                 }
 
@@ -1096,7 +1120,9 @@ public class VideoPage extends FrameLayout {
                                 updateProgress(Math.max(0, exo.getCurrentPosition()), dur);
                             }
                         }
-                        if (!standbyMode && exo.isPlaying()) startTicker();
+                        if (!standbyMode && (exo.isPlaying() || (wantPlay && exo.getPlayWhenReady()))) {
+                            startTicker();
+                        }
                     } else if (playbackState == Player.STATE_ENDED) {
                         stopTicker();
                         if (!standbyMode && item != null) {
@@ -1133,29 +1159,28 @@ public class VideoPage extends FrameLayout {
 
                 @Override public void onRenderedFirstFrame() {
                     if (player != exo || released) return;
-                    renderedFirstFrame = true;
-                    handler.removeCallbacks(firstFrameTimeout);
-                    hideCoverMask();
                     if (standbyMode) {
+                        renderedFirstFrame = true;
+                        handler.removeCallbacks(firstFrameTimeout);
+                        hideCoverMask();
                         standbyDecoderErrors = 0;
                         return;
                     }
-                    hideLoadingSpinner();
-                    restorePosition = 0;
-                    if (infoPreviewVisible && !chromeVisible) {
-                        handler.removeCallbacks(hideInfoPreviewTask);
-                        handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
-                    }
-                    if (!firstFrameReported) {
-                        firstFrameReported = true;
-                        long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
-                        if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
-                        else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
-                        Diag.i("player", "first-frame elapsed=" + firstFrameMs + " idx=" + urlIndex);
-                        if (wantPlay && item != null && App.get().store().danmakuOn()) {
-                            startTimelineDanmaku();
-                        }
-                        if (actions != null) actions.onVideoPlaying();
+                    markFirstFrameReady("callback");
+                }
+
+                @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos,
+                                                              Player.PositionInfo newPos, int reason) {
+                    if (player != exo || released || standbyMode) return;
+                    if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+                            && oldPos.mediaItemIndex != newPos.mediaItemIndex
+                            && newPos.mediaItem != null
+                            && newPos.mediaItem.mediaId != null
+                            && newPos.mediaItem.mediaId.equals(queuedNextId)) {
+                        String mid = newPos.mediaItem.mediaId;
+                        long oldMs = Math.max(0L, oldPos.positionMs);
+                        Diag.i("player", "auto-transition -> " + mid);
+                        if (actions != null) actions.onQueuedNextAutoAdvanced(mid, oldMs);
                     }
                 }
 
@@ -1164,29 +1189,41 @@ public class VideoPage extends FrameLayout {
                     if (standbyMode) {
                         Diag.w("player", "standby-error " + error.getErrorCodeName());
                         standbyMode = false;
-                        standbyDecoderErrors++;
-                        if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                        if (isDecoderError(error)) {
+                            disableStandbyPermanently("standby-" + error.getErrorCodeName());
+                        } else {
+                            standbyDecoderErrors++;
+                            if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                        }
                         handler.post(() -> { if (player == exo) releasePlayer(); });
                         return;
                     }
+                    String failedUrl = currentUrl();
+                    final long errGen = itemGeneration;
                     Diag.e("player", "error=" + error.getErrorCodeName()
-                            + " idx=" + urlIndex + " host=" + Diag.host(url));
+                            + " idx=" + urlIndex + " host=" + Diag.host(failedUrl));
                     String code = error.getErrorCodeName();
                     if (code.startsWith("ERROR_CODE_IO_") || code.startsWith("ERROR_CODE_PARSING_")) {
-                        PlayRoute.recordFailure(url);
+                        PlayRoute.recordFailure(failedUrl);
                     }
-                    if (isDecoderError(error)) standbyDecoderAllowed = false;
+                    if (isDecoderError(error)) {
+                        disableStandbyPermanently("decoder-" + error.getErrorCodeName());
+                    }
                     if (prepared) restorePosition = Math.max(0, exo.getCurrentPosition());
                     handler.post(() -> {
-                        if (!released && itemGeneration == gen && player == exo) tryNextUrl();
+                        if (!released && itemGeneration == errGen && player == exo) tryNextUrl();
                     });
                 }
             });
 
+            MediaItem mi = new MediaItem.Builder()
+                    .setUri(url)
+                    .setMediaId(item != null && item.id != null ? item.id : url)
+                    .build();
             if (restorePosition > 0) {
-                exo.setMediaItem(MediaItem.fromUri(url), restorePosition);
+                exo.setMediaItem(mi, restorePosition);
             } else {
-                exo.setMediaItem(MediaItem.fromUri(url));
+                exo.setMediaItem(mi);
             }
             exo.setPlayWhenReady(!standbyMode && wantPlay);
             exo.prepare();
@@ -1197,8 +1234,7 @@ public class VideoPage extends FrameLayout {
             PlayRoute.recordFailure(url);
             if (standbyMode) {
                 standbyMode = false;
-                standbyDecoderErrors++;
-                if (standbyDecoderErrors >= 2) standbyDecoderAllowed = false;
+                disableStandbyPermanently("standby-init:" + e.getClass().getSimpleName());
                 releasePlayer();
             } else {
                 handler.post(() -> {
@@ -1279,7 +1315,7 @@ public class VideoPage extends FrameLayout {
     }
 
     private boolean shouldUseSurfaceView() {
-        return rotationDegrees == 0 && !standbyMode;
+        return rotationDegrees == 0 && !standbyMode && !canUseStandbyDecoder();
     }
 
     private void attachVideoSurface(ExoPlayer exo) {
@@ -1645,12 +1681,17 @@ public class VideoPage extends FrameLayout {
         }
         try {
             if (wasStandby && prepared) restorePosition = 0;
-            if (wasStandby && shouldUseSurfaceView()) attachVideoSurface(player);
+            if (wasStandby && shouldUseSurfaceView() && textureView.getVisibility() != VISIBLE) {
+                attachVideoSurface(player);
+            }
             player.setVolume(1f);
             player.setPlayWhenReady(true);
             player.play();
             applySpeed();
             if (renderedFirstFrame) {
+                if (wasStandby) {
+                    Diag.i("player", "standby-promote-instant id=" + (item == null ? "?" : item.id));
+                }
                 hideCoverMask();
                 hideLoadingSpinner();
                 if (item != null && App.get().store().danmakuOn()) {
@@ -2225,8 +2266,275 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    /** 当前是否持有存活的 ExoPlayer 实例（用于单解码器无黑屏原地换源）。 */
+    public synchronized boolean hasLivePlayer() {
+        return !released && !standbyMode && player != null;
+    }
+
+    /**
+     * 参考 lvguo-core：将下一条视频直接追加到当前 ExoPlayer 播放队列中，
+     * 由单解码器在后台提前缓冲头部与首帧，切集时 0ms 无黑屏切换且不占第二路硬解。
+     */
+    public synchronized boolean queueNext(Aweme next) {
+        if (released || standbyMode || player == null || next == null
+                || next.id == null || next.id.isEmpty()) return false;
+        if (next.id.equals(queuedNextId)
+                && player.getMediaItemCount() > player.getCurrentMediaItemIndex() + 1) {
+            return true;
+        }
+        List<String> cand = next.playCandidates(App.get().store().quality());
+        if (cand.isEmpty()) return false;
+        if (cand.size() > 1) cand = PlayRoute.sort(cand);
+        String nextUrl = cand.get(0);
+        if (nextUrl == null || !nextUrl.startsWith("http")) return false;
+        try {
+            int curIdx = player.getCurrentMediaItemIndex();
+            if (player.getMediaItemCount() > curIdx + 1) {
+                player.removeMediaItems(curIdx + 1, player.getMediaItemCount());
+            }
+            MediaItem mi = new MediaItem.Builder()
+                    .setUri(nextUrl)
+                    .setMediaId(next.id)
+                    .build();
+            player.addMediaItem(mi);
+            queuedNextId = next.id;
+            queuedNextAweme = next;
+            queuedNextUrls = cand;
+            Diag.i("player", "queued-next id=" + next.id + " host=" + Diag.host(nextUrl));
+            return true;
+        } catch (Throwable t) {
+            Diag.w("player", "queueNext failed: " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    public synchronized boolean hasQueuedNext(String awemeId) {
+        if (released || standbyMode || player == null
+                || awemeId == null || awemeId.isEmpty()) return false;
+        try {
+            return awemeId.equals(queuedNextId)
+                    && player.getMediaItemCount() > player.getCurrentMediaItemIndex() + 1;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 无感切换到已入队的下一条视频（不销毁 ExoPlayer、不释放硬解、不黑屏）。 */
+    public synchronized boolean advanceToQueuedNext(Aweme next, boolean alreadyAutoAdvanced) {
+        if (released || standbyMode || player == null || next == null) return false;
+        try {
+            if (!alreadyAutoAdvanced) {
+                if (player.getMediaItemCount() <= player.getCurrentMediaItemIndex() + 1) return false;
+                player.seekToNextMediaItem();
+            }
+            int curIdx = player.getCurrentMediaItemIndex();
+            if (curIdx > 0) {
+                player.removeMediaItems(0, curIdx);
+            }
+            List<String> nextUrls = (next.id != null && next.id.equals(queuedNextId) && queuedNextUrls != null)
+                    ? queuedNextUrls : next.playCandidates(App.get().store().quality());
+            if (nextUrls.size() > 1) nextUrls = PlayRoute.sort(nextUrls);
+            queuedNextId = "";
+            queuedNextAweme = null;
+            queuedNextUrls = null;
+
+            resetStateForInPlaceSwitch(next, nextUrls, !alreadyAutoAdvanced);
+            player.setRepeatMode(App.get().store().autoNext() ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ONE);
+            player.setVolume(1f);
+            player.setPlayWhenReady(true);
+            int st = player.getPlaybackState();
+            if (st == Player.STATE_IDLE) {
+                player.prepare();
+                st = player.getPlaybackState();
+            }
+            prepared = (st == Player.STATE_READY);
+            playingState = player.isPlaying();
+            showInfoPreview();
+            if (prepared) {
+                applyVideoSize(player.getVideoSize());
+                if (alreadyAutoAdvanced) {
+                    markFirstFrameReady("auto");
+                } else {
+                    scheduleFirstFrameWatchdog();
+                }
+                startTicker();
+            } else {
+                scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
+                scheduleLoadingSpinner();
+                if (playingState) startTicker();
+            }
+            Diag.i("player", "seamless-next id=" + next.id + " ready=" + prepared
+                    + " playing=" + playingState + " auto=" + alreadyAutoAdvanced);
+            return true;
+        } catch (Throwable t) {
+            Diag.w("player", "advanceToQueuedNext failed: " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 保活原地换源（上划或跳转时复用当前 ExoPlayer + SurfaceView，旧帧保底直至新首帧出画，避免黑屏与解码器重建）。 */
+    public synchronized boolean replaceAwemeInPlace(Aweme a) {
+        if (released || standbyMode || player == null || a == null) return false;
+        String q = App.get().store().quality();
+        List<String> cand = a.playCandidates(q);
+        if (cand.isEmpty()) return false;
+        if (cand.size() > 1) cand = PlayRoute.sort(cand);
+        String url = cand.get(0);
+        if (url == null || !url.startsWith("http")) return false;
+        try {
+            VideoCache.cancelPreload();
+            queuedNextId = "";
+            queuedNextAweme = null;
+            queuedNextUrls = null;
+            resetStateForInPlaceSwitch(a, cand, true);
+            MediaItem mi = new MediaItem.Builder()
+                    .setUri(url)
+                    .setMediaId(a.id != null ? a.id : url)
+                    .build();
+            if (restorePosition > 0) {
+                player.setMediaItem(mi, restorePosition);
+            } else {
+                player.setMediaItem(mi);
+            }
+            player.setRepeatMode(App.get().store().autoNext() ? Player.REPEAT_MODE_OFF : Player.REPEAT_MODE_ONE);
+            player.setVolume(1f);
+            player.setPlayWhenReady(true);
+            player.prepare();
+            scheduleStartupWatchdog(STARTUP_FAST_FAIL_MS);
+            scheduleLoadingSpinner();
+            showInfoPreview();
+            startTicker();
+            Diag.i("player", "replace-in-place id=" + a.id + " host=" + Diag.host(url));
+            return true;
+        } catch (Throwable t) {
+            Diag.w("player", "replaceAwemeInPlace failed: " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 单播放器原地切集时的轻量跟手滑入动效（只滑封面遮罩与信息层，不移动 SurfaceView）。 */
+    public void playSlideInEffect(int dir) {
+        float h = getHeight() > 0 ? getHeight() : Ui.dp(getContext(), 720);
+        float shift = dir > 0 ? h * 0.28f : -h * 0.28f;
+        if (coverView != null && coverView.getVisibility() == VISIBLE) {
+            coverView.animate().cancel();
+            coverView.setTranslationY(shift);
+            coverView.setAlpha(0.75f);
+            coverView.animate().translationY(0f).alpha(1f).setDuration(150)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+        if (bottomText != null && (infoPreviewVisible || chromeVisible)) {
+            bottomText.animate().cancel();
+            bottomText.setVisibility(VISIBLE);
+            bottomText.setTranslationY(shift * 0.35f);
+            bottomText.animate().translationY(0f).alpha(1f).setDuration(160)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+    }
+
+    private void markFirstFrameReady(String source) {
+        if (released || standbyMode) return;
+        renderedFirstFrame = true;
+        handler.removeCallbacks(firstFrameTimeout);
+        hideCoverMask();
+        hideLoadingSpinner();
+        restorePosition = 0;
+        if (player != null) applyVideoSize(player.getVideoSize());
+        if (infoPreviewVisible && !chromeVisible) {
+            handler.removeCallbacks(hideInfoPreviewTask);
+            handler.postDelayed(hideInfoPreviewTask, INFO_PREVIEW_TIMEOUT_MS);
+        }
+        if (!firstFrameReported) {
+            firstFrameReported = true;
+            long firstFrameMs = SystemClock.elapsedRealtime() - attemptStarted;
+            if (firstFrameMs <= 3200L) PlayRoute.recordSuccess(currentUrl(), firstFrameMs);
+            else if (firstFrameMs >= 6500L) PlayRoute.recordFailure(currentUrl());
+            Diag.i("player", "first-frame src=" + source + " elapsed=" + firstFrameMs + " idx=" + urlIndex);
+            if (wantPlay && item != null && App.get().store().danmakuOn()) {
+                startTimelineDanmaku();
+            }
+            if (actions != null) actions.onVideoPlaying();
+        }
+    }
+
+    private void resetStateForInPlaceSwitch(Aweme a, List<String> newUrls, boolean showCover) {
+        App.get().api().applyKnownInteractions(a);
+        item = a;
+        itemGeneration++;
+        probeGeneration++;
+        probePending = false;
+        detailRefreshed = false;
+        rotationDegrees = 0;
+        auto4kDowngraded = false;
+        videoW = a.videoWidth;
+        videoH = a.videoHeight;
+        wantPlay = true;
+        userPaused = false;
+        standbyMode = false;
+        lastTickSec = -1;
+        long savedPos = PlaybackMemory.get(a.id);
+        long initDur = a.durationMs;
+        if (initDur > 0L && savedPos >= initDur) savedPos = 0L;
+        restorePosition = savedPos;
+        liked = a.userDigged == 1;
+        collected = a.userCollected == 1;
+        prepared = false;
+        renderedFirstFrame = false;
+        firstFrameReported = false;
+        playbackRebuffers = 0;
+        failed = false;
+        urlIndex = 0;
+        urls = newUrls != null ? newUrls : new ArrayList<>();
+        attemptStarted = SystemClock.elapsedRealtime();
+        transferredBytes.set(0L);
+        lastStartupBytes = 0L;
+        lastBufferedPosition = 0L;
+        rebufferStartBytes = 0L;
+        rebufferStartPosition = 0L;
+        errorBox.setVisibility(GONE);
+        handler.removeCallbacks(hideChromeTask);
+        handler.removeCallbacks(hideInfoPreviewTask);
+        handler.removeCallbacks(startupTimeout);
+        handler.removeCallbacks(bufferTimeout);
+        handler.removeCallbacks(firstFrameTimeout);
+        applyChromeVisibilityNow(false, false);
+        hideLoadingSpinner();
+        if (showCover) {
+            coverView.setTag(null);
+            coverView.setTranslationY(0f);
+            showCoverMask();
+            if (a.cover != null && !a.cover.isEmpty()) {
+                int cw = App.isLowRamDevice() ? 540 : 1280;
+                ink.pengfei.douyin.util.Images.load(a.cover, coverView, cw, 0);
+            }
+        }
+        fitMedia(videoW, videoH);
+        bindAwemeMetadata(a);
+        seek.setProgress(initDur > 0L && restorePosition > 0L
+                ? (int) Math.min(1000L, restorePosition * 1000L / initDur) : 0);
+        time.setText(fmt(restorePosition) + " / " + fmt(initDur));
+        danmakuGeneration++;
+        timelineDanmaku.clear();
+        loadedDanmakuIds.clear();
+        loadedDanmakuBuckets.clear();
+        emittedDanmakuKeys.clear();
+        recentDanmakuTexts.clear();
+        danmakuCursor = 0;
+        lastDanmakuMediaPos = -1L;
+        danmakuServerTotal = -1L;
+        danmaku.clear();
+        danmaku.setTopInsetPx(Ui.dp(getContext(), topBarVisible ? 56 : 6), false);
+        danmaku.applySettings();
+        danmaku.setPaused(false);
+        handler.removeCallbacks(danmakuPump);
+        paintCenterToggle();
+    }
+
     public synchronized void releasePlayer() {
         stopTicker();
+        queuedNextId = "";
+        queuedNextAweme = null;
+        queuedNextUrls = null;
         handler.removeCallbacks(startupTimeout);
         handler.removeCallbacks(bufferTimeout);
         handler.removeCallbacks(firstFrameTimeout);
@@ -2292,11 +2600,20 @@ public class VideoPage extends FrameLayout {
                 return;
             }
             try {
-                if (player.isPlaying()) {
+                int st = player.getPlaybackState();
+                boolean playing = player.isPlaying();
+                if (playing) {
                     long pos = Math.max(0, player.getCurrentPosition());
+                    if (!renderedFirstFrame && st == Player.STATE_READY
+                            && (pos > 20L || SystemClock.elapsedRealtime() - attemptStarted >= 120L)) {
+                        markFirstFrameReady("ticker");
+                    }
                     long dur = player.getDuration();
                     updateProgress(pos, dur);
-                    handler.postDelayed(this, 500);
+                    handler.postDelayed(this, renderedFirstFrame ? 500 : 80);
+                } else if (wantPlay && !standbyMode && player.getPlayWhenReady()
+                        && (st == Player.STATE_READY || st == Player.STATE_BUFFERING)) {
+                    handler.postDelayed(this, 100);
                 } else {
                     tickerRunning = false;
                 }

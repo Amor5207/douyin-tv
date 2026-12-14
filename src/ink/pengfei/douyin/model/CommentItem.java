@@ -42,6 +42,7 @@ public class CommentItem {
         item.text = body;
 
         long rawTime = o.optLong("create_time", 0L);
+        if (rawTime == 0L) rawTime = o.optLong("createTime", 0L);
         if (rawTime > 0L && rawTime < 100000000000L) rawTime *= 1000L;
         item.createTimeMs = rawTime;
         item.diggCount = Math.max(0L, o.optLong("digg_count", 0L));

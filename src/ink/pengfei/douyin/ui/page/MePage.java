@@ -123,6 +123,10 @@ public class MePage extends ShellPage {
         ensureTabLoaded(activeTab);
         View acctRow = settingRowMap.get("accounts");
         if (acctRow != null) refreshSettingsValue(acctRow, this::accountSummaryLabel);
+        View pickerRow = settingRowMap.get("startup_picker");
+        if (pickerRow != null) refreshSettingsValue(pickerRow, this::startupPickerLabel);
+        View defRow = settingRowMap.get("default_account");
+        if (defRow != null) refreshSettingsValue(defRow, this::defaultAccountLabel);
         syncUpdateState();
     }
 
@@ -681,6 +685,24 @@ public class MePage extends ShellPage {
         addSectionTitle(list, "账号与多用户");
         addSettingRow(list, "accounts", "切换账号 / 多账号管理",
                 this::accountSummaryLabel, false, row -> host.openAccountSwitcher());
+        addSettingRow(list, "startup_picker", "启动时选择账号",
+                this::startupPickerLabel, false, row -> {
+                    boolean on = App.get().store().startupAccountPicker();
+                    TvDialog.choose(act, "启动时选择账号",
+                            "关闭后打开应用将跳过选号页，直接进入上次登录的账号播放（仍可随时在此页切换账号）",
+                            new String[]{"开启（每次启动选号）", "关闭（直接进入播放）"},
+                            on ? 0 : 1, row, idx -> {
+                                App.get().store().setStartupAccountPicker(idx == 0);
+                                if (idx == 0 && !App.get().store().defaultAccountId().isEmpty()) {
+                                    App.get().store().setDefaultAccountId("");
+                                }
+                                refreshSettingsValue(row, this::startupPickerLabel);
+                                View defRow = settingRowMap.get("default_account");
+                                if (defRow != null) refreshSettingsValue(defRow, this::defaultAccountLabel);
+                            });
+                });
+        addSettingRow(list, "default_account", "启动默认账号",
+                this::defaultAccountLabel, false, row -> openDefaultAccountChooser(act, row));
 
         addSectionTitle(list, "关于与更新");
         addSettingRow(list, "update", "检查更新", UpdateManager::statusLabel, true, row -> {
@@ -1077,6 +1099,58 @@ public class MePage extends ShellPage {
         paint.run();
         tile.setOnFocusChangeListener((v, has) -> paint.run());
         return tile;
+    }
+
+    private String startupPickerLabel() {
+        String defId = App.get().store().defaultAccountId();
+        if (defId != null && !defId.isEmpty() && findSavedAccount(defId) != null) {
+            return "已跳过（直进默认账号）";
+        }
+        return App.get().store().startupAccountPicker() ? "开启" : "关闭（直接进入）";
+    }
+
+    private AccountVault.AccountRecord findSavedAccount(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (AccountVault.AccountRecord r : App.get().accounts().list()) {
+            if (id.equals(r.id)) return r;
+        }
+        return null;
+    }
+
+    private String defaultAccountLabel() {
+        String defId = App.get().store().defaultAccountId();
+        AccountVault.AccountRecord rec = findSavedAccount(defId);
+        if (rec == null) return "不指定";
+        return rec.displayName() + "（启动直进）";
+    }
+
+    private void openDefaultAccountChooser(Activity act, View row) {
+        final List<AccountVault.AccountRecord> list = App.get().accounts().list();
+        if (list.isEmpty()) {
+            host.toast("请先登录至少一个账号");
+            return;
+        }
+        String curDef = App.get().store().defaultAccountId();
+        String[] labels = new String[list.size() + 1];
+        labels[0] = "不指定（按上方开关控制）";
+        int checked = 0;
+        for (int i = 0; i < list.size(); i++) {
+            AccountVault.AccountRecord r = list.get(i);
+            labels[i + 1] = r.displayName() + (r.hasValidSession() ? "" : "（需重登）");
+            if (r.id.equals(curDef)) checked = i + 1;
+        }
+        TvDialog.choose(act, "启动默认账号",
+                "指定后打开应用直接以该账号进入播放，不再弹出账号选择页",
+                labels, checked, row, idx -> {
+                    if (idx == 0) {
+                        App.get().store().setDefaultAccountId("");
+                    } else {
+                        App.get().store().setDefaultAccountId(list.get(idx - 1).id);
+                    }
+                    refreshSettingsValue(row, this::defaultAccountLabel);
+                    View pickerRow = settingRowMap.get("startup_picker");
+                    if (pickerRow != null) refreshSettingsValue(pickerRow, this::startupPickerLabel);
+                });
     }
 
     private String accountSummaryLabel() {
