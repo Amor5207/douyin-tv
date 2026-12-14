@@ -310,6 +310,8 @@ public class MePage extends ShellPage {
         label.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams lpLabel = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        // 文字整体上抬一点，和下面那条黄线/白线多留出下边距
+        lpLabel.bottomMargin = Ui.dp(c, 5);
         tab.addView(label, lpLabel);
 
         View underline = new View(c);

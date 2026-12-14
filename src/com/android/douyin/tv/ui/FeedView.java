@@ -1490,6 +1490,39 @@ public class FeedView extends FrameLayout {
         }, null);
     }
 
+    /** 手机遥控：播放相关的键在这里处理（返回是否消费）。只读现有状态，不改电视版行为。 */
+    public boolean remote(String key) {
+        if (key == null) return false;
+        VideoPage cur = pages[curSlot];
+        if ("up".equals(key) || "down".equals(key)) {
+            if (items.isEmpty()) return false;
+            showAt(index + ("up".equals(key) ? -1 : 1));
+            return true;
+        }
+        if ("left".equals(key) || "right".equals(key)) {
+            if (cur == null) return false;
+            cur.seekBy("left".equals(key) ? -10000L : 10000L);
+            return true;
+        }
+        if ("ok".equals(key) || "playpause".equals(key)) {
+            togglePlayPause.run();
+            return true;
+        }
+        if ("like".equals(key)) {
+            toggleInteraction(false);
+            return true;
+        }
+        if ("collect".equals(key)) {
+            toggleInteraction(true);
+            return true;
+        }
+        if ("comments".equals(key)) {
+            if (cur != null) cur.openComments();
+            return true;
+        }
+        return false;
+    }
+
     public void stop() {
         boolean wasEnabled = playbackEnabled;
         playbackEnabled = false;

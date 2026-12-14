@@ -136,9 +136,12 @@ public class MainActivity extends Activity implements FeedView.Host {
             focusNavTab(TAB_FEED, false);
         }
         com.android.douyin.tv.update.UpdateManager.cleanup(this);
-        // 手机扫码打开的中转页每 1.5 秒问一次：账号 + 电视上正在播什么
+        // 手机扫码打开的中转页每 2 秒问一次：账号 + 电视上正在播什么；也能反向遥控
         ShareHub hub = ShareHub.get();
-        if (hub != null) hub.setStatusListener(this::lanStatusText);
+        if (hub != null) {
+            hub.setStatusListener(this::lanStatusFields);
+            hub.setRemoteListener(this::handleRemote);
+        }
         // 「我的」的预热挂在首屏成功之后（见 loadFeed），这里只负责把推荐流拉起来
         loadFeed();
         showPendingCrash();
@@ -840,21 +843,48 @@ public class MainActivity extends Activity implements FeedView.Host {
         });
     }
 
-    /** 手机中转页顶部那行状态：账号 + 当前在播标题（读现有 FeedView 的条目，不额外发请求）。 */
-    private String lanStatusText() {
-        String account = App.get().store().lastAccountName();
-        StringBuilder sb = new StringBuilder(account == null || account.isEmpty()
-                ? "电视已连接（未登录）" : "电视已连接 · " + account);
-        FeedView f = selected == TAB_FOLLOW ? followFeed : (selected == TAB_FEED ? feed : null);
-        Aweme cur = f == null ? null : f.current();
-        if (cur != null) {
-            String d = cur.desc == null ? "" : cur.desc.trim();
-            if (d.length() > 24) d = d.substring(0, 24) + "…";
-            sb.append(d.isEmpty() ? " · 正在播放" : " · 正在播放：" + d);
-        } else if (selected >= 0 && selected < TAB_NAMES.length) {
-            sb.append(" · 当前在「").append(TAB_NAMES[selected]).append("」");
+    /** 手机页顶部状态：{账号, 标题, 副标题, 当前 tab, 是否在播}；读的都是现有字段，不发请求。 */
+    private String[] lanStatusFields() {
+        try {
+            String account = App.get().store().lastAccountName();
+            FeedView f = selected == TAB_FOLLOW ? followFeed : (selected == TAB_FEED ? feed : null);
+            Aweme cur = f == null ? null : f.current();
+            String title = "";
+            String sub;
+            if (cur != null) {
+                title = cur.desc == null ? "" : cur.desc.trim();
+                if (title.length() > 40) title = title.substring(0, 40) + "…";
+                sub = "@" + (cur.authorName == null || cur.authorName.isEmpty() ? "抖音用户" : cur.authorName);
+            } else {
+                sub = "当前在「" + (selected >= 0 && selected < TAB_NAMES.length ? TAB_NAMES[selected] : "") + "」";
+            }
+            return new String[]{account == null ? "" : account, title, sub,
+                    String.valueOf(selected), cur != null ? "1" : "0"};
+        } catch (Throwable e) {
+            return new String[]{"", "", "", "-1", "0"};
         }
-        return sb.toString();
+    }
+
+    /** 手机遥控：HTTP 线程进来，只判键，实际动作一律转主线程（不碰电视版行为）。 */
+    private boolean handleRemote(String key) {
+        if (key == null || key.isEmpty()) return false;
+        final String k = key;
+        runOnUiThread(() -> doRemote(k));
+        return true;
+    }
+
+    private void doRemote(String key) {
+        if (key.startsWith("tab") && key.length() > 3) {
+            int i = key.charAt(3) - '0';
+            if (i >= 0 && i < TAB_NAMES.length) selectTab(i, true);
+            return;
+        }
+        FeedView f = selected == TAB_FOLLOW ? followFeed : (selected == TAB_FEED ? feed : null);
+        if ("back".equals(key)) {
+            if (f != null && f.hasOpenComments()) f.backComments();
+            return;
+        }
+        if (f != null) f.remote(key);
     }
 
     private void showFeedLoadError() {
