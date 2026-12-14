@@ -1304,6 +1304,12 @@ public class MainActivity extends Activity implements FeedView.Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        // 中转服务是单例，别让它一直攥着这个 Activity
+        ShareHub hub = ShareHub.get();
+        if (hub != null) {
+            hub.setStatusListener(null);
+            hub.setRemoteListener(null);
+        }
         handler.removeCallbacksAndMessages(null);
         for (int i = 0; i < pages.length; i++) {
             if (pages[i] != null) {

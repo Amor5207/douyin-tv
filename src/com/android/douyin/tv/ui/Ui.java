@@ -163,6 +163,8 @@ public final class Ui {
      */
     private static float sBaseDensity = -1f, sBaseScaled = -1f;
     private static int sBaseDpi = -1;
+    /** textPx() 的结果缓存：Ui.text 在列表滚动里调用很密，别每次都读偏好+算一遍。 */
+    private static float sTextPx = -1f;
 
     /** 有触摸屏的机器（车机、平板、手机）走触摸交互；电视盒子/电视没有触摸屏，行为完全不变。 */
     private static int sTouch = -1;
@@ -205,6 +207,7 @@ public final class Ui {
     /** 按 960×540dp 最小视口基准自适应缩放，避免 960×720 等小屏/高分屏下页面拥挤与裁切。 */
     public static void adaptScreen(android.app.Activity activity) {
         if (activity == null) return;
+        sTextPx = -1f;   // 档位可能变了，字号缓存重建
         android.util.DisplayMetrics appDm = activity.getApplication().getResources().getDisplayMetrics();
         android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
         if (sBaseScaled <= 0f) {
@@ -287,6 +290,8 @@ public final class Ui {
      * （切到投屏页/播放页再回来评论栏字变小，就是这么来的）。
      */
     public static float textPx() {
+        float cached = sTextPx;
+        if (cached > 0f) return cached;
         float base = sBaseScaled;
         if (base <= 0f) {
             try {
@@ -295,7 +300,9 @@ public final class Ui {
                 base = 2f;
             }
         }
-        return base * textScaleFactor();
+        cached = base * textScaleFactor();
+        sTextPx = cached;
+        return cached;
     }
 
     /** 把设计稿里的 sp 值换成实际 px（四处直接 setTextSize 的地方也走这里，全站一个基准）。 */

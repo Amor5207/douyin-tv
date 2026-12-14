@@ -77,10 +77,6 @@ public final class ShareHub {
         return port;
     }
 
-    public String lanUrl() {
-        return "http://" + lanIp() + ":" + port + "/";
-    }
-
     public String searchUrl() {
         return "http://" + lanIp() + ":" + port + "/search";
     }
@@ -261,7 +257,7 @@ public final class ShareHub {
         for (int i = 0; i < list.size(); i++) {
             if (i > 0) sb.append(',');
             sb.append("{\"id\":\"").append(list.get(i).awemeId)
-                    .append("\",\"from\":\"").append(esc(list.get(i).fromName))
+                    .append("\",\"from\":\"").append(escJson(list.get(i).fromName))
                     .append("\",\"time\":").append(list.get(i).time).append('}');
         }
         return sb.append(']').toString();
