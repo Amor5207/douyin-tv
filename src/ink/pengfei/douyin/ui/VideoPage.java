@@ -627,6 +627,7 @@ public class VideoPage extends FrameLayout {
     public void openComments() {
         if (commentsOpen) return;
         if (creatorOpen) closeCreatorPanel();
+        if (mixOpen) closeMixPanel();
         ensureCommentPanel();
         applyCommentLayout(true);
         commentsOpen = true;

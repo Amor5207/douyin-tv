@@ -1412,19 +1412,60 @@ public final class DouyinApi {
         }
     }
 
-    public List<Aweme> history() throws IOException {
-        Map<String, String> p = base();
-        p.put("count", "30");
-        p.put("max_cursor", "0");
-        p.put("msToken", cookies.get("msToken"));
-        JSONObject o = json(getJson(HOST, "/aweme/v1/web/history/read/", p, HOST + "/user/self", true));
-        List<Aweme> out = new ArrayList<>();
-        if (o != null) {
-            for (Aweme a : Aweme.list(o.optJSONArray("aweme_list"))) {
-                if (!a.images) out.add(a);
+    /**
+     * 云端观看历史里的 aweme_id（旧→新）：手机/平板看过的也算，跨端去重不会重复推同一条。
+     * 只解析 id（不建 Aweme，省一次全量解析），页数有上限、页间小睡，登录会话内只跑一次。
+     */
+    public java.util.LinkedHashSet<String> historyIds(int maxPages) {
+        List<String> newestFirst = new ArrayList<>();
+        long cursor = 0L;
+        int pages = Math.max(1, Math.min(6, maxPages));
+        for (int i = 0; i < pages; i++) {
+            if (i > 0) {
+                try { Thread.sleep(120L); } catch (InterruptedException ignored) {}
             }
+            JSONObject o;
+            try {
+                Map<String, String> p = base();
+                String svid = ensureVerifyFp();
+                p.put("verifyFp", svid);
+                p.put("fp", svid);
+                p.put("count", "30");
+                p.put("max_cursor", String.valueOf(cursor));
+                p.put("msToken", cookies.get("msToken"));
+                o = json(getJson(HOST, "/aweme/v1/web/history/read/", p,
+                        HOST + "/user/self?from_tab_name=main&showTab=record", true));
+            } catch (Exception e) {
+                break;
+            }
+            if (o == null || o.optInt("status_code", -1) != 0) break;
+            int before = newestFirst.size();
+            JSONArray arr = o.optJSONArray("aweme_list");
+            if (arr != null) {
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject item = arr.optJSONObject(k);
+                    String id = item == null ? "" : Aweme.optId(item, "aweme_id");
+                    if (!id.isEmpty()) newestFirst.add(id);
+                }
+            }
+            // 历史接口还会按日期分组再给一遍 id，漏网的补上
+            JSONObject dateMap = o.optJSONObject("aweme_date");
+            if (dateMap != null) {
+                java.util.Iterator<String> keys = dateMap.keys();
+                while (keys.hasNext()) {
+                    String id = keys.next();
+                    if (id != null && id.matches("[0-9]{6,22}") && !newestFirst.contains(id)) newestFirst.add(id);
+                }
+            }
+            if (newestFirst.size() == before) break;
+            boolean more = o.optInt("has_more", 0) == 1 || o.optBoolean("has_more", false);
+            long next = o.optLong("max_cursor", 0L);
+            if (!more || next <= 0L || next == cursor) break;
+            cursor = next;
         }
-        return out;
+        java.util.LinkedHashSet<String> oldestFirst = new java.util.LinkedHashSet<>();
+        for (int i = newestFirst.size() - 1; i >= 0; i--) oldestFirst.add(newestFirst.get(i));
+        return oldestFirst;
     }
 
     public void reportWatch(Aweme a, long progressMs, String prevAwemeId, boolean prevSeen) {

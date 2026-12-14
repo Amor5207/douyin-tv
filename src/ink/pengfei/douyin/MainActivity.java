@@ -851,15 +851,15 @@ public class MainActivity extends Activity implements FeedView.Host {
         if (selected == TAB_FEED && !tabViews[TAB_FEED].hasFocus()) retryBtn.requestFocus();
     }
 
+    /** 登录会话内同步一次云端历史 id 到本地已看集合：手机/平板看过的，本机也不再推（跨端去重）。 */
     private static void syncFeedHistory(DouyinApi api, Store store, int session) {
         if (session == 0 || feedHistorySyncedSession == session) return;
         feedHistorySyncedSession = session;
         Async.run(() -> {
             if (api.loginSessionVersion() != session) return null;
-            List<Aweme> history = api.history();
-            Set<String> ids = new LinkedHashSet<>();
-            for (int i = history.size() - 1; i >= 0; i--) ids.add(history.get(i).id);
-            if (api.loginSessionVersion() == session) store.markFeedSeen(ids);
+            // 4 页 ≈ 120 条：够覆盖跨端近期观看，又不至于一开机连打一长串接口
+            Set<String> ids = api.historyIds(4);
+            if (api.loginSessionVersion() == session && !ids.isEmpty()) store.markFeedSeen(ids);
             return null;
         }, null);
     }

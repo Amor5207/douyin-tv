@@ -139,6 +139,13 @@ public class SearchPage extends ShellPage {
         });
         bar.addView(qrToggleBtn, Ui.margin(-2, Ui.dp(c, 48), Ui.dp(c, 10), 0, 0, 0));
 
+        // 投屏：同一 Wi-Fi 下手机扫码投送视频/直播，图标与上游那个遥控胶囊一致
+        TextView castBtn = Ui.action(c, "投屏", IconView.SHARE, false);
+        castBtn.setOnClickListener(v -> {
+            if (host != null) host.openRelay();
+        });
+        bar.addView(castBtn, Ui.margin(-2, Ui.dp(c, 48), Ui.dp(c, 10), 0, 0, 0));
+
         col.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
         // 历史搜索行
