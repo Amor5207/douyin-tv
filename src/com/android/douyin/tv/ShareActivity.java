@@ -39,7 +39,7 @@ public class ShareActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
 
-        String relay = ShareHub.get() == null ? "中转服务启动中…" : ShareHub.get().lanUrl();
+        String relay = ShareHub.get() == null ? "中转服务启动中…" : ShareHub.get().castUrl();
         Bitmap qr = Images.qr(relay, Ui.dp(this, 260));
 
         LinearLayout row = Ui.row(this);

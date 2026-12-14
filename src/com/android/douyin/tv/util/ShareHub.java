@@ -85,6 +85,11 @@ public final class ShareHub {
         return "http://" + lanIp() + ":" + port + "/search";
     }
 
+    /** 投屏入口二维码落到「一键投屏」那张卡，不用再手动切标签。 */
+    public String castUrl() {
+        return "http://" + lanIp() + ":" + port + "/cast";
+    }
+
     public String shareUrl(String code) {
         return "http://" + lanIp() + ":" + port + "/s?code=" + Http.enc(code);
     }
@@ -169,6 +174,8 @@ public final class ShareHub {
                 resp = pageCompanion("remote");
             } else if (path.equals("/search")) {
                 resp = pageCompanion("search");
+            } else if (path.equals("/cast")) {
+                resp = pageCompanion("cast");
             } else if (path.equals("/api/status")) {
                 // 手机页面每 2 秒拉一次：电视在播什么、登的哪个号，手机上不用手动刷新
                 type = "application/json; charset=utf-8";
@@ -281,7 +288,8 @@ public final class ShareHub {
 
     /** 手机遥控伴侣：遥控器 / 一键投屏 / 搜片，与上游新版同一套视觉。 */
     private static String pageCompanion(String initialTab) {
-        String tab = "search".equals(initialTab) ? "'search'" : "'remote'";
+        String tab = "search".equals(initialTab) ? "'search'"
+                : ("cast".equals(initialTab) ? "'cast'" : "'remote'");
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no\">"
                 + "<title>抖音TV 手机遥控</title><style>"
@@ -324,6 +332,7 @@ public final class ShareHub {
                 + "textarea,input{width:100%;background:var(--bg);border:1px solid var(--line);color:#fff;border-radius:12px;padding:12px;font-size:15px;margin:0 0 10px;font-family:inherit}"
                 + "textarea{min-height:90px;resize:vertical}"
                 + ".pri{width:100%;height:46px;border:0;border-radius:12px;background:var(--red);color:#fff;font-size:15px;font-weight:700}"
+                + ".sec{width:100%;height:42px;border:1px solid var(--line);border-radius:12px;background:var(--ivory);color:var(--ink);font-size:14px;font-weight:700;margin-bottom:10px}"
                 + ".toast{margin-top:10px;padding:10px 12px;border-radius:10px;font-size:12.5px;display:none}"
                 + ".toast.ok{display:block;background:rgba(246,244,239,.12);color:var(--ivory)}"
                 + ".toast.err{display:block;background:rgba(254,44,85,.16);color:#ff8ea3}"
@@ -361,6 +370,7 @@ public final class ShareHub {
                 + "<div class=\"toast\" id=\"m-remote\"></div></div>"
                 + "<div class=\"card\" id=\"p-cast\" style=\"display:none\">"
                 + "<p class=\"hint\">在抖音 App 点「分享 → 复制链接」，回到这里一键投到电视。</p>"
+                + "<button class=\"sec\" onclick=\"pasteAndCast()\">⚡ 读取剪贴板并立即投屏</button>"
                 + "<textarea id=\"ctext\" placeholder=\"粘贴抖音分享口令、v.douyin.com 链接或视频链接\"></textarea>"
                 + "<input id=\"cfrom\" placeholder=\"发送者备注（可选，默认：手机遥控）\">"
                 + "<button class=\"pri\" onclick=\"castNow()\">立即投送到电视</button>"
@@ -394,6 +404,11 @@ public final class ShareHub {
                 + ".then(function(r){return r.json()}).then(function(d){msg('m-cast',d.ok,d.message||(d.ok?'已打开':'失败'));"
                 + "if(d.ok){loadHist();poll();}}).catch(function(){msg('m-cast',false,'连接电视失败');});}"
                 + "function castText(id){document.getElementById('ctext').value=id;castNow();}"
+                + "function pasteAndCast(){if(!navigator.clipboard||!navigator.clipboard.readText){"
+                + "document.getElementById('ctext').focus();msg('m-cast',false,'这个浏览器不给读剪贴板，长按输入框粘贴即可');return;}"
+                + "navigator.clipboard.readText().then(function(t){if(!t||!t.trim()){msg('m-cast',false,'剪贴板是空的');return;}"
+                + "document.getElementById('ctext').value=t;castText(t.trim());})"
+                + ".catch(function(){document.getElementById('ctext').focus();msg('m-cast',false,'没拿到剪贴板权限，长按输入框粘贴即可');});}"
                 + "function searchNow(){var q=document.getElementById('sq').value.trim();if(!q){msg('m-search',false,'请输入关键词');return;}"
                 + "req('/api/search?q='+encodeURIComponent(q),function(d){msg('m-search',!!(d&&d.ok),d&&d.message||'失败');});}"
                 + "function loadHist(){req('/api/inbox',function(list){var el=document.getElementById('hist');"
