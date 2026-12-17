@@ -1018,15 +1018,17 @@ public class VideoPage extends FrameLayout {
                             .setTargetBufferBytes(3 * 1024 * 1024)
                             .setPrioritizeTimeOverSizeThresholds(true)
                             .build()
-                    : new DefaultLoadControl.Builder()
-                            .setBufferDurationsMs(
-                                    lowRam ? 4000 : 5000,
-                                    lowRam ? 8000 : 10000,
-                                    400,
-                                    800)
-                            .setTargetBufferBytes((lowRam ? 6 : 10) * 1024 * 1024)
-                            .setPrioritizeTimeOverSizeThresholds(true)
-                            .build();
+                    : lowRam
+                            ? new DefaultLoadControl.Builder()
+                                    .setBufferDurationsMs(6000, 12000, 1500, 3000)
+                                    .setTargetBufferBytes(8 * 1024 * 1024)
+                                    .setPrioritizeTimeOverSizeThresholds(false)
+                                    .build()
+                            : new DefaultLoadControl.Builder()
+                                    .setBufferDurationsMs(5000, 10000, 400, 800)
+                                    .setTargetBufferBytes(10 * 1024 * 1024)
+                                    .setPrioritizeTimeOverSizeThresholds(true)
+                                    .build();
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -2276,7 +2278,7 @@ public class VideoPage extends FrameLayout {
      * 由单解码器在后台提前缓冲头部与首帧，切集时 0ms 无黑屏切换且不占第二路硬解。
      */
     public synchronized boolean queueNext(Aweme next) {
-        if (released || standbyMode || player == null || next == null
+        if (App.isLowRamDevice() || released || standbyMode || player == null || next == null
                 || next.id == null || next.id.isEmpty()) return false;
         if (next.id.equals(queuedNextId)
                 && player.getMediaItemCount() > player.getCurrentMediaItemIndex() + 1) {

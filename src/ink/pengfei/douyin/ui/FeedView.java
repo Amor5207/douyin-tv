@@ -259,7 +259,8 @@ public class FeedView extends FrameLayout {
             if (cur == null || !cur.hasRenderedFrame()) return;
             preloadAround(at);
         };
-        handler.postDelayed(pendingPreload, PRELOAD_DELAY_MS);
+        long delay = App.isLowRamDevice() ? 1500L : PRELOAD_DELAY_MS;
+        handler.postDelayed(pendingPreload, delay);
     }
 
     private void preloadUpcomingCovers(int at) {
@@ -292,21 +293,17 @@ public class FeedView extends FrameLayout {
                 }
             }
         }
+        if (lowRam) return;
         // 单解码器无感队列预载：先把 next1 首段预取到本地磁盘缓存，同时追加进当前 ExoPlayer 播放队列
         if (!VideoPage.canUseStandbyDecoder() && at + 1 < items.size()) {
             Aweme next1 = items.get(at + 1);
             cur.queueNext(next1);
             if (App.get().store().preload()) {
-                if (lowRam) {
-                    VideoCache.preloadNext(getContext(), next1);
-                } else {
-                    Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
-                    VideoCache.preloadUpcoming(getContext(), next1, next2);
-                }
+                Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
+                VideoCache.preloadUpcoming(getContext(), next1, next2);
             }
             return;
         }
-        if (lowRam) return;
         if (App.get().store().preload() && at + 1 < items.size()) {
             preload(1 - curSlot, at + 1);
             Aweme next2 = at + 2 < items.size() ? items.get(at + 2) : null;
