@@ -435,6 +435,16 @@ public final class Store {
         prefs.edit().putInt("live_protocol_v2", mode).apply();
     }
 
+    /** 直播响度增强增益（dB）：0 关闭，默认 6 dB，用于拉平短视频切直播的音量落差。 */
+    public int liveAudioGainDb() {
+        int db = prefs.getInt("live_audio_gain_db", 6);
+        return (db == 0 || db == 6 || db == 9 || db == 12) ? db : 6;
+    }
+
+    public void setLiveAudioGainDb(int db) {
+        prefs.edit().putInt("live_audio_gain_db", Math.max(0, Math.min(12, db))).apply();
+    }
+
     /** 冷启动是否展示多账号选择页；关闭后直接进入上次活跃账号播放。 */
     public boolean startupAccountPicker() {
         return prefs.getBoolean("startup_account_picker", true);

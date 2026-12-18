@@ -1191,6 +1191,17 @@ public class MainActivity extends Activity implements FeedView.Host {
                 ShareActivity.dismissIfOpen();
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
+                    android.app.Activity front = App.currentActivity();
+                    if (front instanceof LiveRoomActivity && !front.isFinishing() && !front.isDestroyed()) {
+                        LiveRoomActivity liveAct = (LiveRoomActivity) front;
+                        if (liveAct.handleRemoteAction(key)) return;
+                        int liveCode = remoteKeyToCode(key);
+                        if (liveCode >= 0) {
+                            liveAct.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, liveCode));
+                            liveAct.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, liveCode));
+                        }
+                        return;
+                    }
                     if (selected == TAB_FEED && feed != null) {
                         switch (key) {
                             case "like": feed.remoteLike(); return;
@@ -1202,21 +1213,27 @@ public class MainActivity extends Activity implements FeedView.Host {
                             case "seek_fwd": feed.remoteSeek(10); return;
                             case "seek_back": feed.remoteSeek(-10); return;
                         }
+                    } else if (selected == TAB_LIVE && pages[TAB_LIVE] instanceof LivePage) {
+                        if (((LivePage) pages[TAB_LIVE]).handleRemoteAction(key)) return;
                     }
-                    int code;
-                    switch (key) {
-                        case "up": code = KeyEvent.KEYCODE_DPAD_UP; break;
-                        case "down": code = KeyEvent.KEYCODE_DPAD_DOWN; break;
-                        case "left": code = KeyEvent.KEYCODE_DPAD_LEFT; break;
-                        case "right": code = KeyEvent.KEYCODE_DPAD_RIGHT; break;
-                        case "ok": code = KeyEvent.KEYCODE_DPAD_CENTER; break;
-                        case "back": code = KeyEvent.KEYCODE_BACK; break;
-                        case "playpause": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
-                        default: return;
-                    }
+                    int code = remoteKeyToCode(key);
+                    if (code < 0) return;
                     dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
                     dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
                 });
+            }
+
+            private int remoteKeyToCode(String key) {
+                switch (key) {
+                    case "up": return KeyEvent.KEYCODE_DPAD_UP;
+                    case "down": return KeyEvent.KEYCODE_DPAD_DOWN;
+                    case "left": return KeyEvent.KEYCODE_DPAD_LEFT;
+                    case "right": return KeyEvent.KEYCODE_DPAD_RIGHT;
+                    case "ok": return KeyEvent.KEYCODE_DPAD_CENTER;
+                    case "back": return KeyEvent.KEYCODE_BACK;
+                    case "playpause": return KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                    default: return -1;
+                }
             }
 
             @Override public String getStatusJson() {

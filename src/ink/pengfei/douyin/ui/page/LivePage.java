@@ -130,6 +130,10 @@ public class LivePage extends ShellPage implements LiveFeedView.Host {
         if (feed != null) feed.dismissInfoIfOpen(restoreFocus);
     }
 
+    public boolean handleRemoteAction(String key) {
+        return feed != null && feed.handleRemoteAction(key);
+    }
+
     @Override
     public boolean onBack() {
         return false;

@@ -114,6 +114,10 @@ public class LiveRoomActivity extends Activity implements LiveFeedView.Host {
         super.onDestroy();
     }
 
+    public boolean handleRemoteAction(String key) {
+        return player != null && player.handleRemoteAction(key);
+    }
+
     @Override public boolean isSingleRoom() { return true; }
     @Override public boolean isFullscreen() { return true; }
     @Override public void onNearEnd() {}

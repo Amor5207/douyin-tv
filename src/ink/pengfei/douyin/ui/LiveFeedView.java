@@ -118,6 +118,41 @@ public class LiveFeedView extends android.widget.FrameLayout {
         for (LivePageView p : pages) p.applyDanmakuSettings();
     }
 
+    public void refreshAudioGainSettings() {
+        for (LivePageView p : pages) p.applyAudioGainSettings();
+    }
+
+    /** 处理手机局域网遥控器的直播快捷指令。 */
+    public boolean handleRemoteAction(String key) {
+        if (key == null) return false;
+        switch (key) {
+            case "danmaku": {
+                boolean next = !App.get().store().danmakuOn();
+                App.get().store().setDanmakuOn(next);
+                refreshDanmakuSettings();
+                flash(next ? "直播弹幕已开启" : "直播弹幕已关闭");
+                return true;
+            }
+            case "follow":
+                toggleFollow();
+                return true;
+            case "menu":
+                if (current() != null) openPlaybackSettings(0);
+                return true;
+            case "like":
+                flash("直播间暂不支持遥控点赞");
+                return true;
+            case "collect":
+                flash("直播间暂不支持收藏");
+                return true;
+            case "comments":
+                flash("直播间暂不支持发评论");
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public List<LiveRoom> rooms() {
         return rooms;
     }
@@ -446,9 +481,16 @@ public class LiveFeedView extends android.widget.FrameLayout {
         final int curQ = Math.max(0, java.util.Arrays.asList(qKeys).indexOf(ink.pengfei.douyin.App.get().store().liveQuality()));
         final String[] protos = {"HLS 优先", "FLV 优先"};
         final int curP = Math.max(0, Math.min(1, ink.pengfei.douyin.App.get().store().liveProtocol()));
+        final int[] gVals = {0, 6, 9, 12};
+        final String[] gLabels = {"关闭", "+6 dB（推荐）", "+9 dB", "+12 dB"};
+        final int curGDb = ink.pengfei.douyin.App.get().store().liveAudioGainDb();
+        int tmpG = 1;
+        for (int i = 0; i < gVals.length; i++) if (gVals[i] == curGDb) tmpG = i;
+        final int curG = tmpG;
         String[] rows = {
                 "直播清晰度\t" + qLabels[curQ],
                 "拉流协议\t" + protos[curP],
+                "音量增强\t" + gLabels[curG],
                 "弹幕设置\t" + (DanmakuView.enabled() ? "已开启" : "已关闭"),
                 "重连当前直播"
         };
@@ -473,9 +515,17 @@ public class LiveFeedView extends android.widget.FrameLayout {
                                     openPlaybackSettings(1);
                                 }, () -> openPlaybackSettings(1));
                     } else if (idx == 2) {
+                        ink.pengfei.douyin.ui.widget.TvDialog.options(act, "直播音量增强", null,
+                                gLabels, curG, curG, null, k -> {
+                                    ink.pengfei.douyin.App.get().store().setLiveAudioGainDb(gVals[k]);
+                                    refreshAudioGainSettings();
+                                    flash(gVals[k] == 0 ? "已关闭直播音量增强" : ("已设为 +" + gVals[k] + " dB"));
+                                    openPlaybackSettings(2);
+                                }, () -> openPlaybackSettings(2));
+                    } else if (idx == 3) {
                         PlayerOverlays.openDanmakuSettings(act, null,
                                 LiveFeedView.this::refreshDanmakuSettings,
-                                () -> openPlaybackSettings(2));
+                                () -> openPlaybackSettings(3));
                     } else {
                         pages[curSlot].reloadStream();
                         flash("正在重连直播…");

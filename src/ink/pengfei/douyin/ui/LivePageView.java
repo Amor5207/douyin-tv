@@ -137,6 +137,8 @@ public class LivePageView extends FrameLayout {
     }
 
     private ExoPlayer player;
+    private android.media.audiofx.LoudnessEnhancer loudnessEnhancer;
+    private int loudnessSessionId;
     private LiveDanmakuClient danmakuClient;
     private final ArrayDeque<String> danmakuQueue = new ArrayDeque<>();
     private final Runnable danmakuPump = new Runnable() {
@@ -399,6 +401,41 @@ public class LivePageView extends FrameLayout {
 
     public void applyDanmakuSettings() {
         danmaku.applySettings();
+    }
+
+    public void applyAudioGainSettings() {
+        if (player != null && !released) {
+            try { applyAudioGain(player.getAudioSessionId()); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void applyAudioGain(int sessionId) {
+        int gainDb = 0;
+        try { gainDb = App.get().store().liveAudioGainDb(); } catch (Throwable ignored) {}
+        if (gainDb <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
+            releaseLoudnessEnhancer();
+            return;
+        }
+        try {
+            if (loudnessEnhancer == null || loudnessSessionId != sessionId) {
+                releaseLoudnessEnhancer();
+                loudnessEnhancer = new android.media.audiofx.LoudnessEnhancer(sessionId);
+                loudnessSessionId = sessionId;
+            }
+            loudnessEnhancer.setTargetGain(gainDb * 100);
+            loudnessEnhancer.setEnabled(true);
+        } catch (Throwable ignored) {
+            releaseLoudnessEnhancer();
+        }
+    }
+
+    private void releaseLoudnessEnhancer() {
+        if (loudnessEnhancer != null) {
+            try { loudnessEnhancer.setEnabled(false); } catch (Throwable ignored) {}
+            try { loudnessEnhancer.release(); } catch (Throwable ignored) {}
+            loudnessEnhancer = null;
+        }
+        loudnessSessionId = 0;
     }
 
     public void reloadStream() {
@@ -704,6 +741,7 @@ public class LivePageView extends FrameLayout {
                         handler.removeCallbacks(bufferStallTimeout);
                         if (renderedFirstFrame) hideLoadingSpinner();
                         fitVideo(exo.getVideoSize());
+                        applyAudioGain(exo.getAudioSessionId());
                     } else if (playbackState == Player.STATE_ENDED) {
                         if (!wantPlay) return;
                         advanceStreamAsync(gen);
@@ -716,6 +754,11 @@ public class LivePageView extends FrameLayout {
                         handler.removeCallbacks(bufferStallTimeout);
                         if (renderedFirstFrame) hideLoadingSpinner();
                     }
+                }
+
+                @Override public void onAudioSessionIdChanged(int audioSessionId) {
+                    if (player != exo || released) return;
+                    applyAudioGain(audioSessionId);
                 }
 
                 @Override public void onVideoSizeChanged(VideoSize videoSize) {
@@ -925,6 +968,7 @@ public class LivePageView extends FrameLayout {
         handler.removeCallbacks(prepareTimeout);
         prepared = false;
         renderedFirstFrame = false;
+        releaseLoudnessEnhancer();
         if (player != null) {
             try { player.clearVideoTextureView(surface); } catch (Throwable ignored) {}
             try { player.stop(); } catch (Throwable ignored) {}
