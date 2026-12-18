@@ -143,7 +143,10 @@ public class FollowPage extends ShellPage {
         hintLp.weight = 1f;
         liveHeaderRow.addView(liveEmptyHint, hintLp);
         refreshBtn = Ui.action(c, "刷新", IconView.REFRESH, false);
-        refreshBtn.setOnClickListener(v -> reloadAll());
+        refreshBtn.setOnClickListener(v -> {
+            reloadAll();
+            if (refreshBtn != null) refreshBtn.requestFocus();
+        });
         liveHeaderRow.addView(refreshBtn);
         col.addView(liveHeaderRow, Ui.margin(-1, -2, 0, 0, 0, Ui.dp(c, 12)));
 
@@ -639,33 +642,69 @@ public class FollowPage extends ShellPage {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            int code = event.getKeyCode();
             View cur = findFocus();
-            if (cur != null) {
+            if (cur != null && code == KeyEvent.KEYCODE_DPAD_UP) {
                 boolean hasLive = liveScroll != null && liveScroll.getVisibility() == VISIBLE && liveRow != null && liveRow.getChildCount() > 0;
                 boolean hasAuthors = authorsRow != null && authorsRow.getChildCount() > 0;
+                boolean hasRefresh = refreshBtn != null && refreshBtn.isShown();
                 if (cur == refreshBtn) {
                     host.onTabStep(-1);
                     return true;
                 }
                 if (liveRow != null && isChildOf(liveRow, cur)) {
-                    host.onTabStep(-1);
+                    if (hasRefresh) {
+                        scroll.smoothScrollTo(0, 0);
+                        refreshBtn.requestFocus();
+                    } else {
+                        host.onTabStep(-1);
+                    }
                     return true;
                 }
                 if (authorsRow != null && isChildOf(authorsRow, cur)) {
-                    if (!hasLive) {
+                    if (hasLive) {
+                        liveRow.getChildAt(0).requestFocus();
+                    } else if (hasRefresh) {
+                        scroll.smoothScrollTo(0, 0);
+                        refreshBtn.requestFocus();
+                    } else {
                         host.onTabStep(-1);
-                        return true;
                     }
-                    // 有正在直播行时，按上优先跳到正在直播首张卡片
-                    liveRow.getChildAt(0).requestFocus();
                     return true;
                 }
                 if (videoGrid != null && isChildOf(videoGrid, cur)) {
-                    if (!hasLive && !hasAuthors) {
+                    View up = cur.focusSearch(View.FOCUS_UP);
+                    if (up == null || !isChildOf(videoGrid, up)) {
+                        if (hasAuthors) {
+                            authorsRow.getChildAt(0).requestFocus();
+                            return true;
+                        }
+                        if (hasLive) {
+                            liveRow.getChildAt(0).requestFocus();
+                            return true;
+                        }
+                        if (hasRefresh) {
+                            scroll.smoothScrollTo(0, 0);
+                            refreshBtn.requestFocus();
+                            return true;
+                        }
                         host.onTabStep(-1);
                         return true;
                     }
+                }
+            } else if (cur != null && cur == refreshBtn && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (liveRow != null && liveRow.getChildCount() > 0 && liveScroll.getVisibility() == VISIBLE) {
+                    liveRow.getChildAt(0).requestFocus();
+                    return true;
+                }
+                if (authorsRow != null && authorsRow.getChildCount() > 0) {
+                    authorsRow.getChildAt(0).requestFocus();
+                    return true;
+                }
+                if (videoGrid != null && videoGrid.getChildCount() > 0) {
+                    videoGrid.focusFirst();
+                    return true;
                 }
             }
         }
