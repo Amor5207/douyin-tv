@@ -21,9 +21,12 @@ final class UpdateInstaller {
 
     /** 已经把用户带去开权限、回来后要继续安装的 apk（未知来源授权路径用）。 */
     static volatile File pending;
+    /** 最近一次安装尝试时，系统是否缺少「安装未知应用」设置入口。 */
+    static volatile boolean missingUnknownSourcesSettings;
 
     /** @return 是否已成功把安装交给系统（确认界面由系统安装器负责） */
     static boolean install(Activity a, File apk) {
+        missingUnknownSourcesSettings = false;
         if (systemInstall(a, apk)) return true;
         return sessionInstall(a, apk);
     }
@@ -31,20 +34,32 @@ final class UpdateInstaller {
     /**
      * 首选：直接拉起系统安装器 Activity。
      * 小米/红米电视上 PackageInstaller 会话经常「提交成功但没有任何确认界面」，
-     * 所以先交给系统安装器；Android 6 用外部私有目录的 file://，
-     * 避免部分 ROM 的安装器不认第三方 content:// 地址。
+     * 所以先交给系统安装器；部分酷开/创维固件阉割了「安装未知应用」设置页，
+     * 此时跳过设置页跳转，直接尝试通过 FileProvider content:// 拉起系统安装器。
      */
     private static boolean systemInstall(Activity a, File apk) {
         try {
             if (apk == null || !apk.isFile() || apk.length() <= 0) return false;
             if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
-                pending = apk;
-                Toast.makeText(a, "请允许安装未知应用，返回后自动继续", Toast.LENGTH_LONG).show();
-                a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + a.getPackageName())));
-                return true;
+                Intent settingsIntent = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + a.getPackageName()));
+                if (settingsIntent.resolveActivity(a.getPackageManager()) != null) {
+                    try {
+                        pending = apk;
+                        Toast.makeText(a, "请允许安装未知应用，返回后自动继续", Toast.LENGTH_LONG).show();
+                        a.startActivity(settingsIntent);
+                        return true;
+                    } catch (Throwable ignored) {
+                        pending = null;
+                        missingUnknownSourcesSettings = true;
+                    }
+                } else {
+                    pending = null;
+                    missingUnknownSourcesSettings = true;
+                }
+            } else {
+                pending = null;
             }
-            pending = null;
             int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK;
             // 主流 TV 应用（如 FongMi/TV）都用 FileProvider + ACTION_VIEW 调系统安装器；
             // Android 6 上也一样可行，content:// 优先，个别 ROM 不认时再退 file://。
