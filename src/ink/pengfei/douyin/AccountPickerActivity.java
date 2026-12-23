@@ -354,7 +354,7 @@ public class AccountPickerActivity extends Activity {
     private TextView buildRemovePill() {
         final Context c = this;
         final TextView btn = Ui.action(c, "移除账号", IconView.TRASH, false);
-        btn.setTextSize(12.5f);
+        Ui.setSize(btn, 12.5f);
         Ui.padding(btn, 16, 0, 16, 0);
         btn.setOnFocusChangeListener((v, has) -> {
             if (has) {

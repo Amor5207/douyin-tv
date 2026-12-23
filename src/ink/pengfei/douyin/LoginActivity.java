@@ -552,7 +552,7 @@ public class LoginActivity extends Activity {
     private EditText buildNumericInput(String hint, int maxLen) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextSize(18);
+        Ui.setSize(e, 18);
         e.setTextColor(Ui.TEXT);
         e.setHintTextColor(Ui.TEXT_4);
         e.setInputType(InputType.TYPE_CLASS_NUMBER);

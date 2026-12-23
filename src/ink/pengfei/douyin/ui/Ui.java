@@ -12,6 +12,10 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import ink.pengfei.douyin.App;
+
+import java.util.WeakHashMap;
+
 /**
  * 抖音 TV 影院设计系统（Obsidian Stage + Warm Ivory Focus）：
  * 深曜石黑舞台 + 绒面分层质感 + 暖象牙白高对比焦点 + 抖音脉冲红语义点缀。
@@ -19,6 +23,8 @@ import android.widget.TextView;
 public final class Ui {
     public static final int THEME_DARK = 0, THEME_LIGHT = 1, THEME_SYSTEM = 2;
     public static final String[] THEME_LABELS = {"曜石深色", "暖纸浅色", "跟随系统"};
+    private static final int[] UI_FONT_SCALE_PERCENT = {100, 110, 120, 130, 140, 150};
+    private static final WeakHashMap<TextView, Float> TEXT_SIZES_SP = new WeakHashMap<>();
     public static final int VIDEO_TEXT = 0xFFF4F5F7;
     public static final int VIDEO_MUTED = 0xFFC8CDD8;
     public static final int VIDEO_ACCENT = 0xFFFE2C55;
@@ -45,6 +51,39 @@ public final class Ui {
 
     public static void saveTheme(Context context, int mode) {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putInt("theme_v3", mode).apply();
+    }
+
+    static int uiFontScaleIndex() {
+        int percent = App.get().store().uiFontScalePercent();
+        for (int i = 0; i < UI_FONT_SCALE_PERCENT.length; i++) {
+            if (UI_FONT_SCALE_PERCENT[i] == percent) return i;
+        }
+        return 0;
+    }
+
+    static String uiFontScaleLabel() {
+        return uiFontScaleLabel(uiFontScaleIndex());
+    }
+
+    static String[] uiFontScaleLabels() {
+        String[] labels = new String[UI_FONT_SCALE_PERCENT.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = uiFontScaleLabel(i);
+        return labels;
+    }
+
+    private static String uiFontScaleLabel(int index) {
+        return UI_FONT_SCALE_PERCENT[index] + "%";
+    }
+
+    static void selectUiFontScale(int index) {
+        if (index == uiFontScaleIndex()) return;
+        int percent = UI_FONT_SCALE_PERCENT[index];
+        App.get().store().setUiFontScalePercent(percent);
+        // 页面和弹窗保留各自的原始 SP，切换档位时重新换算，避免重复累乘。
+        for (java.util.Map.Entry<TextView, Float> entry : TEXT_SIZES_SP.entrySet()) {
+            TextView text = entry.getKey();
+            if (text != null) applyTextSize(text, entry.getValue(), percent);
+        }
     }
 
     private static void setPalette(boolean light) {
@@ -174,9 +213,16 @@ public final class Ui {
         return badge;
     }
 
-    /** 旧接口：按 sp 设置字号（使用系统密度换算）。 */
+    /** 在系统 SP 换算的基础上应用界面字号比例。 */
     public static void setSize(TextView t, float sp) {
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        TEXT_SIZES_SP.put(t, sp);
+        applyTextSize(t, sp, App.get().store().uiFontScalePercent());
+    }
+
+    private static void applyTextSize(TextView t, float sp, int percent) {
+        float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+                t.getResources().getDisplayMetrics());
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px * (percent / 100f));
     }
 
     public static String count(long n) {
@@ -245,7 +291,7 @@ public final class Ui {
     public static TextView text(Context c, String s, float sizeSp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s == null ? "" : s);
-        t.setTextSize(sizeSp);
+        setSize(t, sizeSp);
         t.setTextColor(color);
         t.setIncludeFontPadding(false);
         t.setTypeface(Typeface.defaultFromStyle(bold ? Typeface.BOLD : Typeface.NORMAL));
@@ -338,7 +384,7 @@ public final class Ui {
     public static TextView action(Context c, String label, int type, boolean primary) {
         TextView view = new ActionText(c);
         view.setText(label);
-        view.setTextSize(14);
+        setSize(view, 14);
         view.setIncludeFontPadding(false);
         view.setTypeface(Typeface.defaultFromStyle(Typeface.NORMAL));
         view.setSingleLine(true);
@@ -497,7 +543,7 @@ public final class Ui {
         }
         if (view == null) {
             view = new NoticeText(c);
-            view.setTextSize(16);
+            setSize(view, 16);
             view.setTextColor(0xFFFFFFFF);
             view.setIncludeFontPadding(false);
             view.setGravity(Gravity.CENTER);
@@ -832,7 +878,7 @@ public final class Ui {
     public static TextView overlayControlButton(Context c, String label, String description,
                                                   int icon, Runnable onClick) {
         TextView button = action(c, label, icon, false);
-        button.setTextSize(13);
+        setSize(button, 13);
         button.setContentDescription(description);
         button.setFocusable(true);
         if (label.isEmpty()) {

@@ -1647,6 +1647,7 @@ public class FeedView extends FrameLayout {
                 "弹幕显示\t" + (dmOn ? "开启" : "关闭"),
                 "弹幕速度\t" + DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()],
                 "弹幕字号\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
+                "界面字号\t" + Ui.uiFontScaleLabel(),
                 "弹幕不透明度\t" + dmAlphas[DanmakuView.alphaIndex()]
         };
         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "播放与弹幕设置", null, rows, -1, focusIndex,
@@ -1720,14 +1721,16 @@ public class FeedView extends FrameLayout {
                                     refreshDanmakuSettings();
                                     openPlaybackSettings(7);
                                 }, () -> openPlaybackSettings(7));
+                    } else if (idx == 8) {
+                        PlayerOverlays.openUiFontSizeSettings(act, () -> openPlaybackSettings(8));
                     } else {
                         int cur = DanmakuView.alphaIndex();
                         ink.pengfei.douyin.ui.widget.TvDialog.options(act, "弹幕不透明度", null,
                                 dmAlphas, cur, cur, null, k -> {
                                     App.get().store().setDanmakuAlpha(k);
                                     refreshDanmakuSettings();
-                                    openPlaybackSettings(8);
-                                }, () -> openPlaybackSettings(8));
+                                    openPlaybackSettings(9);
+                                }, () -> openPlaybackSettings(9));
                     }
                 }, this::requestFocus);
     }
