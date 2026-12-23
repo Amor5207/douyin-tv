@@ -434,6 +434,7 @@ public class VideoPage extends FrameLayout {
         centerControls.setGravity(Gravity.CENTER);
         centerControls.setClipChildren(false);
         centerControls.setClipToPadding(false);
+        Ui.padding(centerControls, 4, 4, 4, 4);
 
         rewindToggle = new FrameLayout(c);
         rewindToggle.setId(View.generateViewId());
@@ -1845,11 +1846,12 @@ public class VideoPage extends FrameLayout {
         setControlsFocusable(visible);
         float a = visible ? 1f : 0f;
         int vis = visible ? VISIBLE : INVISIBLE;
-        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
+        for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
             v.animate().cancel();
             v.setAlpha(a);
             v.setVisibility(vis);
         }
+        centerControls.setVisibility(vis);
         paintCenterToggle();
         if (notifyHost && actions != null) actions.onChromeVisibilityChanged(visible);
     }
@@ -1866,8 +1868,6 @@ public class VideoPage extends FrameLayout {
         infoPreviewVisible = true;
         setControlsFocusable(false);
         syncProgressUi();
-        centerControls.animate().cancel();
-        centerControls.setAlpha(0f);
         centerControls.setVisibility(INVISIBLE);
         for (View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
             v.animate().cancel();
@@ -1914,7 +1914,6 @@ public class VideoPage extends FrameLayout {
 
     public void showChrome(boolean autoHide) {
         boolean hudAlreadyVisible = chromeVisible || infoPreviewVisible;
-        boolean centerOpening = !chromeVisible;
         handler.removeCallbacks(hideChromeTask);
         handler.removeCallbacks(hideInfoPreviewTask);
         infoPreviewVisible = false;
@@ -1929,10 +1928,8 @@ public class VideoPage extends FrameLayout {
             v.setVisibility(VISIBLE);
             v.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         }
-        centerControls.animate().cancel();
-        if (centerOpening) centerControls.setAlpha(0f);
+        // 聚焦圆钮会放大。避免整组透明度动画在部分电视上合成出黑边。
         centerControls.setVisibility(VISIBLE);
-        centerControls.animate().alpha(1f).setDuration(160).setInterpolator(Ui.ease()).start();
         if (actions != null) actions.onChromeVisibilityChanged(true);
         if (autoHide) resetChromeTimeout();
     }
@@ -1949,7 +1946,8 @@ public class VideoPage extends FrameLayout {
         centerOkDown = false;
         centerOkRepeated = false;
         setControlsFocusable(false);
-        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail, centerControls}) {
+        centerControls.setVisibility(INVISIBLE);
+        for (final View v : new View[]{bottomGrad, rightGrad, bottomText, rightRail}) {
             v.animate().cancel();
             v.animate().alpha(0f).setDuration(180).setInterpolator(Ui.ease())
                     .withEndAction(() -> {

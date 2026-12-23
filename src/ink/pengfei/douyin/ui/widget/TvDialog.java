@@ -199,7 +199,7 @@ public final class TvDialog {
         input.setHint("直播间号或 live.douyin.com/xxxx");
         input.setHintTextColor(Ui.TEXT_3);
         input.setTextColor(Ui.TEXT);
-        input.setTextSize(15);
+        Ui.setSize(input, 15);
         input.setSingleLine(true);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO

@@ -10,6 +10,15 @@ import ink.pengfei.douyin.ui.widget.TvDialog;
 public final class PlayerOverlays {
     private PlayerOverlays() {}
 
+    static void openUiFontSizeSettings(Activity host, Runnable returnToMenu) {
+        int current = Ui.uiFontScaleIndex();
+        TvDialog.options(host, "界面字号", null, Ui.uiFontScaleLabels(),
+                current, current, null, index -> {
+                    Ui.selectUiFontScale(index);
+                    returnToMenu.run();
+                }, returnToMenu);
+    }
+
     public static void openDanmakuSettings(Activity host, View returnFocus,
                                             Runnable onChanged, Runnable onDismiss) {
         openDanmakuLevel1(host, 0, returnFocus, onChanged, onDismiss);
@@ -26,7 +35,8 @@ public final class PlayerOverlays {
         String[] rows = {
                 "弹幕\t" + (on ? "开启" : "关闭"),
                 "滚动速度\t" + DanmakuView.SPEED_LABELS[DanmakuView.speedIndex()],
-                "文字大小\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
+                "弹幕字号\t" + DanmakuView.SIZE_LABELS[DanmakuView.sizeIndex()],
+                "界面字号\t" + Ui.uiFontScaleLabel(),
                 "不透明度\t" + alphas[DanmakuView.alphaIndex()]
         };
         TvDialog.options(host, "弹幕设置", null, rows, -1, focusIndex, returnFocus, idx -> {
@@ -47,20 +57,23 @@ public final class PlayerOverlays {
                         }, () -> openDanmakuLevel1(host, 1, returnFocus, onChanged, onDismiss));
             } else if (idx == 2) {
                 int cur = DanmakuView.sizeIndex();
-                TvDialog.options(host, "文字大小", null, DanmakuView.SIZE_LABELS,
+                TvDialog.options(host, "弹幕字号", null, DanmakuView.SIZE_LABELS,
                         cur, cur, null, k -> {
                             App.get().store().setDanmakuSize(k);
                             if (onChanged != null) onChanged.run();
                             openDanmakuLevel1(host, 2, returnFocus, onChanged, onDismiss);
                         }, () -> openDanmakuLevel1(host, 2, returnFocus, onChanged, onDismiss));
+            } else if (idx == 3) {
+                openUiFontSizeSettings(host,
+                        () -> openDanmakuLevel1(host, 3, returnFocus, onChanged, onDismiss));
             } else {
                 int cur = DanmakuView.alphaIndex();
                 TvDialog.options(host, "不透明度", null, alphas,
                         cur, cur, null, k -> {
                             App.get().store().setDanmakuAlpha(k);
                             if (onChanged != null) onChanged.run();
-                            openDanmakuLevel1(host, 3, returnFocus, onChanged, onDismiss);
-                        }, () -> openDanmakuLevel1(host, 3, returnFocus, onChanged, onDismiss));
+                            openDanmakuLevel1(host, 4, returnFocus, onChanged, onDismiss);
+                        }, () -> openDanmakuLevel1(host, 4, returnFocus, onChanged, onDismiss));
             }
         }, onDismiss);
     }

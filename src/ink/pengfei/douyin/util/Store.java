@@ -352,6 +352,15 @@ public final class Store {
         prefs.edit().putInt("dm_size", value).apply();
     }
 
+    /** 应用界面字号比例，独立于弹幕字号。 */
+    public int uiFontScalePercent() {
+        return Math.max(100, Math.min(150, prefs.getInt("ui_font_scale_percent", 100)));
+    }
+
+    public void setUiFontScalePercent(int value) {
+        prefs.edit().putInt("ui_font_scale_percent", Math.max(100, Math.min(150, value))).apply();
+    }
+
     public int danmakuAlpha() {
         return prefs.getInt("dm_alpha", 2);
     }
