@@ -1307,17 +1307,31 @@ public class VideoPage extends FrameLayout {
         }
     }
 
+    private boolean isPortraitVideo() {
+        if (videoH > 0 && videoW > 0) return videoH > videoW;
+        return item != null && item.videoHeight > 0 && item.videoWidth > 0 && item.videoHeight > item.videoWidth;
+    }
+
     private void applyVideoSize(VideoSize size) {
         if (size == null || size.width <= 0 || size.height <= 0) return;
         int vw = size.pixelWidthHeightRatio != 1f
                 ? Math.max(1, Math.round(size.width * size.pixelWidthHeightRatio))
                 : size.width;
         int vh = size.height;
-        post(() -> fitMedia(vw, vh));
+        post(() -> {
+            fitMedia(vw, vh);
+            if (player != null && !released) {
+                boolean wantSurface = shouldUseSurfaceView();
+                boolean onSurface = surfaceView.getVisibility() == VISIBLE;
+                if (wantSurface != onSurface) {
+                    attachVideoSurface(player);
+                }
+            }
+        });
     }
 
     private boolean shouldUseSurfaceView() {
-        return rotationDegrees == 0 && !standbyMode && !canUseStandbyDecoder();
+        return rotationDegrees == 0 && !standbyMode && !canUseStandbyDecoder() && !isPortraitVideo();
     }
 
     private void attachVideoSurface(ExoPlayer exo) {
@@ -2389,6 +2403,11 @@ public class VideoPage extends FrameLayout {
             queuedNextAweme = null;
             queuedNextUrls = null;
             resetStateForInPlaceSwitch(a, cand, true);
+            boolean wantSurface = shouldUseSurfaceView();
+            boolean onSurface = surfaceView.getVisibility() == VISIBLE;
+            if (wantSurface != onSurface) {
+                attachVideoSurface(player);
+            }
             MediaItem mi = new MediaItem.Builder()
                     .setUri(url)
                     .setMediaId(a.id != null ? a.id : url)
